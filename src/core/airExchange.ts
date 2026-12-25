@@ -184,7 +184,7 @@ export function calcAirExchange(input: AirExchangeInput): CalcResult<AirExchange
   // 2. По санитарной норме на человека.
   if (input.normPerPersonM3h !== undefined && input.people > 0) {
     const flow = (input.normPerPersonM3h * input.people) / 3600;
-    push("perPerson", "По санитарной норме на человека", flow, "supply", [
+    push("perPerson", "По санитарной норме на человека", flow, "both", [
       {
         formula: "L = n_чел · L_уд / 3600",
         substitution: `${formatRu(input.people, 0)} чел · ${formatRu(input.normPerPersonM3h, 1)} м³/ч·чел / 3600`,
@@ -197,7 +197,7 @@ export function calcAirExchange(input: AirExchangeInput): CalcResult<AirExchange
   // 3. По удельной норме на м².
   if (input.normPerAreaM3h !== undefined && input.areaM2 > 0) {
     const flow = (input.normPerAreaM3h * input.areaM2) / 3600;
-    push("perArea", "По удельной норме на площадь", flow, "supply", [
+    push("perArea", "По удельной норме на площадь", flow, "both", [
       {
         formula: "L = A · L_уд.пл / 3600",
         substitution: `${formatRu(input.areaM2, 1)} м² · ${formatRu(input.normPerAreaM3h, 2)} м³/ч·м² / 3600`,

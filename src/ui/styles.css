@@ -6,10 +6,9 @@
   --muted: #64748b;
   --border: #e2e8f0;
   --accent: #0f766e;
-  --badge-done-bg: #ccfbf1;
-  --badge-done-text: #115e59;
-  --badge-planned-bg: #e2e8f0;
-  --badge-planned-text: #475569;
+  --accent-text: #ffffff;
+  --danger: #b91c1c;
+  --head-bg: #f8fafc;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -19,20 +18,16 @@
     --text: #e5e7eb;
     --muted: #94a3b8;
     --border: #1f2937;
-    --accent: #2dd4bf;
-    --badge-done-bg: #134e4a;
-    --badge-done-text: #99f6e4;
-    --badge-planned-bg: #1f2937;
-    --badge-planned-text: #94a3b8;
+    --accent: #14b8a6;
+    --accent-text: #042f2e;
+    --danger: #f87171;
+    --head-bg: #0f172a;
   }
 }
 
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
-html,
-body {
+html, body {
   margin: 0;
   padding: 0;
   background: var(--bg);
@@ -42,7 +37,7 @@ body {
 }
 
 .app {
-  max-width: 860px;
+  max-width: 960px;
   margin: 0 auto;
   padding: 16px;
   padding-bottom: max(16px, env(safe-area-inset-bottom));
@@ -53,20 +48,11 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 4px 8px;
+  padding: 12px 4px 8px;
 }
 
-.app-header h1 {
-  margin: 0;
-  font-size: 26px;
-  letter-spacing: -0.02em;
-}
-
-.subtitle {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 14px;
-}
+.app-header h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+.subtitle { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
 
 .version {
   font-size: 12px;
@@ -85,55 +71,163 @@ body {
   margin-top: 12px;
 }
 
-.card h2 {
-  margin: 0 0 8px;
-  font-size: 17px;
-}
+.card h2 { margin: 0 0 8px; font-size: 17px; }
+.card h3 { margin: 18px 0 8px; font-size: 15px; }
+.muted { color: var(--muted); font-size: 14px; }
 
-.card p {
-  margin: 0;
-  line-height: 1.5;
+button {
+  font: inherit;
+  border: 1px solid var(--border);
+  background: transparent;
   color: var(--text);
-  font-size: 15px;
+  border-radius: 10px;
+  padding: 8px 14px;
+  cursor: pointer;
 }
 
-.module-list {
-  list-style: none;
-  margin: 0;
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button.link {
+  border: none;
+  background: none;
+  color: var(--accent);
   padding: 0;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
-.module-list li {
+.back { margin-bottom: 6px; font-size: 14px; padding: 6px 12px; }
+
+.tabs {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  gap: 6px;
+  margin: 12px 0 0;
+  flex-wrap: wrap;
+}
+
+.tabs button { border-radius: 10px; }
+.tabs button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
-  padding: 10px 0;
+  margin: 10px 0;
+}
+
+.form-row label,
+.form-col label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+
+.form-col { display: flex; flex-direction: column; gap: 10px; }
+
+input, select, textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  width: 100%;
+}
+
+textarea { resize: vertical; }
+
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+.table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.table th, .table td {
   border-bottom: 1px solid var(--border);
-  font-size: 15px;
-}
-
-.module-list li:last-child {
-  border-bottom: none;
-}
-
-.module-name {
-  flex: 1;
-}
-
-.badge {
-  font-size: 12px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 8px 6px;
+  text-align: left;
+  vertical-align: top;
   white-space: nowrap;
 }
+.table th { color: var(--muted); font-weight: 600; }
+.table td.basis { white-space: normal; min-width: 160px; }
+.table .row-error td { color: var(--danger); }
+.table .actions { white-space: nowrap; }
+.table .actions button { padding: 4px 8px; margin-right: 4px; font-size: 13px; }
 
-.badge.done {
-  background: var(--badge-done-bg);
-  color: var(--badge-done-text);
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 10;
 }
 
-.badge.planned {
-  background: var(--badge-planned-bg);
-  color: var(--badge-planned-text);
+.modal {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  width: 100%;
+  max-width: 420px;
+  max-height: 90vh;
+  overflow: auto;
+}
+
+.modal h3 { margin: 0 0 10px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+.project-list { list-style: none; margin: 0; padding: 0; }
+.project-list li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.project-list li:last-child { border-bottom: none; }
+
+.issues { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+.ok { color: var(--accent); font-size: 14px; }
+.warn { color: var(--danger); font-size: 14px; }
+
+/* Печатный отчёт */
+.report-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+.report-body { max-width: 700px; margin: 0 auto; }
+.report-title h1 { font-size: 20px; margin: 4px 0; }
+.report-org { font-size: 12px; color: var(--muted); margin: 0; }
+
+.report-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.report-table td { border: 1px solid var(--border); padding: 5px 7px; }
+.report-table .report-head td { font-weight: 700; background: var(--head-bg); }
+
+.report-sign {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 28px;
+  font-size: 14px;
+}
+
+@media print {
+  .no-print, .app-header, .tabs, .back { display: none !important; }
+  body { background: #fff; color: #000; }
+  .card {
+    border: none;
+    background: #fff;
+    padding: 0;
+    margin: 0;
+  }
+  .report-table td { border: 1px solid #000; }
+  .report-table .report-head td { background: #eee; }
+  @page { size: A4; margin: 15mm; }
 }

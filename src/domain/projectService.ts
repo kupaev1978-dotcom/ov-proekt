@@ -1,0 +1,120 @@
+import { db, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow } from "../db/db";
+import { summarizeBuilding, type BuildingSummary } from "./roomCalc";
+import type { RoomImportRoom } from "../io/roomImport";
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export interface ProjectData {
+  project: ProjectRow;
+  building: BuildingRow;
+  floors: FloorRow[];
+  rooms: RoomRow[];
+  summary: BuildingSummary;
+}
+
+export async function listProjects(): Promise<ProjectRow[]> {
+  return db.projects.orderBy("updatedAt").reverse().toArray();
+}
+
+export async function createProject(name: string, city?: string): Promise<string> {
+  const id = crypto.randomUUID();
+  const buildingId = crypto.randomUUID();
+  const now = nowIso();
+  const project: ProjectRow = {
+    id,
+    name: name.trim() || "Новый проект",
+    city: city?.trim() || undefined,
+    createdAt: now,
+    updatedAt: now,
+    formatVersion: 1,
+  };
+  const building: BuildingRow = { id: buildingId, projectId: id, name: "Корпус 1", floorsCount: 1, floorHeightM: 3 };
+  const floor: FloorRow = { id: crypto.randomUUID(), buildingId, number: 1, name: "1 этаж" };
+  await db.transaction("rw", db.projects, db.buildings, db.floors, async () => {
+    await db.projects.add(project);
+    await db.buildings.add(building);
+    await db.floors.add(floor);
+  });
+  return id;
+}
+
+export async function updateProject(id: string, patch: Partial<ProjectRow>): Promise<void> {
+  await db.projects.update(id, { ...patch, updatedAt: nowIso() });
+}
+
+export async function updateBuilding(id: string, patch: Partial<BuildingRow>): Promise<void> {
+  await db.buildings.update(id, patch);
+}
+
+export async function getProjectData(projectId: string): Promise<ProjectData | null> {
+  const project = await db.projects.get(projectId);
+  if (!project) return null;
+  const building = await db.buildings.where("projectId").equals(projectId).first();
+  if (!building) return null;
+  const floors = await db.floors.where("buildingId").equals(building.id).sortBy("number");
+  const floorIds = floors.map((f) => f.id);
+  const rooms = floorIds.length ? await db.rooms.where("floorId").anyOf(floorIds).toArray() : [];
+  const order = new Map(floorIds.map((id, i) => [id, i]));
+  rooms.sort((a, b) => {
+    const fa = order.get(a.floorId) ?? 0;
+    const fb = order.get(b.floorId) ?? 0;
+    return fa !== fb ? fa - fb : a.number.localeCompare(b.number, "ru", { numeric: true });
+  });
+  const summary = summarizeBuilding(rooms, floors);
+  return { project, building, floors, rooms, summary };
+}
+
+export async function createFloor(buildingId: string): Promise<string> {
+  const existing = await db.floors.where("buildingId").equals(buildingId).toArray();
+  const next = existing.reduce((max, f) => Math.max(max, f.number), 0) + 1;
+  const id = crypto.randomUUID();
+  await db.floors.add({ id, buildingId, number: next, name: `${next} этаж` });
+  await db.buildings.update(buildingId, { floorsCount: existing.length + 1 });
+  return id;
+}
+
+export async function deleteFloor(floorId: string): Promise<void> {
+  const floor = await db.floors.get(floorId);
+  if (!floor) return;
+  await db.transaction("rw", db.floors, db.rooms, db.buildings, async () => {
+    await db.rooms.where("floorId").equals(floorId).delete();
+    await db.floors.delete(floorId);
+    const remaining = await db.floors.where("buildingId").equals(floor.buildingId).count();
+    await db.buildings.update(floor.buildingId, { floorsCount: remaining });
+  });
+}
+
+export async function createRoom(
+  floorId: string,
+  room: Omit<RoomRow, "id" | "floorId">,
+): Promise<string> {
+  const id = crypto.randomUUID();
+  await db.rooms.add({ ...room, id, floorId });
+  return id;
+}
+
+export async function updateRoom(id: string, patch: Partial<RoomRow>): Promise<void> {
+  await db.rooms.update(id, patch);
+}
+
+export async function deleteRoom(id: string): Promise<void> {
+  await db.rooms.delete(id);
+}
+
+export async function duplicateRoom(id: string): Promise<string | null> {
+  const room = await db.rooms.get(id);
+  if (!room) return null;
+  const { id: _old, ...rest } = room;
+  void _old;
+  const newId = crypto.randomUUID();
+  await db.rooms.add({ ...rest, id: newId, number: `${room.number}-копия`, name: room.name });
+  return newId;
+}
+
+export async function addImportedRooms(floorId: string, rooms: RoomImportRoom[]): Promise<number> {
+  const rows: RoomRow[] = rooms.map((r) => ({ ...r, id: crypto.randomUUID(), floorId }));
+  await db.rooms.bulkAdd(rows);
+  return rows.length;
+}

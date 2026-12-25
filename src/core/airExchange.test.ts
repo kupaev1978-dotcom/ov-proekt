@@ -17,7 +17,7 @@ describe("воздухообмен", () => {
     expect(flow * 3600).toBeCloseTo(120, 0);
   });
 
-  it("выбор максимума: кратность 3/ч (270 м³/ч) против 60 м³/ч на человека", () => {
+  it("выбор максимума: кратность 3/ч (270 м³/ч) против 60 м³/ч на человека (240 м³/ч)", () => {
     const r = calcAirExchange({
       volumeM3: 90,
       people: 4,
@@ -29,10 +29,10 @@ describe("воздухообмен", () => {
     });
     expect(r.ok).toBe(true);
     expect(r.value!.supplyM3h).toBeCloseTo(270, 1);
-    expect(r.value!.exhaustM3h).toBeCloseTo(180, 1);
+    expect(r.value!.exhaustM3h).toBeCloseTo(240, 1);
     expect(r.value!.chosenBasis).toBe("airChanges");
-    expect(r.value!.bases.length).toBeGreaterThanOrEqual(3);
-    expect(r.value!.imbalanceM3h).toBeCloseTo(90, 1);
+    expect(r.value!.bases.length).toBeGreaterThanOrEqual(4);
+    expect(r.value!.imbalanceM3h).toBeCloseTo(30, 1);
     expect(r.value!.explanation).toContain("270");
   });
 
@@ -71,12 +71,18 @@ describe("воздухообмен", () => {
     expect(r.errors[0]!.code).toBe("NO_BASIS");
   });
 
-  it("только приток без вытяжки: нулевая вытяжка и предупреждение, без падения", () => {
+  it("только приток без обоснований вытяжки: вытяжка берётся из санитарной нормы", () => {
     const r = calcAirExchange({ volumeM3: 90, people: 4, areaM2: 30, normPerPersonM3h: 60 });
     expect(r.ok).toBe(true);
     expect(r.value!.supplyM3h).toBeCloseTo(240, 1);
-    expect(r.value!.exhaustM3h).toBe(0);
-    expect(r.warnings.some((w) => w.code === "NO_EXHAUST_BASIS")).toBe(true);
+    expect(r.value!.exhaustM3h).toBeCloseTo(240, 1);
+    expect(r.value!.imbalanceM3h).toBeCloseTo(0, 1);
+  });
+
+  it("санитарная норма без людей: поток нулевой, предупреждения нет об ошибке", () => {
+    const r = calcAirExchange({ volumeM3: 90, people: 0, areaM2: 0, normPerPersonM3h: 60 });
+    expect(r.ok).toBe(false);
+    expect(r.errors[0]!.code).toBe("NO_BASIS");
   });
 
   it("отрицательный объём — ошибка", () => {

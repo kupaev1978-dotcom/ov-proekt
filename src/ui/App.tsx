@@ -1,23 +1,72 @@
+import { useCallback, useEffect, useState } from "react";
+import type { ProjectRow, RoomRow } from "../db/db";
+import {
+  addImportedRooms,
+  createFloor,
+  createProject,
+  createRoom,
+  deleteRoom,
+  duplicateRoom,
+  getProjectData,
+  listProjects,
+  updateRoom,
+  type ProjectData,
+} from "../domain/projectService";
+import { importRoomsCsv } from "../io/roomImport";
+import { purposeLabel } from "../norms/purposes";
+import { formatRu } from "../core/units";
 import { ENGINE_VERSION } from "../core/result";
+import { DEMO_ROOMS } from "../demo/demoProject";
+import ReportView from "./ReportView";
+import RoomEdit from "./RoomEdit";
+import { PURPOSES } from "./purposes";
 
-const modules = [
-  { name: "Влажный воздух и i-d процессы", status: "ядро готово", tests: "id.test.ts" },
-  { name: "Воздухообмен помещения", status: "ядро готово", tests: "airExchange.test.ts" },
-  { name: "Аэродинамика участка", status: "ядро готово", tests: "aerodynamics.test.ts" },
-  { name: "Теплопотери и теплопоступления", status: "фаза 2", tests: "—" },
-  { name: "Сеть воздуховодов и увязка", status: "фаза 4", tests: "—" },
-  { name: "Каталоги и подбор оборудования", status: "фаза 5", tests: "—" },
-  { name: "Дымоудаление", status: "фаза 6", tests: "—" },
-  { name: "Подпор воздуха и МГН", status: "фаза 7", tests: "—" },
-  { name: "Кондиционирование", status: "фаза 8", tests: "—" },
-  { name: "Отчётность и обмен", status: "фаза 9", tests: "—" },
-];
+type View = "home" | "project";
+type Tab = "rooms" | "import" | "systems" | "report";
 
 export default function App() {
+  const [view, setView] = useState<View>("home");
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  const refreshProjects = useCallback(async () => {
+    setProjects(await listProjects());
+  }, []);
+
+  useEffect(() => {
+    void refreshProjects();
+  }, [refreshProjects]);
+
+  const handleCreate = async (name: string, city: string) => {
+    const id = await createProject(name.trim() || `Проект ${projects.length + 1}`, city);
+    const data = await getProjectData(id);
+    if (data) {
+      const firstFloor = data.floors[0];
+      if (firstFloor) {
+        await addImportedRooms(firstFloor.id, DEMO_ROOMS.floor1.map((r) => ({ ...r })));
+        const second = await createFloor(data.building.id);
+        await addImportedRooms(second, DEMO_ROOMS.floor2);
+      }
+    }
+    await refreshProjects();
+    setActiveId(id);
+    setView("project");
+  };
+
+  const handleOpen = (id: string) => {
+    setActiveId(id);
+    setView("project");
+  };
+
   return (
     <div className="app">
       <header className="app-header">
         <div>
+          {view === "project" && (
+            <button className="back" onClick={() => setView("home")}>
+              ← Назад
+            </button>
+          )}
           <h1>ОВ-Проект</h1>
           <p className="subtitle">Рабочее место инженера-проектировщика ОВ</p>
         </div>
@@ -25,34 +74,383 @@ export default function App() {
       </header>
 
       <main className="app-main">
-        <section className="card">
-          <h2>Фаза 0. Фундамент</h2>
-          <p>
-            Каркас приложения, контракт результата расчёта, слой единиц, нормативные значения,
-            схема данных и три модуля расчётного ядра с тестами.
-          </p>
-        </section>
+        {view === "home" ? (
+          <Home projects={projects} onOpen={handleOpen} onCreate={handleCreate} />
+        ) : activeId ? (
+          <ProjectView projectId={activeId} onBack={() => setView("home")} onChanged={refreshProjects} />
+        ) : null}
+      </main>
+    </div>
+  );
+}
 
-        <section className="card">
-          <h2>Модули расчётного ядра</h2>
-          <ul className="module-list">
-            {modules.map((m) => (
-              <li key={m.name}>
-                <span className="module-name">{m.name}</span>
-                <span className={m.status === "ядро готово" ? "badge done" : "badge planned"}>{m.status}</span>
+function Home({
+  projects,
+  onOpen,
+  onCreate,
+}: {
+  projects: ProjectRow[];
+  onOpen: (id: string) => void;
+  onCreate: (name: string, city: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [city, setCity] = useState("");
+
+  return (
+    <>
+      <section className="card">
+        <h2>Новый проект</h2>
+        <p className="muted">
+          Проект создаётся с демонстрационными помещениями на двух этажах — можно сразу посмотреть
+          расчёт воздухообмена и отчёт, а затем заменить данные своими.
+        </p>
+        <div className="form-row">
+          <label>
+            Название
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ЖК «Северный», корпус 2" />
+          </label>
+          <label>
+            Город
+            <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Москва" />
+          </label>
+        </div>
+        <button className="primary" onClick={() => onCreate(name, city)}>
+          Создать проект
+        </button>
+      </section>
+
+      <section className="card">
+        <h2>Мои проекты</h2>
+        {projects.length === 0 ? (
+          <p className="muted">Пока нет проектов. Создайте первый — он заполнится демо-данными.</p>
+        ) : (
+          <ul className="project-list">
+            {projects.map((p) => (
+              <li key={p.id}>
+                <button className="link" onClick={() => onOpen(p.id)}>
+                  {p.name}
+                </button>
+                {p.city && <span className="muted"> — {p.city}</span>}
               </li>
             ))}
           </ul>
-        </section>
+        )}
+      </section>
+    </>
+  );
+}
 
-        <section className="card">
-          <h2>Дальше</h2>
-          <p>
-            Фаза 1 — сквозной срез: проект → этаж → помещение → воздухообмен → печатный отчёт
-            на демо-проекте. Экраны появятся в следующей фазе.
-          </p>
-        </section>
-      </main>
-    </div>
+function ProjectView({
+  projectId,
+  onBack,
+  onChanged,
+}: {
+  projectId: string;
+  onBack: () => void;
+  onChanged: () => void;
+}) {
+  const [data, setData] = useState<ProjectData | null>(null);
+  const [tab, setTab] = useState<Tab>("rooms");
+
+  const reload = useCallback(async () => {
+    setData(await getProjectData(projectId));
+  }, [projectId]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const afterChange = useCallback(async () => {
+    await reload();
+    onChanged();
+  }, [reload, onChanged]);
+
+  if (!data) return <p className="muted">Загрузка…</p>;
+
+  const { project, floors, rooms, summary } = data;
+
+  return (
+    <>
+      <section className="card">
+        <h2>{project.name}</h2>
+        <p className="muted">
+          {project.city ?? "город не указан"} · {floors.length} этаж(а) · {rooms.length} помещений
+        </p>
+        <p>
+          Приток: <strong>{formatRu(summary.totalSupplyM3h, 0)} м³/ч</strong> · Вытяжка:{" "}
+          <strong>{formatRu(summary.totalExhaustM3h, 0)} м³/ч</strong> · Дисбаланс:{" "}
+          <strong>{formatRu(summary.imbalanceM3h, 0)} м³/ч</strong>
+          {summary.errorCount > 0 && <span className="warn"> · ошибок расчёта: {summary.errorCount}</span>}
+        </p>
+      </section>
+
+      <nav className="tabs">
+        <button className={tab === "rooms" ? "active" : ""} onClick={() => setTab("rooms")}>Помещения</button>
+        <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
+        <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
+        <button className={tab === "report" ? "active" : ""} onClick={() => setTab("report")}>Отчёт</button>
+      </nav>
+
+      {tab === "rooms" && (
+        <RoomsTab data={data} onChanged={afterChange} />
+      )}
+      {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
+      {tab === "systems" && <SystemsTab data={data} />}
+      {tab === "report" && <ReportView data={data} />}
+
+      <button className="back" onClick={onBack}>← Назад к проектам</button>
+    </>
+  );
+}
+
+function RoomsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Promise<void> }) {
+  const { rooms, floors, summary } = data;
+  const floorById = new Map(floors.map((f) => [f.id, f]));
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [newFloorId, setNewFloorId] = useState(floors[0]?.id ?? "");
+  const [newNumber, setNewNumber] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newPurpose, setNewPurpose] = useState<string>("office");
+  const [newArea, setNewArea] = useState("");
+  const [newHeight, setNewHeight] = useState("3");
+  const [newPeople, setNewPeople] = useState("");
+
+  const editingRoom = editingId ? rooms.find((r) => r.id === editingId) : undefined;
+
+  const addRoom = async () => {
+    const area = Number(newArea.replace(/\s/g, "").replace(",", "."));
+    if (!newFloorId || !newNumber.trim() || !Number.isFinite(area) || area <= 0) return;
+    const height = Number(newHeight.replace(",", "."));
+    const people = Number(newPeople);
+    await createRoom(newFloorId, {
+      number: newNumber.trim(),
+      name: newName.trim() || `Помещение ${newNumber.trim()}`,
+      purpose: newPurpose as RoomRow["purpose"],
+      areaM2: area,
+      heightM: Number.isFinite(height) && height > 0 ? height : 3,
+      people: newPeople.trim() !== "" && Number.isFinite(people) ? Math.max(0, Math.round(people)) : undefined,
+    });
+    setNewNumber("");
+    setNewName("");
+    setNewArea("");
+    setNewPeople("");
+    await onChanged();
+  };
+
+  return (
+    <section className="card">
+      <h2>Помещения</h2>
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Эт.</th>
+              <th>№</th>
+              <th>Название</th>
+              <th>Назначение</th>
+              <th>S, м²</th>
+              <th>Приток, м³/ч</th>
+              <th>Вытяжка, м³/ч</th>
+              <th>Обоснование</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {summary.rooms.map(({ room, floor, result }) => (
+              <tr key={room.id} className={result.ok ? "" : "row-error"}>
+                <td>{floor?.number ?? "—"}</td>
+                <td>{room.number}</td>
+                <td>{room.name}</td>
+                <td>{purposeLabel(room.purpose)}</td>
+                <td>{formatRu(room.areaM2, 1)}</td>
+                <td>{result.ok && result.value ? formatRu(result.value.supplyM3h, 0) : "ошибка"}</td>
+                <td>{result.ok && result.value ? formatRu(result.value.exhaustM3h, 0) : "ошибка"}</td>
+                <td className="basis">
+                  {result.ok && result.value
+                    ? result.value.bases.find((b) => b.kind === result.value!.chosenBasis)?.title ?? "—"
+                    : result.errors[0]?.message ?? "—"}
+                </td>
+                <td className="actions">
+                  <button onClick={() => setEditingId(room.id)} title="Редактировать">✏️</button>
+                  <button
+                    onClick={() => void duplicateRoom(room.id).then(onChanged)}
+                    title="Дублировать"
+                  >
+                    ⧉
+                  </button>
+                  <button onClick={() => void deleteRoom(room.id).then(onChanged)} title="Удалить">🗑</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {editingRoom && (
+        <RoomEdit
+          room={editingRoom}
+          onCancel={() => setEditingId(null)}
+          onSave={(patch) => {
+            void updateRoom(editingRoom.id, patch).then(() => {
+              setEditingId(null);
+              return onChanged();
+            });
+          }}
+        />
+      )}
+
+      <h3>Добавить помещение</h3>
+      <div className="form-row">
+        <label>
+          Этаж
+          <select value={newFloorId} onChange={(e) => setNewFloorId(e.target.value)}>
+            {floors.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.number}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          №
+          <input value={newNumber} onChange={(e) => setNewNumber(e.target.value)} inputMode="numeric" />
+        </label>
+        <label>
+          Название
+          <input value={newName} onChange={(e) => setNewName(e.target.value)} />
+        </label>
+        <label>
+          Назначение
+          <select value={newPurpose} onChange={(e) => setNewPurpose(e.target.value)}>
+            {PURPOSES.map((p) => (
+              <option key={p.code} value={p.code}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          S, м²
+          <input value={newArea} onChange={(e) => setNewArea(e.target.value)} inputMode="decimal" />
+        </label>
+        <label>
+          Высота, м
+          <input value={newHeight} onChange={(e) => setNewHeight(e.target.value)} inputMode="decimal" />
+        </label>
+        <label>
+          Люди
+          <input value={newPeople} onChange={(e) => setNewPeople(e.target.value)} inputMode="numeric" />
+        </label>
+      </div>
+      <button className="primary" onClick={() => void addRoom()}>
+        Добавить
+      </button>
+
+      {floorById.size > 0 && (
+        <p className="muted">
+          Этажей в проекте: {floors.length}.{" "}
+          <button className="link" onClick={() => void createFloor(data.building.id).then(onChanged)}>
+            Добавить этаж
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => Promise<void> }) {
+  const [floorId, setFloorId] = useState(data.floors[0]?.id ?? "");
+  const [text, setText] = useState("");
+  const [issues, setIssues] = useState<string[]>([]);
+  const [added, setAdded] = useState<number | null>(null);
+
+  const doImport = async () => {
+    if (!floorId || !text.trim()) return;
+    const parsed = importRoomsCsv(text);
+    const count = await addImportedRooms(floorId, parsed.rooms);
+    setIssues(parsed.issues.map((i) => `Строка ${i.row}: ${i.message}`));
+    setAdded(count);
+    setText("");
+    await onImported();
+  };
+
+  return (
+    <section className="card">
+      <h2>Импорт помещений из CSV</h2>
+      <p className="muted">
+        Колонки: Номер; Наименование; Назначение; Площадь; Высота; Люди; Приток; Вытяжка; Примечание.
+        Разделитель — точка с запятой, запятая или табуляция. Русская запятая в числах поддерживается.
+      </p>
+      <label>
+        Этаж
+        <select value={floorId} onChange={(e) => setFloorId(e.target.value)}>
+          {data.floors.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.number}
+            </option>
+          ))}
+        </select>
+      </label>
+      <textarea
+        rows={7}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={"Номер;Наименование;Назначение;Площадь;Высота;Люди\n101;Офис;офис;24;3;4"}
+      />
+      <button className="primary" onClick={() => void doImport()}>
+        Импортировать
+      </button>
+      {added !== null && <p className="ok">Добавлено помещений: {added}</p>}
+      {issues.length > 0 && (
+        <ul className="issues">
+          {issues.map((m, i) => (
+            <li key={i}>{m}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function SystemsTab({ data }: { data: ProjectData }) {
+  const { summary } = data;
+  return (
+    <section className="card">
+      <h2>Системы</h2>
+      {summary.systems.length === 0 ? (
+        <p className="muted">Пока нет систем: добавьте помещения с расходами.</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Код</th>
+                <th>Тип</th>
+                <th>Расход, м³/ч</th>
+                <th>Помещений</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.systems.map((s) => (
+                <tr key={s.kind + s.code}>
+                  <td>{s.code}</td>
+                  <td>{s.kind === "supply" ? "приточная" : "вытяжная"}</td>
+                  <td>{formatRu(s.flowM3h, 0)}</td>
+                  <td>{s.roomIds.length}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted">
+        Дисбаланс по зданию: {formatRu(summary.imbalanceM3h, 0)} м³/ч
+        {summary.imbalanceM3h > 0
+          ? " — приток больше вытяжки (подпор)."
+          : summary.imbalanceM3h < 0
+            ? " — вытяжка больше притока (разрежение)."
+            : " — баланс сходится."}
+      </p>
+    </section>
   );
 }

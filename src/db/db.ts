@@ -68,6 +68,10 @@ export interface RoomRow {
   heightM: number;
   people?: number;
   notes?: string;
+  /** Код системы притока (например, П1). */
+  supplySystem?: string;
+  /** Код системы вытяжки (например, В1). */
+  exhaustSystem?: string;
 }
 
 export interface SystemRow {
