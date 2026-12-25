@@ -57,7 +57,12 @@ export function buildAirExchangeReport(
       });
       continue;
     }
-    const chosen = result.value.bases.find((b) => b.kind === result.value!.chosenBasis);
+    const basisText = [
+      result.value.supplyBasisTitle ? `приток — ${result.value.supplyBasisTitle}` : null,
+      result.value.exhaustBasisTitle ? `вытяжка — ${result.value.exhaustBasisTitle}` : null,
+    ]
+      .filter(Boolean)
+      .join("; ");
     table.push({
       cells: [
         String(floor?.number ?? "—"),
@@ -69,7 +74,7 @@ export function buildAirExchangeReport(
         formatRu(roomVolumeM3(room), 1),
         formatRu(result.value.supplyM3h, 0),
         formatRu(result.value.exhaustM3h, 0),
-        chosen?.title ?? "—",
+        basisText || "—",
       ],
       kind: "data",
     });

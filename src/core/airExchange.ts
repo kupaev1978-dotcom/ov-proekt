@@ -6,8 +6,7 @@
 import { CalcResult, CalcStep, failure, success } from "./result";
 import { formatRu } from "./units";
 
-export interface AirExchangeInput {
-  /** Объём помещения, м³. */
+export interface AirExchangeInput {  /** Объём помещения, м³. */
   volumeM3: number;
   /** Число людей. */
   people: number;
@@ -78,6 +77,15 @@ export interface AirExchangeResult {
   supplyM3h: number;
   exhaustM3h: number;
   bases: BasisResult[];
+  /** Определяющее обоснование притока (может отсутствовать). */
+  supplyBasis: BasisKind | null;
+  /** Определяющее обоснование вытяжки (может отсутствовать). */
+  exhaustBasis: BasisKind | null;
+  /** Заголовок определяющего обоснования притока. */
+  supplyBasisTitle: string | null;
+  /** Заголовок определяющего обоснования вытяжки. */
+  exhaustBasisTitle: string | null;
+  /** Обоснование доминирующего потока — для компактного показа в таблицах. */
   chosenBasis: BasisKind | null;
   imbalanceM3h: number;
   explanation: string;
@@ -328,6 +336,10 @@ export function calcAirExchange(input: AirExchangeInput): CalcResult<AirExchange
     supplyM3h: supplyM3s * 3600,
     exhaustM3h: exhaustM3s * 3600,
     bases,
+    supplyBasis: maxSupply?.kind ?? null,
+    exhaustBasis: maxExhaust?.kind ?? null,
+    supplyBasisTitle: maxSupply?.title ?? null,
+    exhaustBasisTitle: maxExhaust?.title ?? null,
     chosenBasis,
     imbalanceM3h: (supplyM3s - exhaustM3s) * 3600,
     explanation,

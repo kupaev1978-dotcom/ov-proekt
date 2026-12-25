@@ -267,7 +267,12 @@ function RoomsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Pro
                 <td>{result.ok && result.value ? formatRu(result.value.exhaustM3h, 0) : "ошибка"}</td>
                 <td className="basis">
                   {result.ok && result.value
-                    ? result.value.bases.find((b) => b.kind === result.value!.chosenBasis)?.title ?? "—"
+                    ? [
+                        result.value.supplyBasisTitle ? `Приток: ${result.value.supplyBasisTitle}` : null,
+                        result.value.exhaustBasisTitle ? `Вытяжка: ${result.value.exhaustBasisTitle}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join("; ") || "—"
                     : result.errors[0]?.message ?? "—"}
                 </td>
                 <td className="actions">

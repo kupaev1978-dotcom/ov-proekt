@@ -89,6 +89,22 @@ describe("воздухообмен", () => {
     expect(calcAirExchange({ volumeM3: -1, people: 0, areaM2: 0, airChangesSupply: 1 }).ok).toBe(false);
   });
 
+  it("обоснование вытяжки показывается отдельно от притока", () => {
+    const r = calcAirExchange({
+      volumeM3: 18,
+      people: 0,
+      areaM2: 6,
+      airChangesSupply: 0,
+      airChangesExhaust: 5,
+    });
+    expect(r.ok).toBe(true);
+    expect(r.value!.supplyM3h).toBe(0);
+    expect(r.value!.exhaustM3h).toBeCloseTo(90, 1);
+    expect(r.value!.supplyBasisTitle).toBe("По кратности (приток)");
+    expect(r.value!.exhaustBasisTitle).toBe("По кратности (вытяжка)");
+    expect(r.value!.exhaustBasis).toBe("airChanges");
+  });
+
   it("Δt ≤ 0 — предупреждение, а не деление на ноль", () => {
     const r = calcAirExchange({
       volumeM3: 90,
