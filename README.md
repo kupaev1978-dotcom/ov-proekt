@@ -23,6 +23,12 @@
 
 Дорожная карта целиком — [ROADMAP.md](ROADMAP.md).
 
+## Ссылки
+
+- Репозиторий: https://github.com/kupaev1978-dotcom/ov-proekt
+- Приложение (GitHub Pages): https://kupaev1978-dotcom.github.io/ov-proekt/
+- Preview-сборка: https://ov-proekt-vzvn--preview.freemilk.app
+
 ## Запуск
 
 ```bash
