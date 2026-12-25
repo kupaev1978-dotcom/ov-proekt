@@ -106,9 +106,10 @@ describe("сводка по зданию", () => {
     expect(s.systems.map((x) => x.code).sort()).toEqual(["В1", "П1"]);
   });
 
-  it("помещение без норм не валит сводку", () => {
+  it("помещение с нулевым объёмом не валит сводку", () => {
     const s = summarizeBuilding([{ ...room(), areaM2: 0, heightM: 0, people: 0 }], []);
-    expect(s.errorCount).toBe(1);
+    expect(s.errorCount).toBe(0);
     expect(s.totalSupplyM3h).toBe(0);
+    expect(s.totalExhaustM3h).toBe(0);
   });
 });
