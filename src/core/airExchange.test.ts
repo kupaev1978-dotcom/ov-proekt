@@ -2,9 +2,9 @@ import { describe, it, expect } from "vitest";
 import { calcAirExchange, flowFromHarmful, flowFromMoisture, flowFromSensibleHeat } from "./airExchange";
 
 describe("воздухообмен", () => {
-  it("по явным теплоизбыткам: 5000 Вт, Δt=6 K → ≈ 2300 м³/ч", () => {
+  it("по явным теплоизбыткам: 5000 Вт, Δt=6 K → ≈ 2488 м³/ч", () => {
     const flow = flowFromSensibleHeat(5000, 1.2, 1.005, 26, 20)!;
-    expect(flow * 3600).toBeCloseTo(2300, -1);
+    expect(flow * 3600).toBeCloseTo(2488, -1);
   });
 
   it("по влаге: 0,01 кг/с, Δd=0,004 кг/кг → ≈ 7500 м³/ч", () => {
@@ -12,8 +12,8 @@ describe("воздухообмен", () => {
     expect(flow * 3600).toBeCloseTo(7500, -1);
   });
 
-  it("по вредностям: M=2,4 мг/ч, ПДК=20 мг/м³, фон=0 → 120 м³/ч", () => {
-    const flow = flowFromHarmful(2.4e-6, 20e-6, 0)!;
+  it("по вредностям: M=2400 мг/ч, ПДК=20 мг/м³, фон=0 → 120 м³/ч", () => {
+    const flow = flowFromHarmful(2400e-6 / 3600, 20e-6, 0)!;
     expect(flow * 3600).toBeCloseTo(120, 0);
   });
 
@@ -49,7 +49,7 @@ describe("воздухообмен", () => {
     });
     expect(r.ok).toBe(true);
     expect(r.value!.chosenBasis).toBe("sensibleHeat");
-    expect(r.value!.supplyM3h).toBeCloseTo(2300, -1);
+    expect(r.value!.supplyM3h).toBeCloseTo(2488, -1);
   });
 
   it("нулевые площади и люди не дают NaN", () => {
@@ -69,6 +69,14 @@ describe("воздухообмен", () => {
     const r = calcAirExchange({ volumeM3: 50, people: 2, areaM2: 10 });
     expect(r.ok).toBe(false);
     expect(r.errors[0]!.code).toBe("NO_BASIS");
+  });
+
+  it("только приток без вытяжки: нулевая вытяжка и предупреждение, без падения", () => {
+    const r = calcAirExchange({ volumeM3: 90, people: 4, areaM2: 30, normPerPersonM3h: 60 });
+    expect(r.ok).toBe(true);
+    expect(r.value!.supplyM3h).toBeCloseTo(240, 1);
+    expect(r.value!.exhaustM3h).toBe(0);
+    expect(r.warnings.some((w) => w.code === "NO_EXHAUST_BASIS")).toBe(true);
   });
 
   it("отрицательный объём — ошибка", () => {

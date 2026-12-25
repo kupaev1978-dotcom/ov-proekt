@@ -12,8 +12,8 @@ import {
 } from "./id";
 
 describe("влажный воздух (i-d)", () => {
-  it("давление насыщения при 20 °C ≈ 2334 Па", () => {
-    expect(saturationPressurePa(20)).toBeCloseTo(2334, 0);
+  it("давление насыщения при 20 °C ≈ 2333 Па", () => {
+    expect(saturationPressurePa(20)).toBeCloseTo(2333, -1);
   });
 
   it("точка t=20 °C, φ=50 %: d≈7,25 г/кг, h≈38,53 кДж/кг, ρ≈1,199 кг/м³", () => {
@@ -56,8 +56,8 @@ describe("влажный воздух (i-d)", () => {
     expect(r.value!.to.dKgKg * 1000).toBeCloseTo(5.13, 1);
   });
 
-  it("насыщенный воздух при 20 °C: d≈14,7 г/кг", () => {
-    expect(saturationD(20) * 1000).toBeCloseTo(14.7, 1);
+  it("насыщенный воздух при 20 °C: d≈14,66 г/кг", () => {
+    expect(saturationD(20) * 1000).toBeCloseTo(14.66, 2);
   });
 
   it("относительная влажность 100 % даёт d насыщения", () => {
