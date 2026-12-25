@@ -1,0 +1,132 @@
+import Dexie, { type Table } from "dexie";
+
+/**
+ * Схема данных v1. Пока только структуры и индексы;
+ * наполнение — по мере фаз дорожной карты.
+ */
+
+export interface ProjectRow {
+  id: string;
+  name: string;
+  customer?: string;
+  executor?: string;
+  city?: string;
+  createdAt: string;
+  updatedAt: string;
+  formatVersion: number;
+}
+
+export interface BuildingRow {
+  id: string;
+  projectId: string;
+  name: string;
+  floorsCount?: number;
+  floorHeightM?: number;
+  functionalClass?: string;
+  fireResistanceDegree?: string;
+  notes?: string;
+}
+
+export interface FloorRow {
+  id: string;
+  buildingId: string;
+  number: number;
+  name?: string;
+}
+
+export type RoomPurpose =
+  | "living"
+  | "bedroom"
+  | "kitchen"
+  | "bathroom"
+  | "office"
+  | "meeting"
+  | "corridor"
+  | "trading"
+  | "warehouse"
+  | "server"
+  | "electrical"
+  | "classroom"
+  | "medical"
+  | "hotel"
+  | "gym"
+  | "production"
+  | "canteen"
+  | "parking"
+  | "technical"
+  | "airlock"
+  | "mgnSafety"
+  | "other";
+
+export interface RoomRow {
+  id: string;
+  floorId: string;
+  number: string;
+  name: string;
+  purpose: RoomPurpose;
+  areaM2: number;
+  heightM: number;
+  people?: number;
+  notes?: string;
+}
+
+export interface SystemRow {
+  id: string;
+  buildingId: string;
+  code: string;
+  kind: "supply" | "exhaust" | "supplyExhaust" | "smoke" | "pressurization" | "emergency";
+  name?: string;
+}
+
+export interface CalculationRow {
+  id: string;
+  projectId: string;
+  kind: string;
+  inputJson: string;
+  inputHash?: string;
+  resultJson?: string;
+  engineVersion: string;
+  createdAt: string;
+}
+
+export interface RevisionRow {
+  id: string;
+  projectId: string;
+  number: number;
+  inputHash: string;
+  snapshotJson: string;
+  createdAt: string;
+  comment?: string;
+}
+
+export interface SettingRow {
+  key: string;
+  valueJson: string;
+}
+
+export class OvDatabase extends Dexie {
+  projects!: Table<ProjectRow, string>;
+  buildings!: Table<BuildingRow, string>;
+  floors!: Table<FloorRow, string>;
+  rooms!: Table<RoomRow, string>;
+  systems!: Table<SystemRow, string>;
+  calculations!: Table<CalculationRow, string>;
+  revisions!: Table<RevisionRow, string>;
+  settings!: Table<SettingRow, string>;
+
+  constructor() {
+    super("ov-proekt");
+    this.version(1).stores({
+      projects: "id, name, updatedAt",
+      buildings: "id, projectId",
+      floors: "id, buildingId, number",
+      rooms: "id, floorId, purpose",
+      systems: "id, buildingId, kind",
+      calculations: "id, projectId, kind, createdAt",
+      revisions: "id, projectId, number",
+      settings: "key",
+    });
+  }
+}
+
+export const db = new OvDatabase();
