@@ -7,6 +7,7 @@ import type { AcousticResult } from "../core/acoustics";
 import type { FloorRow, RoomRow } from "../db/db";
 import { formatRu } from "../core/units";
 import { enthalpyKJkg, humidityRatioFromRH, temperatureFromEnthalpy, type AirPoint } from "../core/id";
+import { checkRoomPlanArea, placementCentroid, placementVertices } from "../domain/floorPlan";
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -210,6 +211,49 @@ export function floorPlanSvg(floor: FloorRow, rooms: RoomRow[]): string {
     parts.push(`<text x="${x + 12}" y="${y + 38}" font-size="10" fill="#475569">S = ${formatRu(room.areaM2, 1)} м² · H = ${formatRu(room.heightM, 1)} м</text>`);
     parts.push(`<text x="${x + 12}" y="${y + 54}" font-size="9" fill="#64748b">${esc(room.purpose)}</text>`);
   });
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+/** Подложка плана этажа с марками размещённых помещений (номер и название) для отчёта и печати. */
+export function floorPlanUnderlaySvg(floor: FloorRow, rooms: RoomRow[]): string {
+  const W = floor.planWidthPx && floor.planWidthPx > 0 ? Math.round(floor.planWidthPx) : 1000;
+  const H = floor.planHeightPx && floor.planHeightPx > 0 ? Math.round(floor.planHeightPx) : 700;
+  const fontSize = Math.max(11, Math.min(34, Math.min(W, H) * 0.022));
+  const strokeW = Math.max(2, Math.min(6, Math.min(W, H) * 0.003));
+  const placed = rooms.filter((r) => r.floorId === floor.id && r.planPlacement);
+  const parts: string[] = [];
+  parts.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="system-ui,Arial,sans-serif">`,
+  );
+  parts.push(`<rect width="${W}" height="${H}" fill="#ffffff"/>`);
+  if (floor.planImage) {
+    parts.push(
+      `<image href="${esc(floor.planImage)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/>`,
+    );
+  }
+  for (const room of placed) {
+    const placement = room.planPlacement;
+    if (!placement) continue;
+    const vertices = placementVertices(placement);
+    if (vertices.length < 3) continue;
+    const check = checkRoomPlanArea(room, floor);
+    const color = check?.mismatch ? "#b45309" : "#0f766e";
+    const points = vertices.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    parts.push(`<polygon points="${points}" fill="none" stroke="${color}" stroke-width="${strokeW.toFixed(1)}"/>`);
+    const centroid = placementCentroid(placement);
+    if (!centroid) continue;
+    const label = `${room.number} · ${room.name}`;
+    const shown = Array.from(label).length > 34 ? `${Array.from(label).slice(0, 33).join("")}…` : label;
+    const width = Array.from(shown).length * fontSize * 0.58 + fontSize * 0.8;
+    const height = fontSize * 1.45;
+    parts.push(
+      `<rect x="${(centroid.x - width / 2).toFixed(1)}" y="${(centroid.y - height / 2).toFixed(1)}" width="${width.toFixed(1)}" height="${height.toFixed(1)}" rx="${(fontSize * 0.25).toFixed(1)}" fill="#ffffff" stroke="${color}" stroke-width="${Math.max(1, strokeW * 0.35).toFixed(1)}"/>`,
+    );
+    parts.push(
+      `<text x="${centroid.x.toFixed(1)}" y="${(centroid.y + fontSize * 0.35).toFixed(1)}" font-size="${fontSize.toFixed(1)}" font-weight="700" text-anchor="middle" fill="#0f172a">${esc(shown)}</text>`,
+    );
+  }
   parts.push("</svg>");
   return parts.join("");
 }

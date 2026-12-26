@@ -51,13 +51,30 @@ export interface BuildingRow {
   notes?: string;
 }
 
+/** Точка разметки на плане этажа в пикселях исходного изображения. */
+export interface PlanPoint {
+  x: number;
+  y: number;
+}
+
+/** Положение помещения на подложке плана: прямоугольник (две противоположные точки) или контур. */
+export interface RoomPlanPlacement {
+  kind: "rect" | "polygon";
+  points: PlanPoint[];
+}
+
 export interface FloorRow {
   id: string;
   buildingId: string;
   number: number;
   name?: string;
-  /** Импортированный план этажа (data URL изображения). */
+  /** Импортированный план этажа (data URL изображения PNG/JPG). */
   planImage?: string;
+  /** Размеры исходного изображения плана, px (для привязки разметки). */
+  planWidthPx?: number;
+  planHeightPx?: number;
+  /** Масштаб подложки: пикселей изображения на 1 м. */
+  planPxPerM?: number;
 }
 
 export type RoomPurpose =
@@ -138,6 +155,8 @@ export interface RoomRow {
   exhaustSystem?: string;
   /** Ограждения, инфильтрация, теплопоступления и вредности (фаза 2). */
   loads?: RoomLoads;
+  /** Разметка помещения на подложке плана этажа (пиксели исходного изображения). */
+  planPlacement?: RoomPlanPlacement;
 }
 
 export interface SystemRow {
@@ -269,6 +288,39 @@ export class OvDatabase extends Dexie {
       revisions: "id, projectId, number",
       settings: "key",
     });
+    // Версия 4: подложка плана этажа (размеры изображения и масштаб) и разметка
+    // помещений на плане (room.planPlacement). Поля неиндексируемые, поэтому
+    // схема хранилищ сохраняется, а миграция проверяет и очищает некорректную разметку.
+    this.version(4)
+      .stores({
+        projects: "id, name, updatedAt",
+        buildings: "id, projectId",
+        floors: "id, buildingId, number",
+        rooms: "id, floorId, purpose",
+        systems: "id, buildingId, kind",
+        networks: "id, projectId, systemCode",
+        catalogs: "id, kind",
+        selections: "id, projectId, kind",
+        calculations: "id, projectId, kind, createdAt",
+        revisions: "id, projectId, number",
+        settings: "key",
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table("rooms")
+          .toCollection()
+          .modify((room: RoomRow) => {
+            const placement = room.planPlacement;
+            if (!placement) return;
+            const points = Array.isArray(placement.points) ? placement.points : [];
+            const minPoints = placement.kind === "polygon" ? 3 : 2;
+            const validKind = placement.kind === "rect" || placement.kind === "polygon";
+            const validPoints =
+              points.length >= minPoints &&
+              points.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+            if (!validKind || !validPoints) delete room.planPlacement;
+          });
+      });
   }
 }
 

@@ -27,7 +27,7 @@ import {
   buildSmokeReport,
   type ReportRow,
 } from "./report";
-import { acousticSpectrumSvg, floorPlanSvg, idChartSvg, type IDChartPoint } from "../report/charts";
+import { acousticSpectrumSvg, floorPlanSvg, floorPlanUnderlaySvg, idChartSvg, type IDChartPoint } from "../report/charts";
 import { verificationReportLines } from "../norms/verification";
 
 export type ReportBlock =
@@ -190,10 +190,13 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
     blocks.push({ kind: "heading", text: "Планы этажей", level: 2 });
     for (const f of data.floors) {
       if (!f.planImage) continue;
+      const floorRooms = data.rooms.filter((r) => r.floorId === f.id);
+      const placedCount = floorRooms.filter((r) => r.planPlacement).length;
       blocks.push({
         kind: "figure",
+        svg: floorPlanUnderlaySvg(f, floorRooms),
         imageDataUrl: f.planImage,
-        caption: `План этажа ${f.number} ${f.name ?? ""}`.trim(),
+        caption: `План этажа ${f.number} ${f.name ?? ""}${placedCount > 0 ? ` — помещения на подложке (${placedCount})` : ""}`.trim(),
       });
     }
   }

@@ -3,7 +3,7 @@
  * polyline/polygon, path, text) и отрисовка командами страницы PDF без растеризации.
  */
 
-import type { PdfPage, PdfPathSegment } from "../io/pdf";
+import type { PdfImageAsset, PdfPage, PdfPathSegment } from "../io/pdf";
 
 interface SvgElement {
   tag: string;
@@ -90,6 +90,17 @@ export function parseSvg(svg: string): ParsedSvg {
     elements.push({ tag: "text", attrs: currentText.attrs, text: decodeEntities(currentText.content) });
   }
   return { viewBox: vb, width: vb[2], height: vb[3], elements };
+}
+
+/** Data URL изображений, встроенных в SVG через элементы <image href="...">. */
+export function svgImageDataUrls(svg: string): string[] {
+  const out = new Set<string>();
+  for (const el of parseSvg(svg).elements) {
+    if (el.tag !== "image") continue;
+    const href = el.attrs.href ?? el.attrs["xlink:href"] ?? "";
+    if (href) out.add(href);
+  }
+  return [...out];
 }
 
 function num(value: string | undefined, fallback = 0): number {
@@ -222,7 +233,15 @@ function parsePathData(d: string): PdfPathSegment[] {
 }
 
 /** Отрисовать SVG-строку вектором в прямоугольник (x, y, width, height) страницы PDF. */
-export function drawSvg(page: PdfPage, svg: string, x: number, y: number, width: number, height: number): void {
+export function drawSvg(
+  page: PdfPage,
+  svg: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  images?: Map<string, PdfImageAsset>,
+): void {
   const parsed = parseSvg(svg);
   const [vx, vy, vw, vh] = parsed.viewBox;
   if (!(vw > 0) || !(vh > 0)) return;
@@ -235,7 +254,16 @@ export function drawSvg(page: PdfPage, svg: string, x: number, y: number, width:
   page.clipRect(x, y, width, height);
   for (const el of parsed.elements) {
     const a = el.attrs;
-    if (el.tag === "rect") {
+    if (el.tag === "image") {
+      const href = a.href ?? a["xlink:href"] ?? "";
+      const asset = href ? images?.get(href) : undefined;
+      if (!asset) continue;
+      const ix = tx(num(a.x));
+      const iy = ty(num(a.y));
+      const iw = num(a.width) * sx;
+      const ih = num(a.height) * sy;
+      if (iw > 0 && ih > 0) page.image(asset, ix, iy, iw, ih);
+    } else if (el.tag === "rect") {
       const rx = num(a.x);
       const ry = num(a.y);
       const rw = num(a.width);

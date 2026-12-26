@@ -13,7 +13,7 @@ import { resolveDocForm } from "../domain/docForm";
 import type { ProjectData } from "../domain/projectService";
 import { buildReportDocument, type ReportBlock, type ReportDocumentModel } from "../domain/reportModel";
 import type { ReportRow } from "../domain/report";
-import { parseSvg, drawSvg } from "./svgToPdf";
+import { parseSvg, drawSvg, svgImageDataUrls } from "./svgToPdf";
 
 const PAGE_W = A4_WIDTH_PT;
 const PAGE_H = A4_HEIGHT_PT;
@@ -352,7 +352,7 @@ class ReportPdfLayout {
       const captionH = block.caption ? 14 : 0;
       this.ensureSpace(h + captionH + 10);
       const x = MARGIN_X + (CONTENT_W - w) / 2;
-      drawSvg(this.page, block.svg, x, this.y, w, h);
+      drawSvg(this.page, block.svg, x, this.y, w, h, this.images);
       this.y += h + 3;
       if (block.caption) this.caption(block.caption);
       this.y += 6;
@@ -627,10 +627,16 @@ async function buildReportPdfInternal(
   if (pdfa && !iccProfileBytes) throw new Error("Для PDF/A-2b не загружен ICC-профиль sRGB.");
   const loadImage = opts.loadImage ?? imageDataUrlToJpeg;
   const images = new Map<string, PdfImageAsset>();
+  const addImage = async (dataUrl: string): Promise<void> => {
+    if (!dataUrl || images.has(dataUrl)) return;
+    const asset = await loadImage(dataUrl);
+    if (asset) images.set(dataUrl, asset);
+  };
   for (const block of model.blocks) {
-    if (block.kind === "figure" && block.imageDataUrl && !images.has(block.imageDataUrl)) {
-      const asset = await loadImage(block.imageDataUrl);
-      if (asset) images.set(block.imageDataUrl, asset);
+    if (block.kind !== "figure") continue;
+    if (block.imageDataUrl) await addImage(block.imageDataUrl);
+    if (block.svg) {
+      for (const url of svgImageDataUrls(block.svg)) await addImage(url);
     }
   }
   const doc = new PdfDocument(

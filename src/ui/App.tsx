@@ -9,6 +9,7 @@ import {
   duplicateRoom,
   getProjectData,
   listProjects,
+  saveFloorPlanImage,
   updateFloor,
   updateRoom,
   type ProjectData,
@@ -41,6 +42,8 @@ import RoomEdit from "./RoomEdit";
 import SmokeTab from "./SmokeTab";
 import { PURPOSES } from "./purposes";
 import { computeVirtualWindow } from "./virtual";
+import { PLAN_IMAGE_MAX_BYTES, isSupportedPlanImage, readPlanImageFile } from "./planImageFile";
+import FloorPlanEditor from "./FloorPlanEditor";
 import {
   STAGES,
   stageOfScreen,
@@ -531,21 +534,7 @@ function RoomsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Pro
         </table>
       </div>
 
-      {floors.some((f) => f.planImage) && (
-        <div>
-          <h3>Планы этажей</h3>
-          {floors
-            .filter((f) => f.planImage)
-            .map((f) => (
-              <details key={f.id}>
-                <summary>
-                  Этаж {f.number} {f.name ?? ""}
-                </summary>
-                <img src={f.planImage} alt={`План этажа ${f.number}`} style={{ maxWidth: "100%", height: "auto", borderRadius: 8 }} />
-              </details>
-            ))}
-        </div>
-      )}
+      <FloorPlanEditor data={data} onChanged={onChanged} />
 
       {editingRoom && (
         <RoomEdit
@@ -661,22 +650,25 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
     await onImported();
   };
 
-  const onPlanFile = (file: File | undefined) => {
+  const onPlanFile = async (file: File | undefined) => {
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
+    setPlanMessage(null);
+    if (!isSupportedPlanImage(file)) {
+      setPlanMessage("Поддерживаются только изображения плана PNG или JPG.");
+      return;
+    }
+    if (file.size > PLAN_IMAGE_MAX_BYTES) {
       setPlanMessage("Файл плана больше 4 МБ — уменьшите изображение.");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === "string" ? reader.result : null;
-      if (!url) return;
-      void updateFloor(planFloorId, { planImage: url }).then(async () => {
-        setPlanMessage("План этажа сохранён.");
-        await onImported();
-      });
-    };
-    reader.readAsDataURL(file);
+    try {
+      const loaded = await readPlanImageFile(file);
+      await saveFloorPlanImage(planFloorId, loaded.dataUrl, loaded.widthPx, loaded.heightPx);
+      setPlanMessage("План этажа сохранён. Разметить помещения и задать масштаб можно в разделе «Помещения».");
+      await onImported();
+    } catch (e) {
+      setPlanMessage(e instanceof Error ? e.message : String(e));
+    }
   };
 
   return (
@@ -767,9 +759,9 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
           Файл плана
           <input
             type="file"
-            accept="image/*"
+            accept="image/png,image/jpeg,.png,.jpg,.jpeg"
             onChange={(e) => {
-              onPlanFile(e.target.files?.[0]);
+              void onPlanFile(e.target.files?.[0]);
               e.target.value = "";
             }}
           />

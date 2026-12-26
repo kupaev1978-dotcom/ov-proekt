@@ -1,4 +1,4 @@
-import { db, type AirHandlingSettings, type CalculationRow, type DuctNetworkRow, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow, type SelectionRow } from "../db/db";
+import { db, type AirHandlingSettings, type CalculationRow, type DuctNetworkRow, type ProjectRow, type BuildingRow, type FloorRow, type RoomPlanPlacement, type RoomRow, type SelectionRow } from "../db/db";
 import type { SavedAct } from "./acts";
 import { summarizeBuilding, type BuildingSummary } from "./roomCalc";
 import type { RoomImportRoom } from "../io/roomImport";
@@ -75,6 +75,30 @@ export async function deleteProjectAct(projectId: string, actId: string): Promis
   const acts = project.acts.filter((a) => a.id !== actId);
   if (acts.length === project.acts.length) return;
   await db.projects.update(projectId, { acts, updatedAt: nowIso() });
+}
+
+/** Сохранить подложку плана этажа и её размеры; масштаб сбрасывается до повторной калибровки. */
+export async function saveFloorPlanImage(
+  floorId: string,
+  planImage: string,
+  widthPx: number,
+  heightPx: number,
+): Promise<void> {
+  const floor = await db.floors.get(floorId);
+  if (!floor) throw new Error("Этаж не найден.");
+  const next: FloorRow = { ...floor, planImage, planWidthPx: widthPx, planHeightPx: heightPx };
+  delete next.planPxPerM;
+  await db.floors.put(next);
+}
+
+/** Сохранить или удалить разметку помещения на плане этажа. */
+export async function updateRoomPlacement(roomId: string, placement?: RoomPlanPlacement): Promise<void> {
+  const room = await db.rooms.get(roomId);
+  if (!room) throw new Error("Помещение не найдено.");
+  const next: RoomRow = { ...room };
+  if (placement) next.planPlacement = placement;
+  else delete next.planPlacement;
+  await db.rooms.put(next);
 }
 
 export async function updateBuilding(id: string, patch: Partial<BuildingRow>): Promise<void> {

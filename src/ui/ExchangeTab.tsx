@@ -19,7 +19,7 @@ import {
 import { loadVorSchemaBundle, resolveVorSchemaVersion } from "../io/vorXsd";
 import { md5Hex } from "../io/md5";
 import { parseAcousticsCalc } from "../domain/acousticsData";
-import { acousticSpectrumSvg, floorPlanSvg } from "../report/charts";
+import { acousticSpectrumSvg, floorPlanSvg, floorPlanUnderlaySvg } from "../report/charts";
 import { svgToPng } from "../report/svgToPng";
 import {
   buildSnapshot,
@@ -183,7 +183,14 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
       }
       for (const f of data.floors) {
         const rooms = data.rooms.filter((r) => r.floorId === f.id);
-        if (rooms.length > 0) await addSvg(floorPlanSvg(f, rooms), `Условная схема помещений — этаж ${f.number}`);
+        if (f.planImage) {
+          await addSvg(
+            floorPlanUnderlaySvg(f, rooms),
+            `План этажа ${f.number} ${f.name ?? ""} — помещения на подложке`.trim(),
+          );
+        } else if (rooms.length > 0) {
+          await addSvg(floorPlanSvg(f, rooms), `Условная схема помещений — этаж ${f.number}`);
+        }
       }
       const bytes = buildDocx(buildProjectDocBlocks(data, { images }));
       const fileName = `ov-proekt-${slug}-report.docx`;
