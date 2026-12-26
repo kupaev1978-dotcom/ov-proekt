@@ -6,7 +6,7 @@ import { formatRu } from "../core/units";
 import { outsideAirPoint } from "../core/climate";
 import { DEFAULT_PRESSURE_PA } from "../core/id";
 import type { ClimateParams } from "../norms/climate";
-import type { AirHandlingSettings, RoomRow } from "../db/db";
+import type { AirHandlingSettings, DuctNetworkRow, RoomRow } from "../db/db";
 import type { AirPeriod } from "../core/airHandling";
 import {
   AIR_PERIOD_LABELS,
@@ -15,6 +15,7 @@ import {
   RECOVERY_MODE_LABELS,
   calcRoomAirTreatment,
 } from "./airTreatment";
+import { calcNetwork } from "./ductNetwork";
 
 export interface ReportRow {
   cells: string[];
@@ -361,6 +362,114 @@ export function buildAirTreatmentReport(
     title: "Обработка приточного воздуха",
     intro,
     tables,
+    assumptions,
+    normatives,
+  };
+}
+
+export interface NetworkReportEntry {
+  systemCode: string;
+  title: string;
+  intro: string[];
+  sectionRows: ReportRow[];
+  mismatchRows: ReportRow[];
+}
+
+export interface NetworkReport {
+  title: string;
+  entries: NetworkReportEntry[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Отчёт по аэродинамическому расчёту сетей воздуховодов. */
+export function buildNetworkReport(
+  projectName: string,
+  networks: DuctNetworkRow[],
+  rooms: RoomRow[],
+): NetworkReport {
+  const roomById = new Map(rooms.map((r) => [r.id, r]));
+  const entries: NetworkReportEntry[] = [];
+
+  for (const network of networks) {
+    if (network.sections.length === 0) continue;
+    const res = calcNetwork(network);
+    const intro = [
+      `Объект: ${projectName}`,
+      `Система ${network.systemCode} (${network.systemKind === "supply" ? "приточная" : "вытяжная"})`,
+      `Расход системы: ${formatRu(res.totalFlowM3h, 0)} м³/ч`,
+      `Потери сети (по наиболее нагруженной ветви): ${formatRu(res.networkLossPa, 1)} Па`,
+      `Потери в оборудовании установки: ${formatRu(res.equipmentLossPa, 1)} Па; запас напора: ${formatRu(res.reservePercent, 0)} %`,
+      `Требуемый напор вентилятора: ${formatRu(res.requiredPressurePa, 1)} Па; требуемый расход: ${formatRu(res.requiredFlowM3h, 0)} м³/ч`,
+    ];
+
+    const sectionRows: ReportRow[] = [
+      {
+        cells: ["Участок", "L, м³/ч", "l, м", "Сечение", "v, м/с", "Σζ", "Δp тр, Па", "Δp м, Па", "Δp уч., Па", "Δp по пути, Па"],
+        kind: "header",
+      },
+    ];
+    for (const r of res.sections) {
+      sectionRows.push({
+        cells: [
+          r.section.name,
+          formatRu(r.section.flowM3h, 0),
+          formatRu(r.section.lengthM, 1),
+          r.sizeLabel,
+          formatRu(r.velocityMs, 2),
+          formatRu(r.zetaTotal, 2),
+          formatRu(r.frictionPa, 1),
+          formatRu(r.localPa, 1),
+          formatRu(r.totalPa, 1),
+          formatRu(r.pathLossPa, 1),
+        ],
+        kind: "data",
+      });
+    }
+
+    const mismatchRows: ReportRow[] = [
+      { cells: ["Ветвь", "Потери по пути, Па", "Невязка, %", "Требуемая диафрагма, Па", "Статус"], kind: "header" },
+    ];
+    const networkSections = new Map(network.sections.map((s) => [s.id, s]));
+    for (const m of res.mismatches) {
+      const sec = networkSections.get(m.sectionId);
+      const room = sec?.roomId ? roomById.get(sec.roomId) : undefined;
+      mismatchRows.push({
+        cells: [
+          room ? `${room.number} · ${room.name}` : m.name,
+          formatRu(m.pathLossPa, 1),
+          formatRu(m.mismatchPercent, 1),
+          m.ok ? "—" : formatRu(m.requiredDampingPa, 0),
+          m.ok ? "в допуске" : m.recommendation,
+        ],
+        kind: "data",
+      });
+    }
+
+    entries.push({
+      systemCode: network.systemCode,
+      title: `Система ${network.systemCode}`,
+      intro,
+      sectionRows,
+      mismatchRows,
+    });
+  }
+
+  const assumptions = [
+    "Аэродинамический расчёт выполнен по формуле Альтшуля для трения и коэффициентам местных сопротивлений Σζ из справочника; значения ζ, шероховатости и ряд типоразмеров справочные и требуют сверки.",
+    "Сечения подбираются автоматически по минимальному стандартному типоразмеру из условия допустимой скорости; при ручном выборе скорость проверяется отдельно.",
+    "Увязка ветвей рассчитывается относительно наиболее нагруженной ветви; требуемая диафрагма — дополнительное сопротивление для её уравнивания. Допуск невязки задаётся в настройках сети.",
+    "Потери в оборудовании установки (фильтр, калорифер, охладитель, шумоглушитель, клапаны) приняты по данным проекта; при отсутствии каталога — ориентировочно.",
+  ];
+
+  const normatives = [
+    "СП 60.13330.2020 «Отопление, вентиляция и кондиционирование воздуха» — допустимые скорости движения воздуха, требования к воздуховодам и балансировке.",
+    "Справочники по аэродинамике вентиляционных систем — коэффициенты местных сопротивлений ζ и шероховатость (значения требуют сверки).",
+  ];
+
+  return {
+    title: "Аэродинамический расчёт сети воздуховодов",
+    entries,
     assumptions,
     normatives,
   };

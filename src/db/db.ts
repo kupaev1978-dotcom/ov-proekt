@@ -2,6 +2,7 @@ import Dexie, { type Table } from "dexie";
 import type { ClimateParams } from "../norms/climate";
 import type { EnvelopeKind, Orientation } from "../core/heatLoss";
 import type { AirScheme, HumidificationMode, RecoveryMode } from "../core/airHandling";
+import type { DuctSectionData } from "../core/ductNetwork";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
@@ -164,12 +165,29 @@ export interface SettingRow {
   valueJson: string;
 }
 
+/** Сеть воздуховодов системы (фаза 4): топология и настройки расчёта. */
+export interface DuctNetworkRow {
+  id: string;
+  projectId: string;
+  systemCode: string;
+  systemKind: "supply" | "exhaust";
+  sections: DuctSectionData[];
+  /** Потери в оборудовании установки (фильтр, калорифер, шумоглушитель), Па. */
+  equipmentLossPa?: number;
+  /** Запас напора, %. */
+  reservePercent?: number;
+  /** Допустимая невязка ветвей, %. */
+  maxMismatchPercent?: number;
+  updatedAt: string;
+}
+
 export class OvDatabase extends Dexie {
   projects!: Table<ProjectRow, string>;
   buildings!: Table<BuildingRow, string>;
   floors!: Table<FloorRow, string>;
   rooms!: Table<RoomRow, string>;
   systems!: Table<SystemRow, string>;
+  networks!: Table<DuctNetworkRow, string>;
   calculations!: Table<CalculationRow, string>;
   revisions!: Table<RevisionRow, string>;
   settings!: Table<SettingRow, string>;
@@ -182,6 +200,17 @@ export class OvDatabase extends Dexie {
       floors: "id, buildingId, number",
       rooms: "id, floorId, purpose",
       systems: "id, buildingId, kind",
+      calculations: "id, projectId, kind, createdAt",
+      revisions: "id, projectId, number",
+      settings: "key",
+    });
+    this.version(2).stores({
+      projects: "id, name, updatedAt",
+      buildings: "id, projectId",
+      floors: "id, buildingId, number",
+      rooms: "id, floorId, purpose",
+      systems: "id, buildingId, kind",
+      networks: "id, projectId, systemCode",
       calculations: "id, projectId, kind, createdAt",
       revisions: "id, projectId, number",
       settings: "key",

@@ -276,6 +276,36 @@ textarea { resize: vertical; }
 .ok { color: var(--accent); font-size: 14px; }
 .warn { color: var(--danger); font-size: 14px; }
 
+/* Сеть воздуховодов (фаза 4) */
+.modal-wide { max-width: 640px; }
+
+.duct-scheme-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  background: var(--head-bg);
+  margin: 8px 0;
+}
+
+.duct-scheme { display: block; max-width: none; }
+
+.fittings { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+
+.fitting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.fitting-name { flex: 1 1 180px; }
+.fitting-count { width: 64px; flex: 0 0 64px; }
+.fitting-row button { padding: 4px 10px; }
+.add-fitting { display: block; margin: 6px 0 4px; }
+
 /* Печатный отчёт */
 .report-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 

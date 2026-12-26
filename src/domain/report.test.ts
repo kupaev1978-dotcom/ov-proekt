@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport } from "./report";
+import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport, buildNetworkReport } from "./report";
 import { summarizeBuilding } from "./roomCalc";
 import { DEFAULT_AIR_HANDLING } from "./airTreatment";
+import { generateNetworkFromSystem } from "./ductNetwork";
 import { defaultClimate } from "../norms/climate";
-import type { FloorRow, RoomRow } from "../db/db";
+import type { DuctNetworkRow, FloorRow, RoomRow } from "../db/db";
 
 const floors: FloorRow[] = [
   { id: "f1", buildingId: "b1", number: 1, name: "1 этаж" },
@@ -118,5 +119,44 @@ describe("отчёт по обработке приточного воздуха
     expect(report.assumptions.length).toBeGreaterThan(0);
     expect(report.normatives.length).toBeGreaterThan(0);
     expect(report.assumptions.some((a) => a.includes("проектной оценкой"))).toBe(true);
+  });
+});
+
+describe("отчёт по сети воздуховодов", () => {
+  const climate = defaultClimate();
+  const summary = summarizeBuilding(rooms, floors, climate);
+  const network: DuctNetworkRow = {
+    id: "n1",
+    projectId: "p1",
+    systemCode: "П1",
+    systemKind: "supply",
+    sections: generateNetworkFromSystem(summary, "П1", "supply"),
+    equipmentLossPa: 150,
+    reservePercent: 10,
+    maxMismatchPercent: 10,
+    updatedAt: "",
+  };
+  const report = buildNetworkReport("Тестовый объект", [network], rooms);
+
+  it("формирует раздел по системе с таблицами участков и увязки", () => {
+    expect(report.title).toContain("Аэродинамический");
+    expect(report.entries).toHaveLength(1);
+    const e = report.entries[0]!;
+    expect(e.systemCode).toBe("П1");
+    expect(e.intro.some((l) => l.includes("Требуемый напор"))).toBe(true);
+    expect(e.sectionRows[0]!.kind).toBe("header");
+    expect(e.sectionRows.length).toBeGreaterThan(1);
+    expect(e.mismatchRows[0]!.kind).toBe("header");
+    expect(e.mismatchRows.length).toBeGreaterThan(1);
+  });
+
+  it("сети без участков пропускаются", () => {
+    const empty: DuctNetworkRow = { ...network, sections: [] };
+    expect(buildNetworkReport("X", [empty], rooms).entries).toHaveLength(0);
+  });
+
+  it("допущения и нормативы заполнены", () => {
+    expect(report.assumptions.length).toBeGreaterThan(0);
+    expect(report.normatives.some((n) => n.includes("СП 60.13330"))).toBe(true);
   });
 });

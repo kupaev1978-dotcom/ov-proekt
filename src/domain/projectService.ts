@@ -1,4 +1,4 @@
-import { db, type AirHandlingSettings, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow } from "../db/db";
+import { db, type AirHandlingSettings, type DuctNetworkRow, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow } from "../db/db";
 import { summarizeBuilding, type BuildingSummary } from "./roomCalc";
 import type { RoomImportRoom } from "../io/roomImport";
 import { resolveClimate, type ClimateParams } from "../norms/climate";
@@ -14,6 +14,7 @@ export interface ProjectData {
   rooms: RoomRow[];
   summary: BuildingSummary;
   climate: ClimateParams;
+  networks: DuctNetworkRow[];
 }
 
 export async function listProjects(): Promise<ProjectRow[]> {
@@ -80,7 +81,17 @@ export async function getProjectData(projectId: string): Promise<ProjectData | n
   });
   const climate = resolveClimate(project);
   const summary = summarizeBuilding(rooms, floors, climate);
-  return { project, building, floors, rooms, summary, climate };
+  const networks = await db.networks.where("projectId").equals(projectId).toArray();
+  return { project, building, floors, rooms, summary, climate, networks };
+}
+
+/** Сохранить сеть воздуховодов (создаёт или обновляет). */
+export async function saveNetwork(network: DuctNetworkRow): Promise<void> {
+  await db.networks.put({ ...network, updatedAt: nowIso() });
+}
+
+export async function deleteNetwork(id: string): Promise<void> {
+  await db.networks.delete(id);
 }
 
 export async function createFloor(buildingId: string): Promise<string> {

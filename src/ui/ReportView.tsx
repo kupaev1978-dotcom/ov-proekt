@@ -1,5 +1,11 @@
 import type { ProjectData } from "../domain/projectService";
-import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport, type ReportRow } from "../domain/report";
+import {
+  buildAirExchangeReport,
+  buildAirTreatmentReport,
+  buildLoadsReport,
+  buildNetworkReport,
+  type ReportRow,
+} from "../domain/report";
 import { resolveAirHandling } from "../domain/airTreatment";
 import { ENGINE_VERSION } from "../core/result";
 
@@ -32,8 +38,19 @@ export default function ReportView({ data }: { data: ProjectData }) {
     data.climate,
     resolveAirHandling(data.project),
   );
-  const assumptions = unique([...air.assumptions, ...loads.assumptions, ...airTreatment.assumptions]);
-  const normatives = unique([...air.normatives, ...loads.normatives, ...airTreatment.normatives]);
+  const networkReport = buildNetworkReport(data.project.name, data.networks, data.rooms);
+  const assumptions = unique([
+    ...air.assumptions,
+    ...loads.assumptions,
+    ...airTreatment.assumptions,
+    ...networkReport.assumptions,
+  ]);
+  const normatives = unique([
+    ...air.normatives,
+    ...loads.normatives,
+    ...airTreatment.normatives,
+    ...networkReport.normatives,
+  ]);
 
   return (
     <section className="card report">
@@ -86,14 +103,33 @@ export default function ReportView({ data }: { data: ProjectData }) {
           </div>
         ))}
 
-        <h2>6. Принятые допущения и предупреждения</h2>
+        <h2>6. Аэродинамический расчёт сети воздуховодов</h2>
+        {networkReport.entries.length === 0 ? (
+          <p>Сети воздуховодов для систем не созданы.</p>
+        ) : (
+          networkReport.entries.map((entry) => (
+            <div key={entry.systemCode}>
+              <h3>{entry.title}</h3>
+              <ul>
+                {entry.intro.slice(1).map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+              <Table rows={entry.sectionRows} />
+              <h3>Увязка ветвей — {entry.title}</h3>
+              <Table rows={entry.mismatchRows} />
+            </div>
+          ))
+        )}
+
+        <h2>7. Принятые допущения и предупреждения</h2>
         <ul>
           {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>7. Нормативная база</h2>
+        <h2>8. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
             <li key={i}>{n}</li>
