@@ -319,15 +319,23 @@ export function calcAirExchange(input: AirExchangeInput): CalcResult<AirExchange
     warnings.push({ code: "NO_SUPPLY_BASIS", message: "Не задано обоснование притока — принят нулевой приток." });
   }
   if (!maxExhaust) {
-    warnings.push({ code: "NO_EXHAUST_BASIS", message: "Не задано обоснование вытяжки — принята нулевая вытяжка." });
+    warnings.push({ code: "NO_EXHAUST_BASIS", message: "Не задано обоснование вытяжки — вытяжка принята по притоку." });
   }
 
+  const ownExhaustM3s = maxExhaust?.flowM3s ?? 0;
   const supplyM3s = maxSupply?.flowM3s ?? 0;
-  const exhaustM3s = maxExhaust?.flowM3s ?? 0;
+  const heatDriven =
+    maxSupply !== null &&
+    (maxSupply.kind === "sensibleHeat" || maxSupply.kind === "totalHeat" || maxSupply.kind === "moisture");
+  // Если приток определён тепло- или влагоизбытками, этот воздух должен быть удалён:
+  // вытяжка принимается не меньше притока.
+  const exhaustM3s = heatDriven ? Math.max(ownExhaustM3s, supplyM3s) : ownExhaustM3s;
+  const balanced = exhaustM3s > ownExhaustM3s;
   const chosenBasis = maxSupply?.kind ?? maxExhaust?.kind ?? null;
+  const exhaustTitle = balanced ? (maxSupply?.title ?? null) : (maxExhaust?.title ?? null);
   const explanation =
     `Расчётный приток ${formatRu(supplyM3s * 3600, 1)} м³/ч принят по обоснованию «${maxSupply?.title ?? "не задано"}»; ` +
-    `вытяжка ${formatRu(exhaustM3s * 3600, 1)} м³/ч — по «${maxExhaust?.title ?? "не задано"}». ` +
+    `вытяжка ${formatRu(exhaustM3s * 3600, 1)} м³/ч — по «${exhaustTitle ?? "не задано"}»${balanced ? " (принята по притоку из условия удаления тепло- и влагоизбытков)" : ""}. ` +
     `Дисбаланс ${formatRu((supplyM3s - exhaustM3s) * 3600, 1)} м³/ч.`;
 
   const result: AirExchangeResult = {
@@ -337,9 +345,9 @@ export function calcAirExchange(input: AirExchangeInput): CalcResult<AirExchange
     exhaustM3h: exhaustM3s * 3600,
     bases,
     supplyBasis: maxSupply?.kind ?? null,
-    exhaustBasis: maxExhaust?.kind ?? null,
+    exhaustBasis: maxExhaust?.kind ?? (balanced ? maxSupply?.kind ?? null : null),
     supplyBasisTitle: maxSupply?.title ?? null,
-    exhaustBasisTitle: maxExhaust?.title ?? null,
+    exhaustBasisTitle: exhaustTitle,
     chosenBasis,
     imbalanceM3h: (supplyM3s - exhaustM3s) * 3600,
     explanation,

@@ -1,4 +1,6 @@
 import Dexie, { type Table } from "dexie";
+import type { ClimateParams } from "../norms/climate";
+import type { EnvelopeKind, Orientation } from "../core/heatLoss";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
@@ -11,6 +13,7 @@ export interface ProjectRow {
   customer?: string;
   executor?: string;
   city?: string;
+  climate?: ClimateParams;
   createdAt: string;
   updatedAt: string;
   formatVersion: number;
@@ -58,6 +61,44 @@ export type RoomPurpose =
   | "mgnSafety"
   | "other";
 
+/** Введённые пользователем данные для расчёта тепловлажностных нагрузок помещения. */
+export interface EnvelopeElementRow {
+  kind: EnvelopeKind;
+  name: string;
+  areaM2: number;
+  resistanceM2KW: number;
+  correction?: number;
+  addition?: number;
+  /** Ориентация — для остекления, если солнечные поступления не заданы отдельно. */
+  orientation?: Orientation;
+}
+
+export interface HarmfulSourceRow {
+  name: string;
+  /** Выделение вредного вещества, мг/ч. */
+  emissionMgPerH: number;
+  /** ПДК рабочей зоны, мг/м³. */
+  pdkMgM3: number;
+  /** Фоновая концентрация в приточном воздухе, мг/м³. */
+  backgroundMgM3?: number;
+}
+
+export interface RoomLoads {
+  envelope?: EnvelopeElementRow[];
+  infiltrationAirChanges?: number;
+  glazingAreaM2?: number;
+  glazingOrientation?: Orientation;
+  /** Коэффициент затенения 0…1. */
+  glazingShading?: number;
+  /** Расчётные теплопоступления от оборудования, Вт (переопределяет справочное значение). */
+  equipmentW?: number;
+  /** Удельные теплопоступления от освещения, Вт/м² (переопределяет справочное значение). */
+  lightingWm2?: number;
+  /** Прочие влагопоступления, г/ч. */
+  moistureGPerH?: number;
+  harmful?: HarmfulSourceRow[];
+}
+
 export interface RoomRow {
   id: string;
   floorId: string;
@@ -72,6 +113,8 @@ export interface RoomRow {
   supplySystem?: string;
   /** Код системы вытяжки (например, В1). */
   exhaustSystem?: string;
+  /** Ограждения, инфильтрация, теплопоступления и вредности (фаза 2). */
+  loads?: RoomLoads;
 }
 
 export interface SystemRow {

@@ -190,6 +190,48 @@ textarea { resize: vertical; }
 
 .modal h3 { margin: 0 0 10px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.modal-wide { max-width: 640px; }
+.muted.small { font-size: 12px; margin: 4px 0; }
+
+.form-section {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.form-section h4 { margin: 0 0 6px; font-size: 14px; }
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.section-head h4 { margin: 0; }
+.section-head button { padding: 4px 10px; font-size: 13px; }
+
+.loads-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.loads-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  flex: 1;
+}
+.loads-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.loads-row .icon {
+  padding: 8px 10px;
+  color: var(--danger);
+}
 
 .project-list { list-style: none; margin: 0; padding: 0; }
 .project-list li { padding: 8px 0; border-bottom: 1px solid var(--border); }

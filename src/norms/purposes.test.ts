@@ -51,21 +51,23 @@ describe("расчёт помещения", () => {
     expect(roomVolumeM3({ areaM2: 24, heightM: NaN })).toBe(0);
   });
 
-  it("офис 24 м² × 3 м, 4 человека: норма на человека 60 → 240 м³/ч притока и вытяжки", () => {
+  it("офис 24 м² × 3 м, 4 человека: определяющим становится расчёт по полным теплоизбыткам (≈517 м³/ч)", () => {
     const r = calcRoomAir(room({ people: 4 }));
     expect(r.ok).toBe(true);
-    expect(r.value!.supplyM3h).toBeCloseTo(240, 1);
-    expect(r.value!.exhaustM3h).toBeCloseTo(240, 1);
-    expect(r.value!.chosenBasis).toBe("perPerson");
-    expect(r.value!.bases.length).toBeGreaterThanOrEqual(3);
+    expect(r.value!.supplyM3h).toBeCloseTo(517, -1);
+    expect(r.value!.exhaustM3h).toBeCloseTo(r.value!.supplyM3h, 1);
+    expect(r.value!.chosenBasis).toBe("totalHeat");
+    expect(r.value!.bases.length).toBeGreaterThanOrEqual(5);
+    expect(r.value!.bases.some((b) => b.kind === "sensibleHeat")).toBe(true);
+    expect(r.value!.bases.some((b) => b.kind === "moisture")).toBe(true);
   });
 
-  it("офис без людей: определяющей становится кратность 3/ч → 216 м³/ч", () => {
+  it("офис без людей: определяющим становится расчёт по явным теплоизбыткам (≈315 м³/ч)", () => {
     const r = calcRoomAir(room());
     expect(r.ok).toBe(true);
-    expect(r.value!.supplyM3h).toBeCloseTo(216, 1);
-    expect(r.value!.exhaustM3h).toBeCloseTo(216, 1);
-    expect(r.value!.chosenBasis).toBe("airChanges");
+    expect(r.value!.supplyM3h).toBeCloseTo(315, -1);
+    expect(r.value!.exhaustM3h).toBeCloseTo(r.value!.supplyM3h, 1);
+    expect(r.value!.chosenBasis).toBe("sensibleHeat");
   });
 
   it("санузел: только вытяжка 5/ч → 60 м³/ч", () => {
@@ -91,8 +93,8 @@ describe("сводка по зданию", () => {
       room({ id: "r2", number: "102", purpose: "bathroom", areaM2: 4, supplySystem: "П1", exhaustSystem: "В1" }),
     ];
     const s = summarizeBuilding(rooms, []);
-    expect(s.totalSupplyM3h).toBeCloseTo(240, 1);
-    expect(s.totalExhaustM3h).toBeCloseTo(300, 1);
+    expect(s.totalSupplyM3h).toBeCloseTo(517, -1);
+    expect(s.totalExhaustM3h).toBeCloseTo(577, -1);
     expect(s.imbalanceM3h).toBeCloseTo(-60, 1);
     const supply = s.systems.find((x) => x.kind === "supply")!;
     const exhaust = s.systems.find((x) => x.kind === "exhaust")!;

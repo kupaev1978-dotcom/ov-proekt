@@ -19,6 +19,12 @@ export interface PurposeNorm {
   normPerPersonM3h?: NormativeValue<number>;
   /** Удельная норма на площадь, м³/(ч·м²). */
   normPerAreaM3h?: NormativeValue<number>;
+  /**
+   * Учитывать ли теплоизбытки и влагопоступления как обоснование приточного
+   * воздухообмена. Для помещений с вытяжкой над источниками (кухня, санузел)
+   * и помещений без притока — false. По умолчанию true.
+   */
+  useHeatGains?: boolean;
 }
 
 const SOURCE = "Справочное значение для демонстрации сценария; сверить с актуальной редакцией СП 60.13330.2020";
@@ -57,12 +63,14 @@ export const PURPOSE_NORMS: PurposeNorm[] = [
     label: "Кухня",
     airChangesSupply: nv(1, "1/ч"),
     airChangesExhaust: nv(6, "1/ч"),
+    useHeatGains: false,
   },
   {
     code: "bathroom",
     label: "Санузел",
     airChangesSupply: nv(0, "1/ч"),
     airChangesExhaust: nv(5, "1/ч"),
+    useHeatGains: false,
   },
   {
     code: "office",
@@ -84,6 +92,7 @@ export const PURPOSE_NORMS: PurposeNorm[] = [
     label: "Коридор / холл",
     airChangesSupply: nv(1, "1/ч"),
     airChangesExhaust: nv(1, "1/ч"),
+    useHeatGains: false,
   },
   {
     code: "trading",
@@ -98,6 +107,7 @@ export const PURPOSE_NORMS: PurposeNorm[] = [
     label: "Склад",
     airChangesSupply: nv(1, "1/ч"),
     airChangesExhaust: nv(1, "1/ч"),
+    useHeatGains: false,
   },
   {
     code: "server",
@@ -110,6 +120,7 @@ export const PURPOSE_NORMS: PurposeNorm[] = [
     label: "Электрощитовая",
     airChangesSupply: nv(1, "1/ч"),
     airChangesExhaust: nv(2, "1/ч"),
+    useHeatGains: false,
   },
   {
     code: "classroom",
@@ -157,18 +168,21 @@ export const PURPOSE_NORMS: PurposeNorm[] = [
     label: "Паркинг",
     airChangesSupply: nv(6, "1/ч"),
     airChangesExhaust: nv(6, "1/ч"),
+    useHeatGains: false,
   },
   {
     code: "technical",
     label: "Техническое помещение",
     airChangesSupply: nv(2, "1/ч"),
     airChangesExhaust: nv(2, "1/ч"),
+    useHeatGains: false,
   },
   {
     code: "airlock",
     label: "Тамбур / шлюз",
     airChangesSupply: nv(2, "1/ч"),
     airChangesExhaust: nv(2, "1/ч"),
+    useHeatGains: false,
   },
   {
     code: "mgnSafety",

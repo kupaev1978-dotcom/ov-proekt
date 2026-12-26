@@ -1,5 +1,5 @@
 import type { ProjectData } from "../domain/projectService";
-import { buildAirExchangeReport, type ReportRow } from "../domain/report";
+import { buildAirExchangeReport, buildLoadsReport, type ReportRow } from "../domain/report";
 import { ENGINE_VERSION } from "../core/result";
 
 function Table({ rows }: { rows: ReportRow[] }) {
@@ -18,8 +18,15 @@ function Table({ rows }: { rows: ReportRow[] }) {
   );
 }
 
+function unique(list: string[]): string[] {
+  return [...new Set(list)];
+}
+
 export default function ReportView({ data }: { data: ProjectData }) {
-  const report = buildAirExchangeReport(data.project.name, data.summary, data.floors);
+  const air = buildAirExchangeReport(data.project.name, data.summary, data.floors);
+  const loads = buildLoadsReport(data.project.name, data.summary, data.climate);
+  const assumptions = unique([...air.assumptions, ...loads.assumptions]);
+  const normatives = unique([...air.normatives, ...loads.normatives]);
 
   return (
     <section className="card report">
@@ -33,34 +40,42 @@ export default function ReportView({ data }: { data: ProjectData }) {
       <article className="report-body">
         <header className="report-title">
           <p className="report-org">ОВ-Проект · ядро {ENGINE_VERSION}</p>
-          <h1>{report.title}</h1>
+          <h1>Отчёт по проекту</h1>
           <p>{data.project.name}{data.project.city ? `, ${data.project.city}` : ""}</p>
           <p className="muted">Дата: {new Date().toLocaleDateString("ru-RU")}</p>
         </header>
 
         <h2>1. Общие сведения</h2>
         <ul>
-          {report.intro.map((line, i) => (
+          {air.intro.map((line, i) => (
             <li key={i}>{line}</li>
           ))}
         </ul>
 
         <h2>2. Расчётные расходы по помещениям</h2>
-        <Table rows={report.table} />
+        <Table rows={air.table} />
 
         <h2>3. Сводка по системам</h2>
-        <Table rows={report.systemTable} />
+        <Table rows={air.systemTable} />
 
-        <h2>4. Принятые допущения и предупреждения</h2>
+        <h2>4. Тепловлажностные нагрузки</h2>
         <ul>
-          {report.assumptions.map((a, i) => (
+          {loads.intro.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+        <Table rows={loads.table} />
+
+        <h2>5. Принятые допущения и предупреждения</h2>
+        <ul>
+          {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>5. Нормативная база</h2>
+        <h2>6. Нормативная база</h2>
         <ul>
-          {report.normatives.map((n, i) => (
+          {normatives.map((n, i) => (
             <li key={i}>{n}</li>
           ))}
         </ul>

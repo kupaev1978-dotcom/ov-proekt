@@ -1,6 +1,7 @@
 import { db, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow } from "../db/db";
 import { summarizeBuilding, type BuildingSummary } from "./roomCalc";
 import type { RoomImportRoom } from "../io/roomImport";
+import { resolveClimate, type ClimateParams } from "../norms/climate";
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -12,6 +13,7 @@ export interface ProjectData {
   floors: FloorRow[];
   rooms: RoomRow[];
   summary: BuildingSummary;
+  climate: ClimateParams;
 }
 
 export async function listProjects(): Promise<ProjectRow[]> {
@@ -48,6 +50,15 @@ export async function updateBuilding(id: string, patch: Partial<BuildingRow>): P
   await db.buildings.update(id, patch);
 }
 
+/** Сохранить климатические параметры проекта (город и отредактированные значения А/Б). */
+export async function updateProjectClimate(projectId: string, climate: ClimateParams): Promise<void> {
+  await db.projects.update(projectId, {
+    city: climate.city,
+    climate,
+    updatedAt: nowIso(),
+  });
+}
+
 export async function getProjectData(projectId: string): Promise<ProjectData | null> {
   const project = await db.projects.get(projectId);
   if (!project) return null;
@@ -62,8 +73,9 @@ export async function getProjectData(projectId: string): Promise<ProjectData | n
     const fb = order.get(b.floorId) ?? 0;
     return fa !== fb ? fa - fb : a.number.localeCompare(b.number, "ru", { numeric: true });
   });
-  const summary = summarizeBuilding(rooms, floors);
-  return { project, building, floors, rooms, summary };
+  const climate = resolveClimate(project);
+  const summary = summarizeBuilding(rooms, floors, climate);
+  return { project, building, floors, rooms, summary, climate };
 }
 
 export async function createFloor(buildingId: string): Promise<string> {

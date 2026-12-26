@@ -17,12 +17,13 @@ import { purposeLabel } from "../norms/purposes";
 import { formatRu } from "../core/units";
 import { ENGINE_VERSION } from "../core/result";
 import { DEMO_ROOMS } from "../demo/demoProject";
+import LoadsTab from "./LoadsTab";
 import ReportView from "./ReportView";
 import RoomEdit from "./RoomEdit";
 import { PURPOSES } from "./purposes";
 
 type View = "home" | "project";
-type Tab = "rooms" | "import" | "systems" | "report";
+type Tab = "rooms" | "import" | "systems" | "loads" | "report";
 
 export default function App() {
   const [view, setView] = useState<View>("home");
@@ -77,7 +78,7 @@ export default function App() {
         {view === "home" ? (
           <Home projects={projects} onOpen={handleOpen} onCreate={handleCreate} />
         ) : activeId ? (
-          <ProjectView projectId={activeId} onBack={() => setView("home")} onChanged={refreshProjects} />
+          <ProjectView key={activeId} projectId={activeId} onBack={() => setView("home")} onChanged={refreshProjects} />
         ) : null}
       </main>
     </div>
@@ -182,10 +183,16 @@ function ProjectView({
           <strong>{formatRu(summary.imbalanceM3h, 0)} м³/ч</strong>
           {summary.errorCount > 0 && <span className="warn"> · ошибок расчёта: {summary.errorCount}</span>}
         </p>
+        <p className="muted">
+          Теплопотери: {formatRu(summary.totalHeatLossW / 1000, 2)} кВт · Теплоизбытки (полн.):{" "}
+          {formatRu(summary.totalGainTotalW / 1000, 2)} кВт · Влага: {formatRu(summary.totalMoistureKgS * 3600, 1)} кг/ч ·
+          Климат: {data.climate.city}
+        </p>
       </section>
 
       <nav className="tabs">
         <button className={tab === "rooms" ? "active" : ""} onClick={() => setTab("rooms")}>Помещения</button>
+        <button className={tab === "loads" ? "active" : ""} onClick={() => setTab("loads")}>Нагрузки</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
         <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
         <button className={tab === "report" ? "active" : ""} onClick={() => setTab("report")}>Отчёт</button>
@@ -194,6 +201,7 @@ function ProjectView({
       {tab === "rooms" && (
         <RoomsTab data={data} onChanged={afterChange} />
       )}
+      {tab === "loads" && <LoadsTab data={data} onChanged={afterChange} />}
       {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
       {tab === "systems" && <SystemsTab data={data} />}
       {tab === "report" && <ReportView data={data} />}

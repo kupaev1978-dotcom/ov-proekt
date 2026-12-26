@@ -64,6 +64,15 @@ export function temperatureFromEnthalpy(hKJkg: number, dKgKg: number): number {
   return (hKJkg - R_LATENT * dKgKg) / (CP_DRY + CP_VAPOR * dKgKg);
 }
 
+/**
+ * Влагосодержание по энтальпии и температуре, кг/кг.
+ * Обратная к enthalpyKJkg: d = (h − 1,006·t) / (2501 + 1,86·t).
+ */
+export function humidityRatioFromTH(hKJkg: number, tC: number): number {
+  const d = (hKJkg - CP_DRY * tC) / (R_LATENT + CP_VAPOR * tC);
+  return Number.isFinite(d) ? d : 0;
+}
+
 /** Плотность влажного воздуха по t и d, кг/м³. */
 export function airDensity(tC: number, dKgKg: number, pB = DEFAULT_PRESSURE_PA): number {
   const tK = tC + 273.15;

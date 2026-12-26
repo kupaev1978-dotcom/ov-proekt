@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { buildAirExchangeReport } from "./report";
+import { buildAirExchangeReport, buildLoadsReport } from "./report";
 import { summarizeBuilding } from "./roomCalc";
+import { defaultClimate } from "../norms/climate";
 import type { FloorRow, RoomRow } from "../db/db";
 
 const floors: FloorRow[] = [
@@ -45,5 +46,46 @@ describe("отчёт по воздухообмену", () => {
     expect(report.assumptions.length).toBeGreaterThan(0);
     expect(report.normatives.length).toBeGreaterThan(0);
     expect(report.assumptions.some((a) => a.includes("требует сверки") || a.includes("справочный"))).toBe(true);
+  });
+});
+
+describe("отчёт по тепловлажностным нагрузкам", () => {
+  const climate = defaultClimate();
+  const summary = summarizeBuilding(rooms, floors, climate);
+  const report = buildLoadsReport("Тестовый объект", summary, climate);
+
+  it("вводная часть содержит город и параметры наружного воздуха", () => {
+    expect(report.title).toBe("Тепловлажностные нагрузки помещений");
+    expect(report.intro.some((s) => s.includes("Город: Москва"))).toBe(true);
+    expect(report.intro.some((s) => s.includes("Холодный период"))).toBe(true);
+    expect(report.intro.some((s) => s.includes("Тёплый период"))).toBe(true);
+  });
+
+  it("таблица: шапка, строка на каждое помещение, итог", () => {
+    expect(report.table).toHaveLength(rooms.length + 2);
+    expect(report.table[0]!.kind).toBe("header");
+    expect(report.table[1]!.cells[1]).toBe("101");
+    const total = report.table[report.table.length - 1]!;
+    expect(total.cells[2]).toBe("Итого");
+  });
+
+  it("цифры отчёта совпадают со сводкой", () => {
+    const officeRow = report.table.find((r) => r.cells[1] === "101")!;
+    const office = summary.rooms.find((r) => r.room.id === "r1")!;
+    expect(officeRow.cells[5]).toBe(office.loads!.value!.heatLossW.toFixed(0));
+  });
+
+  it("допущения включают предупреждения и пометку о сверке", () => {
+    expect(report.assumptions.length).toBeGreaterThan(0);
+    expect(report.assumptions.some((a) => a.includes("требует сверки"))).toBe(true);
+    expect(report.assumptions.some((a) => a.includes("Ограждающие конструкции не заданы"))).toBe(true);
+  });
+
+  it("нормативы перечисляют СП 131, СП 50, СП 60 и СанПиН", () => {
+    const text = report.normatives.join(" ");
+    expect(text).toContain("СП 131.13330");
+    expect(text).toContain("СП 50.13330");
+    expect(text).toContain("СП 60.13330");
+    expect(text).toContain("СанПиН 1.2.3685");
   });
 });
