@@ -104,7 +104,7 @@ describe("обработка воздуха помещения", () => {
     const r = calcRoomAirTreatment(
       office,
       climate,
-      { ...DEFAULT_AIR_HANDLING, scheme: "recirculation", recirculationShare: 0.8, humidification: "none" },
+      { ...DEFAULT_AIR_HANDLING, scheme: "recirculation", recirculationShare: 0.9, humidification: "none" },
       "cold",
     );
     expect(r.ok).toBe(true);
