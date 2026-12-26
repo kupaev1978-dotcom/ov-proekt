@@ -22,13 +22,25 @@ import CatalogsTab from "./CatalogsTab";
 import DuctNetworkTab from "./DuctNetworkTab";
 import EquipmentTab from "./EquipmentTab";
 import LoadsTab from "./LoadsTab";
+import PressurizationTab from "./PressurizationTab";
 import ReportView from "./ReportView";
 import RoomEdit from "./RoomEdit";
 import SmokeTab from "./SmokeTab";
 import { PURPOSES } from "./purposes";
 
 type View = "home" | "project";
-type Tab = "rooms" | "import" | "systems" | "loads" | "air" | "network" | "equipment" | "smoke" | "catalogs" | "report";
+type Tab =
+  | "rooms"
+  | "import"
+  | "systems"
+  | "loads"
+  | "air"
+  | "network"
+  | "equipment"
+  | "smoke"
+  | "press"
+  | "catalogs"
+  | "report";
 
 export default function App() {
   const [view, setView] = useState<View>("home");
@@ -202,6 +214,7 @@ function ProjectView({
         <button className={tab === "network" ? "active" : ""} onClick={() => setTab("network")}>Сеть</button>
         <button className={tab === "equipment" ? "active" : ""} onClick={() => setTab("equipment")}>Оборудование</button>
         <button className={tab === "smoke" ? "active" : ""} onClick={() => setTab("smoke")}>Дымоудаление</button>
+        <button className={tab === "press" ? "active" : ""} onClick={() => setTab("press")}>Подпор и МГН</button>
         <button className={tab === "catalogs" ? "active" : ""} onClick={() => setTab("catalogs")}>Каталоги</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
         <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
@@ -216,6 +229,7 @@ function ProjectView({
       {tab === "network" && <DuctNetworkTab data={data} onChanged={afterChange} />}
       {tab === "equipment" && <EquipmentTab data={data} onChanged={afterChange} />}
       {tab === "smoke" && <SmokeTab data={data} onChanged={afterChange} />}
+      {tab === "press" && <PressurizationTab data={data} onChanged={afterChange} />}
       {tab === "catalogs" && <CatalogsTab />}
       {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
       {tab === "systems" && <SystemsTab data={data} />}

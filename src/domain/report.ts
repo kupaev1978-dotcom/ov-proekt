@@ -18,7 +18,9 @@ import {
 import { calcNetwork } from "./ductNetwork";
 import { parseSavedSelection } from "./equipment";
 import { parseSmokeCalc } from "./smokeData";
+import { parsePressCalc } from "./pressurizationData";
 import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
+import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
 
 export interface ReportRow {
   cells: string[];
@@ -730,4 +732,107 @@ export function buildSmokeReport(calcs: CalculationRow[]): SmokeReport {
   ];
 
   return { title: "Дымоудаление", entries, assumptions, normatives };
+}
+
+export interface PressReportEntry {
+  title: string;
+  intro: string[];
+  paramsRows: ReportRow[];
+  checksRows: ReportRow[];
+  mgnRows: ReportRow[];
+}
+
+export interface PressReport {
+  title: string;
+  entries: PressReportEntry[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Подпор воздуха и зоны МГН» по сохранённым расчётам. */
+export function buildPressurizationReport(calcs: CalculationRow[]): PressReport {
+  const entries: PressReportEntry[] = [];
+
+  for (const row of calcs) {
+    const parsed = parsePressCalc(row);
+    if (!parsed) continue;
+    const { input, result, selectedFan } = parsed;
+    const objLabel = PRESSURE_OBJECT_LABELS[input.objectType] ?? input.objectType;
+    const title = `${input.systemCode || "ПД"} — ${input.name || objLabel}`;
+
+    const intro = [
+      `Объект подпора: ${objLabel}`,
+      `Перепад давления при закрытых дверях: ${formatRu(result.targetPressurePa, 0)} Па`,
+      `Расход через открытые двери: ${formatRu(result.openDoorFlowM3h, 0)} м³/ч (v = ${formatRu(result.openDoorVelocityMs, 2)} м/с)`,
+      `Подсосы через неплотности: ${formatRu(result.leakageFlowM3h, 0)} м³/ч`,
+      `Расчётный расход вентилятора: ${formatRu(result.requiredFlowM3h, 0)} м³/ч; требуемый напор: ${formatRu(result.requiredPressurePa, 0)} Па`,
+      `Тепловой напор: ${formatRu(result.stackEffectPa, 1)} Па; расчётный перепад в верхней зоне: ${formatRu(result.maxEstimatedPressurePa, 1)} Па`,
+      `Усилие открывания двери: ${formatRu(result.doorForceN, 1)} Н`,
+    ];
+    if (result.mgnSummary) {
+      intro.push(
+        `Чек-лист зоны МГН: соответствует пунктов ${result.mgnSummary.ok} из ${result.mgnSummary.total}, не соответствует — ${result.mgnSummary.fail}`,
+      );
+    }
+
+    const paramsRows: ReportRow[] = [{ cells: ["Параметр", "Значение"], kind: "header" }];
+    const add = (p: string, v: string) => paramsRows.push({ cells: [p, v], kind: "data" });
+    add("Вид объекта", objLabel);
+    add("Целевой перепад давления", `${formatRu(result.targetPressurePa, 0)} Па`);
+    add("Площадь открытых дверей", `${formatRu(result.openDoorAreaM2, 2)} м²`);
+    add("Расход через открытые двери", `${formatRu(result.openDoorFlowM3h, 0)} м³/ч`);
+    add("Площадь неплотностей", `${formatRu(result.totalGapAreaM2, 4)} м²`);
+    add("Подсосы через неплотности", `${formatRu(result.leakageFlowM3h, 0)} м³/ч`);
+    add("Суммарный расход", `${formatRu(result.totalFlowM3h, 0)} м³/ч`);
+    add("Расход вентилятора с запасом", `${formatRu(result.requiredFlowM3h, 0)} м³/ч (запас ${formatRu(result.reservePercent, 0)} %)`);
+    add("Требуемый напор вентилятора", `${formatRu(result.requiredPressurePa, 0)} Па`);
+    add("Тепловой (стековый) напор", `${formatRu(result.stackEffectPa, 1)} Па`);
+    add("Перепад в верхней зоне", `${formatRu(result.maxEstimatedPressurePa, 1)} Па`);
+    add("Требуемая производительность КИД", `${formatRu(result.reliefRequiredM3h, 0)} м³/ч`);
+    add("Усилие открывания двери", `${formatRu(result.doorForceN, 1)} Н (предел ${formatRu(result.doorForceLimitN, 0)} Н)`);
+    if (selectedFan) {
+      add(
+        "Подобранный вентилятор",
+        `${selectedFan.fan.model} (${selectedFan.fan.brand}); ${selectedFan.fan.catalogName ?? selectedFan.fan.source}; ${selectedFan.fan.source} / ${selectedFan.fan.date}`,
+      );
+      if (selectedFan.workingQ_M3h !== null && selectedFan.workingP_Pa !== null) {
+        add(
+          "Рабочая точка вентилятора",
+          `${formatRu(selectedFan.workingQ_M3h, 0)} м³/ч; ${formatRu(selectedFan.workingP_Pa, 0)} Па; статус: ${selectedFan.ok ? "подобран" : "не проходит проверки"}`,
+        );
+      }
+    }
+
+    const checksRows: ReportRow[] = [{ cells: ["Проверка", "Результат", "Сообщение"], kind: "header" }];
+    for (const c of result.checks) {
+      checksRows.push({ cells: [c.title, c.ok ? "проходит" : "не проходит", c.message], kind: "data" });
+    }
+
+    const mgnRows: ReportRow[] = [{ cells: ["Пункт чек-листа", "Статус", "Сообщение", "Норматив"], kind: "header" }];
+    for (const item of result.mgnChecklist) {
+      mgnRows.push({
+        cells: [item.title, item.status === "ok" ? "соответствует" : "не соответствует", item.message, item.ref],
+        kind: "data",
+      });
+    }
+
+    entries.push({ title, intro, paramsRows, checksRows, mgnRows });
+  }
+
+  const assumptions = [
+    "Расход воздуха через открытые двери определён по минимальной скорости истечения 1,3 м/с; расход через неплотности закрытых дверей — по формуле истечения через щели при целевом перепаде давления.",
+    "Нормативный диапазон избыточного давления 20…150 Па и предельные усилия открывания двери приняты по СП 7.13130.2013 (пп. 7.15–7.16), СП 59.13330.2020 и СП 1.13130.2020 — требуют сверки с актуальными редакциями.",
+    "Тепловой (стековый) напор оценён по высоте здания и разности плотностей наружного и внутреннего воздуха; для высотных зданий требуется проверка верхней зоны и подбор КИД.",
+    "Чек-лист зоны безопасности МГН — качественная проверка соответствия; площадь зоны принята из расчёта не менее 3 м² на одно место для инвалида на кресле-коляске (сверить по СП 59.13330.2020).",
+    "Подбор вентилятора подпора выполнен по каталогам; окончательный выбор — по каталогу производителя с подтверждением параметров.",
+  ];
+
+  const normatives = [
+    "СП 7.13130.2013 «Отопление, вентиляция и кондиционирование. Требования пожарной безопасности» — противодымная вентиляция, подпор воздуха (пп. 7.15–7.16).",
+    "СП 59.13330.2020 «Доступность зданий и сооружений для маломобильных групп населения» — зоны безопасности МГН.",
+    "СП 1.13130.2020 «Системы противопожарной защиты. Эвакуационные пути и выходы» — эвакуационные выходы и усилие открывания дверей.",
+    "СП 60.13330.2020 — вентиляторы, воздуховоды, балансировка.",
+  ];
+
+  return { title: "Подпор воздуха и зоны МГН", entries, assumptions, normatives };
 }

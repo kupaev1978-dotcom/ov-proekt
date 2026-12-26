@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport, buildNetworkReport, buildSmokeReport } from "./report";
+import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport, buildNetworkReport, buildPressurizationReport, buildSmokeReport } from "./report";
 import { summarizeBuilding } from "./roomCalc";
 import { DEFAULT_AIR_HANDLING } from "./airTreatment";
 import { generateNetworkFromSystem } from "./ductNetwork";
 import { defaultSmokeInput } from "./smokeData";
+import { defaultMgnZone, defaultPressInput } from "./pressurizationData";
 import { calcSmoke } from "../core/smoke";
+import { calcPressurization } from "../core/pressurization";
 import { defaultClimate } from "../norms/climate";
 import type { CalculationRow, DuctNetworkRow, FloorRow, RoomRow } from "../db/db";
 
@@ -198,5 +200,48 @@ describe("отчёт по дымоудалению", () => {
   it("битые расчёты пропускаются", () => {
     const broken: CalculationRow = { ...row, id: "bad", resultJson: "not-json" };
     expect(buildSmokeReport([broken]).entries).toHaveLength(0);
+  });
+});
+
+describe("отчёт по подпору воздуха и зонам МГН", () => {
+  const pressInput = {
+    ...defaultPressInput("mgnSafety", "ПД2", { ambientTempC: -20, closedDoorsCount: 3, buildingHeightM: 12 }),
+    mgn: { ...defaultMgnZone(), areaM2: 9 },
+  };
+  const pressResult = calcPressurization(pressInput).value!;
+  const row: CalculationRow = {
+    id: "p1",
+    projectId: "p1",
+    kind: "pressurization",
+    inputJson: JSON.stringify(pressInput),
+    resultJson: JSON.stringify({ result: pressResult, selectedFan: null, fanAlternatives: [] }),
+    engineVersion: "0.1.0",
+    createdAt: "",
+  };
+  const report = buildPressurizationReport([row]);
+
+  it("формирует раздел с параметрами, проверками и чек-листом МГН", () => {
+    expect(report.title).toContain("Подпор");
+    expect(report.entries).toHaveLength(1);
+    const e = report.entries[0]!;
+    expect(e.title).toContain("ПД2");
+    expect(e.intro.some((l) => l.includes("Чек-лист зоны МГН"))).toBe(true);
+    expect(e.paramsRows.length).toBeGreaterThan(8);
+    expect(e.checksRows[0]!.kind).toBe("header");
+    expect(e.checksRows.some((r) => r.cells[1] === "проходит")).toBe(true);
+    expect(e.mgnRows.length).toBeGreaterThan(5);
+    expect(e.mgnRows[0]!.kind).toBe("header");
+  });
+
+  it("допущения и нормативы ссылаются на СП 7.13130 и СП 59.13330", () => {
+    expect(report.assumptions.length).toBeGreaterThan(0);
+    const text = report.normatives.join(" ");
+    expect(text).toContain("СП 7.13130");
+    expect(text).toContain("СП 59.13330");
+  });
+
+  it("битые расчёты пропускаются", () => {
+    const broken: CalculationRow = { ...row, id: "bad", resultJson: "[]" };
+    expect(buildPressurizationReport([broken]).entries).toHaveLength(0);
   });
 });
