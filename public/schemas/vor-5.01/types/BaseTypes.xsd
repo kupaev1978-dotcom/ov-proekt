@@ -49,7 +49,7 @@
     </xs:annotation>
     <xs:restriction base="xs:string">
       <xs:minLength value="1"/>
-      <xs:pattern value="([^\p{C}\p{M}  ]|\r|\n)*[^\p{C}\p{M}\s  ]([^\p{C}\p{M}  ]|\r|\n)*"/>
+      <xs:pattern value="([^\p{C}\p{M}&#xA0; ]|\r|\n)*[^\p{C}\p{M}\s&#xA0; ]([^\p{C}\p{M}&#xA0; ]|\r|\n)*"/>
     </xs:restriction>
   </xs:simpleType>
 
