@@ -5,6 +5,7 @@ import {
   buildEquipmentReport,
   buildLoadsReport,
   buildNetworkReport,
+  buildSmokeReport,
   type ReportRow,
 } from "../domain/report";
 import { resolveAirHandling } from "../domain/airTreatment";
@@ -41,12 +42,14 @@ export default function ReportView({ data }: { data: ProjectData }) {
   );
   const networkReport = buildNetworkReport(data.project.name, data.networks, data.rooms);
   const equipmentReport = buildEquipmentReport(data.selections);
+  const smokeReport = buildSmokeReport(data.smokeCalcs);
   const assumptions = unique([
     ...air.assumptions,
     ...loads.assumptions,
     ...airTreatment.assumptions,
     ...networkReport.assumptions,
     ...equipmentReport.assumptions,
+    ...smokeReport.assumptions,
   ]);
   const normatives = unique([
     ...air.normatives,
@@ -54,6 +57,7 @@ export default function ReportView({ data }: { data: ProjectData }) {
     ...airTreatment.normatives,
     ...networkReport.normatives,
     ...equipmentReport.normatives,
+    ...smokeReport.normatives,
   ]);
 
   return (
@@ -126,7 +130,26 @@ export default function ReportView({ data }: { data: ProjectData }) {
           ))
         )}
 
-        <h2>7. Подбор оборудования</h2>
+        <h2>7. Дымоудаление</h2>
+        {smokeReport.entries.length === 0 ? (
+          <p>Расчёты дымоудаления не выполнялись.</p>
+        ) : (
+          smokeReport.entries.map((entry) => (
+            <div key={entry.title}>
+              <h3>{entry.title}</h3>
+              <ul>
+                {entry.intro.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+              <Table rows={entry.paramsRows} />
+              <h3>Проверки — {entry.title}</h3>
+              <Table rows={entry.checksRows} />
+            </div>
+          ))
+        )}
+
+        <h2>8. Подбор оборудования</h2>
         {equipmentReport.tables.length === 0 ? (
           <p>Подбор оборудования не выполнялся.</p>
         ) : (
@@ -145,14 +168,14 @@ export default function ReportView({ data }: { data: ProjectData }) {
           </>
         )}
 
-        <h2>8. Принятые допущения и предупреждения</h2>
+        <h2>9. Принятые допущения и предупреждения</h2>
         <ul>
           {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>9. Нормативная база</h2>
+        <h2>10. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
             <li key={i}>{n}</li>

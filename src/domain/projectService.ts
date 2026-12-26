@@ -1,4 +1,4 @@
-import { db, type AirHandlingSettings, type DuctNetworkRow, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow, type SelectionRow } from "../db/db";
+import { db, type AirHandlingSettings, type CalculationRow, type DuctNetworkRow, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow, type SelectionRow } from "../db/db";
 import { summarizeBuilding, type BuildingSummary } from "./roomCalc";
 import type { RoomImportRoom } from "../io/roomImport";
 import { resolveClimate, type ClimateParams } from "../norms/climate";
@@ -16,6 +16,7 @@ export interface ProjectData {
   climate: ClimateParams;
   networks: DuctNetworkRow[];
   selections: SelectionRow[];
+  smokeCalcs: CalculationRow[];
 }
 
 export async function listProjects(): Promise<ProjectRow[]> {
@@ -84,7 +85,9 @@ export async function getProjectData(projectId: string): Promise<ProjectData | n
   const summary = summarizeBuilding(rooms, floors, climate);
   const networks = await db.networks.where("projectId").equals(projectId).toArray();
   const selections = await db.selections.where("projectId").equals(projectId).toArray();
-  return { project, building, floors, rooms, summary, climate, networks, selections };
+  const calculations = await db.calculations.where("projectId").equals(projectId).toArray();
+  const smokeCalcs = calculations.filter((c) => c.kind === "smoke");
+  return { project, building, floors, rooms, summary, climate, networks, selections, smokeCalcs };
 }
 
 /** Сохранить сеть воздуховодов (создаёт или обновляет). */

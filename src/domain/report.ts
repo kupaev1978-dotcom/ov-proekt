@@ -6,7 +6,7 @@ import { formatRu } from "../core/units";
 import { outsideAirPoint } from "../core/climate";
 import { DEFAULT_PRESSURE_PA } from "../core/id";
 import type { ClimateParams } from "../norms/climate";
-import type { AirHandlingSettings, DuctNetworkRow, RoomRow, SelectionRow } from "../db/db";
+import type { AirHandlingSettings, CalculationRow, DuctNetworkRow, RoomRow, SelectionRow } from "../db/db";
 import type { AirPeriod } from "../core/airHandling";
 import {
   AIR_PERIOD_LABELS,
@@ -17,6 +17,8 @@ import {
 } from "./airTreatment";
 import { calcNetwork } from "./ductNetwork";
 import { parseSavedSelection } from "./equipment";
+import { parseSmokeCalc } from "./smokeData";
+import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 
 export interface ReportRow {
   cells: string[];
@@ -632,4 +634,100 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
     assumptions,
     normatives,
   };
+}
+
+export interface SmokeReportEntry {
+  title: string;
+  intro: string[];
+  paramsRows: ReportRow[];
+  checksRows: ReportRow[];
+}
+
+export interface SmokeReport {
+  title: string;
+  entries: SmokeReportEntry[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Дымоудаление» по сохранённым расчётам. */
+export function buildSmokeReport(calcs: CalculationRow[]): SmokeReport {
+  const entries: SmokeReportEntry[] = [];
+  for (const row of calcs) {
+    const parsed = parseSmokeCalc(row);
+    if (!parsed) continue;
+    const { input, result, selectedFan } = parsed;
+    const title = `${input.systemCode || "ДУ"} — ${input.name || SMOKE_SCENARIO_LABELS[input.scenario]}`;
+    const intro = [
+      `Сценарий: ${SMOKE_SCENARIO_LABELS[input.scenario]}`,
+      `Массовый расход дыма: ${formatRu(result.massFlowKgS, 3)} кг/с`,
+      `Температура дыма: ${formatRu(result.smokeTempC, 1)} °C; плотность ${formatRu(result.densityKgM3, 3)} кг/м³`,
+      `Объёмный расход при температуре дыма: ${formatRu(result.volumeFlowM3h, 0)} м³/ч`,
+      `Расход вентилятора (с подсосами): ${formatRu(result.fanVolumeFlowM3h, 0)} м³/ч при ${formatRu(result.fanTempC, 1)} °C`,
+      `Компенсационный приток: ${formatRu(result.compensationM3h, 0)} м³/ч (${formatRu(result.compensationRatio * 100, 0)} %)`,
+      `Требуемый напор вентилятора: ${formatRu(result.requiredPressurePa, 0)} Па`,
+    ];
+
+    const paramsRows: ReportRow[] = [{ cells: ["Параметр", "Значение"], kind: "header" }];
+    const add = (p: string, v: string) => paramsRows.push({ cells: [p, v], kind: "data" });
+    add("Теплота пожара Q_пож", `${formatRu(result.fireHeatKw / 1000, 2)} МВт`);
+    add("Конвективная составляющая Q_к", `${formatRu(result.convectiveKw, 1)} кВт`);
+    if (result.flameHeightM !== null) add("Высота факела", `${formatRu(result.flameHeightM, 2)} м`);
+    add("Массовый расход дыма", `${formatRu(result.massFlowKgS, 3)} кг/с`);
+    add("Температура дыма", `${formatRu(result.smokeTempC, 1)} °C`);
+    add("Плотность дыма", `${formatRu(result.densityKgM3, 3)} кг/м³`);
+    add("Объёмный расход дыма", `${formatRu(result.volumeFlowM3h, 0)} м³/ч`);
+    add(
+      "Дымовые клапаны",
+      `${result.valveCount} шт. × ${formatRu(result.valveAreaM2, 3)} м²; v = ${formatRu(result.valveVelocityMs, 2)} м/с`,
+    );
+    add("Требуемая площадь клапанов", `${formatRu(result.requiredValveAreaM2, 3)} м²`);
+    add(
+      "Подсосы (клапаны / шахта)",
+      `${formatRu(result.leaksValveKgS, 3)} / ${formatRu(result.leaksShaftKgS, 3)} кг/с`,
+    );
+    add("Расход вентилятора", `${formatRu(result.fanVolumeFlowM3h, 0)} м³/ч при ${formatRu(result.fanTempC, 1)} °C`);
+    add("Требуемое сечение шахты", `${formatRu(result.shaftAreaM2, 3)} м²`);
+    add("Компенсационный приток", `${formatRu(result.compensationM3h, 0)} м³/ч`);
+    if (selectedFan) {
+      add(
+        "Подобранный вентилятор",
+        `${selectedFan.fan.model} (${selectedFan.fan.brand}); ${selectedFan.fan.catalogName ?? selectedFan.fan.source}; ${selectedFan.fan.source} / ${selectedFan.fan.date}`,
+      );
+      if (selectedFan.workingQ_M3h !== null && selectedFan.workingP_Pa !== null) {
+        add(
+          "Рабочая точка вентилятора",
+          `${formatRu(selectedFan.workingQ_M3h, 0)} м³/ч; ${formatRu(selectedFan.workingP_Pa, 0)} Па`,
+        );
+      }
+      add(
+        "Исполнение вентилятора",
+        `${selectedFan.fan.execution}; температура среды до ${formatRu(selectedFan.fan.maxTempC, 0)} °C; статус: ${selectedFan.ok ? "подобран" : "не проходит проверки"}`,
+      );
+    }
+
+    const checksRows: ReportRow[] = [{ cells: ["Проверка", "Результат", "Сообщение"], kind: "header" }];
+    for (const c of result.checks) {
+      checksRows.push({ cells: [c.title, c.ok ? "проходит" : "не проходит", c.message], kind: "data" });
+    }
+
+    entries.push({ title, intro, paramsRows, checksRows });
+  }
+
+  const assumptions = [
+    "Расчёт дымоудаления — проектная оценка по методикам МР к СП 7.13130.2013; коэффициенты, нормативные скорости и требования к вентиляторам требуют сверки с актуальной редакцией.",
+    "Расход дыма из помещения/атриума/зоны МГН определён по формулам конвективной колонки; из коридора — по формуле G = k·A_д·√H_д; для паркинга — по кратности воздухообмена.",
+    "Температура дыма определена из теплового баланса дымового слоя с теплоотдачей в ограждения; для ответственных объектов уточнить расчётом по полной методике с учётом пожарной нагрузки.",
+    "Подсосы через закрытые клапаны и стенки шахты и компенсационный приток учтены по справочным формулам; окончательные значения — по паспортам клапанов и проекту.",
+    "Требования к электроснабжению (I категория), АВР и ИБП, а также перепад давления на дверях эвакуации проверяются в разделах ЭОМ и подпора.",
+  ];
+
+  const normatives = [
+    "СП 7.13130.2013 «Отопление, вентиляция и кондиционирование. Требования пожарной безопасности» — противодымная вентиляция (редакцию сверить).",
+    "СП 60.13330.2020 «Отопление, вентиляция и кондиционирование воздуха» — вентиляторы, воздуховоды, балансировка.",
+    "СП 113.13330.2023 «Стоянки автомобилей» — требования к вентиляции и противодымной защите паркингов (сверить редакцию).",
+    "Методические рекомендации к СП 7.13130.2013 по расчёту параметров противодымной вентиляции — формулы расхода дыма, температуры, подсосов (сверить).",
+  ];
+
+  return { title: "Дымоудаление", entries, assumptions, normatives };
 }

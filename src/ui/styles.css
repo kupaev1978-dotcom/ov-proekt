@@ -345,6 +345,16 @@ textarea { resize: vertical; }
 .chart-box { margin: 8px 0; }
 button:disabled { opacity: 0.45; cursor: default; }
 
+/* Дымоудаление (фаза 6) */
+.smoke-scheme-wrap {
+  width: 100%;
+  max-width: 560px;
+  margin: 8px auto 4px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.smoke-scheme-wrap svg { display: block; width: 100%; height: auto; }
+
 /* Печатный отчёт */
 .report-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 

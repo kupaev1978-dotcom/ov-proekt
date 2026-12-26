@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport, buildNetworkReport } from "./report";
+import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport, buildNetworkReport, buildSmokeReport } from "./report";
 import { summarizeBuilding } from "./roomCalc";
 import { DEFAULT_AIR_HANDLING } from "./airTreatment";
 import { generateNetworkFromSystem } from "./ductNetwork";
+import { defaultSmokeInput } from "./smokeData";
+import { calcSmoke } from "../core/smoke";
 import { defaultClimate } from "../norms/climate";
-import type { DuctNetworkRow, FloorRow, RoomRow } from "../db/db";
+import type { CalculationRow, DuctNetworkRow, FloorRow, RoomRow } from "../db/db";
 
 const floors: FloorRow[] = [
   { id: "f1", buildingId: "b1", number: 1, name: "1 этаж" },
@@ -158,5 +160,43 @@ describe("отчёт по сети воздуховодов", () => {
   it("допущения и нормативы заполнены", () => {
     expect(report.assumptions.length).toBeGreaterThan(0);
     expect(report.normatives.some((n) => n.includes("СП 60.13330"))).toBe(true);
+  });
+});
+
+describe("отчёт по дымоудалению", () => {
+  const input = defaultSmokeInput("room", "ДУ1");
+  const result = calcSmoke(input).value!;
+  const row: CalculationRow = {
+    id: "s1",
+    projectId: "p1",
+    kind: "smoke",
+    inputJson: JSON.stringify(input),
+    resultJson: JSON.stringify({ result, selectedFan: null, fanAlternatives: [] }),
+    engineVersion: "0.1.0",
+    createdAt: "",
+  };
+  const report = buildSmokeReport([row]);
+
+  it("формирует раздел по сохранённому расчёту", () => {
+    expect(report.title).toBe("Дымоудаление");
+    expect(report.entries).toHaveLength(1);
+    const e = report.entries[0]!;
+    expect(e.title).toContain("ДУ1");
+    expect(e.intro.some((l) => l.includes("Расход вентилятора"))).toBe(true);
+    expect(e.paramsRows[0]!.kind).toBe("header");
+    expect(e.paramsRows.length).toBeGreaterThan(10);
+    expect(e.checksRows[0]!.kind).toBe("header");
+    expect(e.checksRows.length).toBeGreaterThan(3);
+    expect(e.checksRows.some((r) => r.cells[1] === "проходит")).toBe(true);
+  });
+
+  it("допущения и нормативы содержат ссылки на СП 7.13130", () => {
+    expect(report.assumptions.length).toBeGreaterThan(0);
+    expect(report.normatives.join(" ")).toContain("СП 7.13130");
+  });
+
+  it("битые расчёты пропускаются", () => {
+    const broken: CalculationRow = { ...row, id: "bad", resultJson: "not-json" };
+    expect(buildSmokeReport([broken]).entries).toHaveLength(0);
   });
 });
