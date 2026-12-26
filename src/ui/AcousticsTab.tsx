@@ -8,6 +8,7 @@ import {
   type SilencerCandidateResult,
 } from "../core/acoustics";
 import { formatRu } from "../core/units";
+import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
 import { loadCatalogs } from "../domain/catalogService";
 import { parseSavedSelection, silencerCandidatesFromCatalogs } from "../domain/equipment";
 import { defaultAcousticInput, deleteAcousticsCalc, parseAcousticsCalc, saveAcousticsCalc } from "../domain/acousticsService";
@@ -270,8 +271,9 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
         {selectedCandidate && (
           <div className="form-row">
             <p className="ok small">
-              Выбран шумоглушитель: {selectedCandidate.model} ({selectedCandidate.brand}), снижение{" "}
-              {formatRu(selectedCandidate.noiseReductionDba ?? 0, 1)} дБА × {Math.max(1, Math.round(input.silencerCount) || 1)}
+              Выбран шумоглушитель: {selectedCandidate.model} ({catalogManufacturer(selectedCandidate)}), снижение{" "}
+              {formatRu(selectedCandidate.noiseReductionDba ?? 0, 1)} дБА × {Math.max(1, Math.round(input.silencerCount) || 1)}.{" "}
+              {catalogSourceText(selectedCandidate)}
             </p>
             <NumberField
               label="Количество последовательно"
@@ -396,7 +398,7 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
                       <tr key={r.item.id} className={r.ok ? "" : "row-error"}>
                         <td>
                           <strong>{r.item.model}</strong>
-                          <div className="muted small">{r.item.brand} · {r.item.catalogName ?? "каталог"}{r.item.demo ? " (демо)" : ""}</div>
+                          <div className="muted small">{catalogSourceText(r.item)}</div>
                         </td>
                         <td>
                           {r.item.shape === "round"
@@ -465,7 +467,18 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
                       <td>{formatRu(p.result.sourceDba, 1)}</td>
                       <td>{formatRu(p.result.estimatedDba, 1)}</td>
                       <td>{formatRu(p.result.limitDba, 0)}</td>
-                      <td>{p.selectedSilencer ? p.selectedSilencer.item.model : "—"}</td>
+                      <td>
+                        {p.selectedSilencer ? (
+                          <>
+                            <strong>{p.selectedSilencer.item.model}</strong>
+                            <div className="muted small">
+                              {catalogManufacturer(p.selectedSilencer.item)} · {catalogSourceText(p.selectedSilencer.item)}
+                            </div>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                       <td className="actions">
                         <button onClick={() => openSaved(row.id)}>Открыть</button>
                         <button onClick={() => void remove(row.id)}>Удалить</button>

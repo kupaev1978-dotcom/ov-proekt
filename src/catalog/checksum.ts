@@ -9,3 +9,8 @@ export function catalogItemsChecksum(items: unknown): string {
   }
   return hash.toString(16).padStart(8, "0");
 }
+
+/** Проставить встроенному набору контрольную сумму позиций (если её ещё нет). */
+export function withCatalogChecksum<T extends { items: unknown; checksum?: string }>(catalog: T): T & { checksum: string } {
+  return { ...catalog, checksum: catalog.checksum ?? catalogItemsChecksum(catalog.items) };
+}

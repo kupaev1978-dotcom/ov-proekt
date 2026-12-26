@@ -23,8 +23,29 @@ import {
   parseCatalogXlsx,
 } from "../catalog/io";
 import { formatRu } from "../core/units";
-import { deleteCatalog, loadCatalogs, saveCatalog } from "../domain/catalogService";
+import { catalogVerificationLabel, type CatalogVerificationStatus } from "../core/catalogRef";
+import { deleteCatalog, isBuiltinCatalog, loadCatalogs, saveCatalog } from "../domain/catalogService";
 import { computeVirtualWindow } from "./virtual";
+
+interface ImportPassportForm {
+  manufacturer: string;
+  sourceUrl: string;
+  revision: string;
+  date: string;
+  verifiedAt: string;
+  status: CatalogVerificationStatus;
+  demo: boolean;
+}
+
+const EMPTY_IMPORT_PASSPORT: ImportPassportForm = {
+  manufacturer: "",
+  sourceUrl: "",
+  revision: "",
+  date: "",
+  verifiedAt: "",
+  status: "needs_check",
+  demo: false,
+};
 
 function downloadText(filename: string, text: string, mime: string): void {
   const blob = new Blob([text], { type: mime });
@@ -192,6 +213,7 @@ export default function CatalogsTab() {
   const [issues, setIssues] = useState<string[]>([]);
   const [openCatalogId, setOpenCatalogId] = useState<string | null>(null);
   const [scrollTops, setScrollTops] = useState<Record<string, number>>({});
+  const [importPassport, setImportPassport] = useState<ImportPassportForm>(EMPTY_IMPORT_PASSPORT);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -210,7 +232,17 @@ export default function CatalogsTab() {
     setIssues([]);
     const lower = file.name.toLowerCase();
     const baseName = file.name.replace(/\.(csv|xlsx|json|txt)$/i, "");
-    const meta = { name: baseName, source: `Импорт из файла ${file.name}` };
+    const meta = {
+      name: baseName,
+      manufacturer: importPassport.manufacturer.trim() || undefined,
+      sourceUrl: importPassport.sourceUrl.trim() || undefined,
+      version: importPassport.revision.trim() || undefined,
+      documentRevision: importPassport.revision.trim() || undefined,
+      date: importPassport.date.trim() || undefined,
+      verifiedAt: importPassport.verifiedAt.trim() || undefined,
+      verificationStatus: importPassport.status,
+      demo: importPassport.demo,
+    };
     try {
       let result;
       if (lower.endsWith(".json")) {
@@ -224,13 +256,18 @@ export default function CatalogsTab() {
         result = parseCatalogCsv(kind, text, meta);
       }
       setIssues(result.issues);
-      if (result.catalog) {
-        await saveCatalog(result.catalog);
+      const created = [result.catalog, ...(result.additionalCatalogs ?? [])].filter(
+        (c): c is CatalogRecord => Boolean(c),
+      );
+      if (created.length > 0) {
+        for (const cat of created) await saveCatalog(cat);
         setMessage(
-          `Импортирован каталог «${result.catalog.name}»: позиций ${result.catalog.items.length} (${CATALOG_KIND_LABELS[result.catalog.kind]}).`,
+          created.length === 1
+            ? `Импортирован каталог «${created[0]!.name}»: позиций ${created[0]!.items.length} (${CATALOG_KIND_LABELS[created[0]!.kind]}; ${catalogVerificationLabel(created[0]!.verificationStatus)}${created[0]!.demo ? ", демо" : ""}).`
+            : `Импорт разделён на отдельные каталоги (${created.length}) — проверенные и требующие сверки не смешиваются: ${created.map((c) => `«${c.name}» — ${c.items.length}`).join("; ")}.`,
         );
-        setKind(result.catalog.kind);
-        setOpenCatalogId(result.catalog.id);
+        setKind(created[0]!.kind);
+        setOpenCatalogId(created[0]!.id);
         await reload();
       }
     } catch (err) {
@@ -254,8 +291,79 @@ export default function CatalogsTab() {
       <section className="card">
         <h2>Каталоги оборудования</h2>
         <p className="muted small">
-          Встроенные демонстрационные каталоги (пометка «демо») и загруженные вами каталоги производителей.
-          Данные хранятся локально в браузере; импорт — CSV, XLSX или JSON по шаблону.
+          Встроенные проверенные каталоги и демонстрационные каталоги (пометка «демо», синтетические данные), а также
+          загруженные вами каталоги производителей. Данные хранятся локально в браузере; импорт — CSV, XLSX или JSON по
+          шаблону. Паспорт источника (производитель, ссылка, ревизия/дата, дата и статус проверки, признак «демо»)
+          сохраняется при импорте и экспорте; проверенные и непроверенные позиции при импорте разделяются по разным
+          каталогам.
+        </p>
+
+        <h3>Паспорт импортируемого каталога</h3>
+        <div className="form-row">
+          <label>
+            Производитель
+            <input
+              value={importPassport.manufacturer}
+              onChange={(e) => setImportPassport((p) => ({ ...p, manufacturer: e.target.value }))}
+              placeholder="Например, ООО «Производитель»"
+            />
+          </label>
+          <label>
+            Ссылка на официальный источник
+            <input
+              value={importPassport.sourceUrl}
+              onChange={(e) => setImportPassport((p) => ({ ...p, sourceUrl: e.target.value }))}
+              placeholder="https://…"
+            />
+          </label>
+          <label>
+            Ревизия документа
+            <input
+              value={importPassport.revision}
+              onChange={(e) => setImportPassport((p) => ({ ...p, revision: e.target.value }))}
+              placeholder="Например, 2025-01"
+            />
+          </label>
+        </div>
+        <div className="form-row">
+          <label>
+            Дата документа
+            <input
+              value={importPassport.date}
+              onChange={(e) => setImportPassport((p) => ({ ...p, date: e.target.value }))}
+              placeholder="ГГГГ-ММ-ДД"
+            />
+          </label>
+          <label>
+            Дата проверки
+            <input
+              value={importPassport.verifiedAt}
+              onChange={(e) => setImportPassport((p) => ({ ...p, verifiedAt: e.target.value }))}
+              placeholder="ГГГГ-ММ-ДД"
+            />
+          </label>
+          <label>
+            Статус проверки
+            <select
+              value={importPassport.status}
+              onChange={(e) => setImportPassport((p) => ({ ...p, status: e.target.value as CatalogVerificationStatus }))}
+            >
+              <option value="needs_check">требует сверки</option>
+              <option value="verified">проверено</option>
+            </select>
+          </label>
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={importPassport.demo}
+              onChange={(e) => setImportPassport((p) => ({ ...p, demo: e.target.checked }))}
+            />
+            Демо-каталог
+          </label>
+        </div>
+        <p className="muted small">
+          Поля паспорта из колонок CSV/XLSX («Производитель», «Ссылка на источник», «Ревизия документа», «Дата
+          проверки», «Статус проверки», «Демо») и из meta JSON имеют приоритет над значениями формы.
         </p>
 
         <h3>Импорт каталога</h3>
@@ -293,9 +401,12 @@ export default function CatalogsTab() {
           </button>
         </div>
         <p className="muted small">
-          CSV/XLSX: первая строка — заголовки колонок шаблона. Для вентилятора кривая Q–H задаётся в колонке
-          «Кривая Q–H» строкой вида «0:1200:10; 800:900:62; 2000:200:55» (Q м³/ч : напор Па : КПД %). JSON:
-          объект вида {"{ kind, meta: { name, source, date }, items: [...] }"}.
+          CSV/XLSX: первая строка — заголовки колонок шаблона (включая производителя, ссылку на источник, ревизию,
+          дату и статус проверки, признак «демо»). Строки шаблона демонстрационные (колонка «Демо» = «да», статус
+          «требует сверки») — при заполнении укажите свои данные и статус проверки. Для вентилятора кривая Q–H задаётся
+          в колонке «Кривая Q–H» строкой вида «0:1200:10; 800:900:62; 2000:200:55» (Q м³/ч : напор Па : КПД %). JSON:
+          объект вида{" "}
+          {"{ kind, meta: { name, manufacturer, source, sourceUrl, date, version, verifiedAt, verificationStatus, demo }, items: [...] }"}.
         </p>
         {message && <p className="ok">{message}</p>}
         {issues.length > 0 && (
@@ -345,11 +456,30 @@ export default function CatalogsTab() {
                 <div className="catalog-head">
                   <div>
                     <strong>{cat.name}</strong>{" "}
-                    {cat.demo ? <span className="badge-demo">демо</span> : <span className="badge-user">пользовательский</span>}
+                    {cat.demo ? (
+                      <span className="badge-demo">демо</span>
+                    ) : isBuiltinCatalog(cat.id) ? (
+                      <span className="badge-verified">встроенный</span>
+                    ) : (
+                      <span className="badge-user">пользовательский</span>
+                    )}{" "}
+                    <span className={cat.verificationStatus === "verified" ? "badge-verified" : "badge-check"}>
+                      {catalogVerificationLabel(cat.verificationStatus)}
+                    </span>
                     <div className="muted small">
-                      {cat.source} · {cat.date}
-                      {cat.version ? ` · v${cat.version}` : ""}
-                      {cat.checksum ? ` · ${cat.checksum}` : ""} · позиций: {cat.items.length}
+                      Производитель: {cat.manufacturer || "—"} · источник: {cat.source}
+                      {cat.sourceUrl ? (
+                        <>
+                          {" "}·{" "}
+                          <a href={cat.sourceUrl} target="_blank" rel="noreferrer">
+                            {cat.sourceUrl}
+                          </a>
+                        </>
+                      ) : null}
+                    </div>
+                    <div className="muted small">
+                      Ревизия: {cat.version ?? "—"} · дата документа: {cat.date} · дата проверки: {cat.verifiedAt ?? "—"}
+                      {cat.checksum ? ` · к/с ${cat.checksum}` : ""} · позиций: {cat.items.length}
                     </div>
                   </div>
                   <div className="catalog-actions">
@@ -372,7 +502,7 @@ export default function CatalogsTab() {
                     >
                       CSV
                     </button>
-                    {!cat.demo && (
+                    {!isBuiltinCatalog(cat.id) && (
                       <button onClick={() => void removeCatalog(cat.id, cat.name)}>Удалить</button>
                     )}
                   </div>
@@ -410,7 +540,11 @@ export default function CatalogsTab() {
                           <tr key={item.id}>
                             <td>
                               <strong>{item.model}</strong>
-                              <div className="muted small">{item.brand}</div>
+                              <div className="muted small">
+                                {item.manufacturer && item.manufacturer !== item.brand
+                                  ? `${item.manufacturer} · ${item.brand}`
+                                  : item.brand}
+                              </div>
                             </td>
                             <td className="basis">
                               <div className="clamp-2">

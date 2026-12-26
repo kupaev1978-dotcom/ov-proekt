@@ -5,6 +5,7 @@
 
 import type { CatalogItem, CatalogKind, CatalogRecord } from "../catalog/schema";
 import { DEMO_CATALOGS } from "../catalog/demo";
+import { builtinCatalogs, VERIFIED_CATALOGS } from "../catalog/verified";
 import { catalogItemsChecksum } from "../catalog/checksum";
 import { db, type CatalogRow, type SelectionRow } from "../db/db";
 
@@ -13,25 +14,31 @@ function rowToRecord(row: CatalogRow): CatalogRecord {
     id: row.id,
     name: row.name,
     kind: row.kind,
+    manufacturer: row.manufacturer ?? "—",
     source: row.source,
+    sourceUrl: row.sourceUrl,
     date: row.date,
     version: row.version,
+    verifiedAt: row.verifiedAt,
+    verificationStatus: row.verificationStatus ?? "needs_check",
     checksum: row.checksum ?? catalogItemsChecksum(row.items),
-    demo: false,
+    demo: row.demo ?? false,
     items: row.items,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
 
-/** Все каталоги: встроенные демонстрационные + пользовательские из БД. */
+/** Все каталоги: встроенные проверенные и демонстрационные + пользовательские из БД. */
 export async function loadCatalogs(): Promise<CatalogRecord[]> {
   const rows = await db.catalogs.orderBy("updatedAt").reverse().toArray();
-  const demo = DEMO_CATALOGS.map((c) => ({
-    ...c,
-    checksum: c.checksum ?? catalogItemsChecksum(c.items),
-  }));
-  return [...demo, ...rows.map(rowToRecord)];
+  const builtin = builtinCatalogs(DEMO_CATALOGS);
+  return [...builtin, ...rows.map(rowToRecord)];
+}
+
+/** Встроенный каталог (проверенный или демонстрационный) — только для чтения. */
+export function isBuiltinCatalog(id: string): boolean {
+  return VERIFIED_CATALOGS.some((c) => c.id === id) || DEMO_CATALOGS.some((c) => c.id === id);
 }
 
 export async function saveCatalog(record: CatalogRecord): Promise<void> {
@@ -42,10 +49,15 @@ export async function saveCatalog(record: CatalogRecord): Promise<void> {
     id: record.id,
     name: record.name,
     kind: record.kind,
+    manufacturer: record.manufacturer,
     source: record.source,
+    sourceUrl: record.sourceUrl,
     date: record.date,
     version: record.version,
+    verifiedAt: record.verifiedAt,
+    verificationStatus: record.verificationStatus,
     checksum,
+    demo: record.demo,
     items: record.items as CatalogItem[],
     createdAt: existing?.createdAt ?? record.createdAt ?? now,
     updatedAt: now,

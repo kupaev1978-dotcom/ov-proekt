@@ -29,6 +29,7 @@ import {
 } from "../domain/equipment";
 import type { ProjectData } from "../domain/projectService";
 import { formatRu } from "../core/units";
+import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
 import FanCurveChart from "./FanCurveChart";
 
 function parseNumStr(s: string, fallback: number): number {
@@ -305,8 +306,8 @@ function FanPicker({
                         <strong>{r.fan.model}</strong>
                         <div className="muted small">
                           {FAN_TYPE_LABELS[r.fan.fanType as FanType] ?? r.fan.fanType} ·{" "}
-                          {FAN_EXECUTION_LABELS[r.fan.execution as FanExecution] ?? r.fan.execution} · {r.fan.catalogName ?? r.fan.source}
-                          {r.fan.demo ? " · демо" : ""}
+                          {FAN_EXECUTION_LABELS[r.fan.execution as FanExecution] ?? r.fan.execution} ·{" "}
+                          {catalogSourceText(r.fan)}
                         </div>
                       </td>
                       <td>
@@ -348,8 +349,7 @@ function FanPicker({
             {focus.fan.model} — {focus.fan.name}
           </h2>
           <p className="muted small">
-            {focus.fan.catalogName ?? "каталог"} · {focus.fan.source} · {focus.fan.date}
-            {focus.fan.demo ? " · демонстрационная позиция" : ""}
+            Производитель: <strong>{catalogManufacturer(focus.fan)}</strong> · {catalogSourceText(focus.fan)}
           </p>
           <p className="muted small">
             Паспорт: {formatRu(focus.fan.flowMinM3h ?? 0, 0)}…{formatRu(focus.fan.flowMaxM3h, 0)} м³/ч ·{" "}
@@ -558,8 +558,7 @@ function AhuPicker({
                       <td>
                         <strong>{r.ahu.model}</strong>
                         <div className="muted small">
-                          {r.ahu.catalogName ?? r.ahu.source}
-                          {r.ahu.demo ? " · демо" : ""} · {r.ahu.ratedFlowM3h} м³/ч ном.
+                          {catalogSourceText(r.ahu)} · {r.ahu.ratedFlowM3h} м³/ч ном.
                         </div>
                       </td>
                       <td>
@@ -593,8 +592,7 @@ function AhuPicker({
             {focus.ahu.model} — {focus.ahu.name}
           </h2>
           <p className="muted small">
-            {focus.ahu.catalogName ?? "каталог"} · {focus.ahu.source} · {focus.ahu.date}
-            {focus.ahu.demo ? " · демонстрационная позиция" : ""}
+            Производитель: <strong>{catalogManufacturer(focus.ahu)}</strong> · {catalogSourceText(focus.ahu)}
           </p>
           <p className="muted small">
             {focus.ahu.dimensions ? `Габариты: ${focus.ahu.dimensions} · ` : ""}
@@ -829,8 +827,7 @@ function GrillePicker({
                         <strong>{r.grille.model}</strong>
                         <div className="muted small">
                           {GRILLE_TYPE_LABELS[r.grille.grilleType as GrilleType] ?? r.grille.grilleType} ·{" "}
-                          {r.grille.catalogName ?? r.grille.source}
-                          {r.grille.demo ? " · демо" : ""}
+                          {catalogSourceText(r.grille)}
                         </div>
                       </td>
                       <td>
@@ -869,8 +866,7 @@ function GrillePicker({
             {focus.grille.model} — {focus.grille.name}
           </h2>
           <p className="muted small">
-            {focus.grille.catalogName ?? "каталог"} · {focus.grille.source} · {focus.grille.date}
-            {focus.grille.demo ? " · демонстрационная позиция" : ""}
+            Производитель: <strong>{catalogManufacturer(focus.grille)}</strong> · {catalogSourceText(focus.grille)}
             {focus.grille.material ? ` · ${focus.grille.material}` : ""}
           </p>
           <p className="muted small">
@@ -931,7 +927,7 @@ function SavedSelections({ data, onChanged }: { data: ProjectData; onChanged: ()
               <th>Вид</th>
               <th>Объект</th>
               <th>Модель</th>
-              <th>Каталог / источник</th>
+              <th>Производитель, каталог, источник</th>
               <th>Статус</th>
               <th />
             </tr>
@@ -945,8 +941,10 @@ function SavedSelections({ data, onChanged }: { data: ProjectData; onChanged: ()
                   <tr key={row.id}>
                     <td>Вентилятор</td>
                     <td>{parsed.systemCode}</td>
-                    <td>{parsed.selected.fan.model}</td>
-                    <td className="basis">{parsed.selected.fan.catalogName ?? parsed.selected.fan.source}</td>
+                    <td>
+                      {parsed.selected.fan.model} ({catalogManufacturer(parsed.selected.fan)})
+                    </td>
+                    <td className="basis">{catalogSourceText(parsed.selected.fan)}</td>
                     <td className={parsed.selected.ok ? "" : "warn"}>{parsed.selected.ok ? "✓ подобран" : "✗ не проходит"}</td>
                     <td className="actions">
                       <button onClick={() => void remove(row.id)}>Удалить</button>
@@ -959,8 +957,10 @@ function SavedSelections({ data, onChanged }: { data: ProjectData; onChanged: ()
                   <tr key={row.id}>
                     <td>Установка</td>
                     <td>{parsed.systemCode}</td>
-                    <td>{parsed.selected.ahu.model}</td>
-                    <td className="basis">{parsed.selected.ahu.catalogName ?? parsed.selected.ahu.source}</td>
+                    <td>
+                      {parsed.selected.ahu.model} ({catalogManufacturer(parsed.selected.ahu)})
+                    </td>
+                    <td className="basis">{catalogSourceText(parsed.selected.ahu)}</td>
                     <td className={parsed.selected.ok ? "" : "warn"}>{parsed.selected.ok ? "✓ подобрана" : "✗ не проходит"}</td>
                     <td className="actions">
                       <button onClick={() => void remove(row.id)}>Удалить</button>
@@ -975,9 +975,9 @@ function SavedSelections({ data, onChanged }: { data: ProjectData; onChanged: ()
                     {parsed.roomLabel} ({parsed.side === "supply" ? "приток" : "вытяжка"})
                   </td>
                   <td>
-                    {parsed.selected.count} шт. {parsed.selected.grille.model}
+                    {parsed.selected.count} шт. {parsed.selected.grille.model} ({catalogManufacturer(parsed.selected.grille)})
                   </td>
-                  <td className="basis">{parsed.selected.grille.catalogName ?? parsed.selected.grille.source}</td>
+                  <td className="basis">{catalogSourceText(parsed.selected.grille)}</td>
                   <td className={parsed.selected.ok ? "" : "warn"}>{parsed.selected.ok ? "✓ подобрано" : "✗ не проходит"}</td>
                   <td className="actions">
                     <button onClick={() => void remove(row.id)}>Удалить</button>

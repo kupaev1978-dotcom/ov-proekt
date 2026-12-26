@@ -31,6 +31,7 @@ import {
   GRILLE_TYPE_LABELS,
   VALVE_TYPE_LABELS,
 } from "./schema";
+import { withCatalogChecksum } from "./checksum";
 
 export const DEMO_SOURCE = "Демонстрационный каталог (синтетические справочные данные); не каталог производителя";
 export const DEMO_DATE = "2026-12-26";
@@ -1098,7 +1099,7 @@ function buildPumps(): PumpItem[] {
 }
 
 function enrichDemoCatalog(cat: CatalogRecord): CatalogRecord {
-  const items = cat.items.map((item) => {
+  const withExtras = cat.items.map((item) => {
     if (item.kind === "fan" && !item.soundPowerByOctaveDb) {
       return {
         ...item,
@@ -1119,6 +1120,12 @@ function enrichDemoCatalog(cat: CatalogRecord): CatalogRecord {
     }
     return item;
   });
+  const items = withExtras.map((item) => ({
+    ...item,
+    manufacturer: item.manufacturer ?? item.brand ?? BRAND,
+    verificationStatus: item.verificationStatus ?? "needs_check",
+    demo: true,
+  })) as CatalogRecord["items"];
   return { ...cat, items };
 }
 
@@ -1128,9 +1135,11 @@ export function buildDemoCatalogs(): CatalogRecord[] {
       id,
       name,
       kind,
+      manufacturer: BRAND,
       source: DEMO_SOURCE,
       date: DEMO_DATE,
       version,
+      verificationStatus: "needs_check",
       demo: true,
       items,
       createdAt: CREATED,
@@ -1150,7 +1159,7 @@ export function buildDemoCatalogs(): CatalogRecord[] {
     mk("demo-chillers", "Демонстрационный каталог чиллеров", "chillers", buildChillers(), "1.0"),
     mk("demo-fancoils", "Демонстрационный каталог фанкойлов", "fanCoils", buildFanCoils(), "1.0"),
     mk("demo-curtains", "Демонстрационный каталог воздушно-тепловых завес", "curtains", buildCurtains(), "1.0"),
-  ];
+  ].map((c) => withCatalogChecksum(c));
 }
 
 /** Демонстрационный каталог (собирается один раз при загрузке модуля). */

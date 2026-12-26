@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CatalogRecord } from "../catalog/schema";
 import { calcHydraulics, selectPumps, type HydraulicInput, type PumpCandidate, type PumpCandidateResult } from "../core/hydraulics";
 import { formatRu } from "../core/units";
+import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
 import { loadCatalogs } from "../domain/catalogService";
 import { pumpCandidatesFromCatalogs } from "../domain/equipment";
 import { defaultHydraulicsInput, deleteHydraulicsCalc, parseHydraulicsCalc, saveHydraulicsCalc } from "../domain/hydraulicsService";
@@ -277,7 +278,7 @@ export default function HydraulicsTab({ data, onChanged }: { data: ProjectData; 
                       <tr key={r.item.id} className={r.ok ? "" : "row-error"}>
                         <td>
                           <strong>{r.item.model}</strong>
-                          <div className="muted small">{r.item.brand} · {r.item.catalogName ?? "каталог"}{r.item.demo ? " (демо)" : ""}</div>
+                          <div className="muted small">{catalogSourceText(r.item)}</div>
                         </td>
                         <td>{formatRu(r.item.flowM3h, 1)}</td>
                         <td>{formatRu(r.item.headM, 1)}</td>
@@ -308,7 +309,8 @@ export default function HydraulicsTab({ data, onChanged }: { data: ProjectData; 
             )}
             {selectedPump && (
               <p className="muted small">
-                Выбран насос: <strong>{selectedPump.model}</strong> ({selectedPump.brand}). Сохраните расчёт, чтобы закрепить выбор.
+                Выбран насос: <strong>{selectedPump.model}</strong> ({catalogManufacturer(selectedPump)}).{" "}
+                {catalogSourceText(selectedPump)}. Сохраните расчёт, чтобы закрепить выбор.
               </p>
             )}
           </section>
@@ -340,7 +342,18 @@ export default function HydraulicsTab({ data, onChanged }: { data: ProjectData; 
                       <td>{p.input.systemCode || "—"}</td>
                       <td>{formatRu(p.result.requiredPumpFlowM3h, 2)}</td>
                       <td>{formatRu(p.result.requiredPumpHeadM, 2)}</td>
-                      <td>{p.selectedPump ? p.selectedPump.item.model : "—"}</td>
+                      <td>
+                        {p.selectedPump ? (
+                          <>
+                            <strong>{p.selectedPump.item.model}</strong>
+                            <div className="muted small">
+                              {catalogManufacturer(p.selectedPump.item)} · {catalogSourceText(p.selectedPump.item)}
+                            </div>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                       <td className="actions">
                         <button onClick={() => openSaved(row.id)}>Открыть</button>
                         <button onClick={() => void remove(row.id)}>Удалить</button>

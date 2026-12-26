@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildAirExchangeReport, buildAirTreatmentReport, buildHvacReport, buildLoadsReport, buildNetworkReport, buildPressurizationReport, buildSmokeReport } from "./report";
+import { buildAirExchangeReport, buildAirTreatmentReport, buildEquipmentReport, buildHvacReport, buildLoadsReport, buildNetworkReport, buildPressurizationReport, buildSmokeReport } from "./report";
 import { summarizeBuilding } from "./roomCalc";
 import { DEFAULT_AIR_HANDLING } from "./airTreatment";
 import { generateNetworkFromSystem } from "./ductNetwork";
@@ -8,7 +8,8 @@ import { defaultMgnZone, defaultPressInput } from "./pressurizationData";
 import { calcSmoke } from "../core/smoke";
 import { calcPressurization } from "../core/pressurization";
 import { DEMO_CATALOGS } from "../catalog/demo";
-import { splitCandidatesFromCatalogs } from "./equipment";
+import { splitCandidatesFromCatalogs, fanCandidatesFromCatalogs } from "./equipment";
+import { selectFans } from "../core/equipmentSelection";
 import { evaluateSplit } from "../core/hvac";
 import { defaultClimate } from "../norms/climate";
 import type { CalculationRow, DuctNetworkRow, FloorRow, RoomRow, SelectionRow } from "../db/db";
@@ -280,6 +281,42 @@ describe("отчёт по кондиционированию", () => {
     const splitTable = report.tables.find((t) => t.title.includes("Сплит"))!;
     expect(splitTable.rows.length).toBeGreaterThan(1);
     expect(splitTable.rows[1]!.cells[0]).toBe("101 · Офис");
+    expect(splitTable.rows[0]!.cells).toContain("Производитель, каталог, источник");
+    expect(splitTable.rows[1]!.cells[2]).toContain("ДЕМО");
+    expect(splitTable.rows[1]!.cells[2]).toContain("демо");
+  });
+
+  it("отчёт по подбору оборудования показывает производителя, модель и источник", () => {
+    const candidate = fanCandidatesFromCatalogs(DEMO_CATALOGS)[0]!;
+    const selected = selectFans([candidate], {
+      requiredFlowM3h: 1000,
+      requiredPressurePa: 200,
+      systemPressurePa: 180,
+    })[0]!;
+    const row: SelectionRow = {
+      id: "sel-fan-report",
+      projectId: "p1",
+      kind: "fan",
+      createdAt: "",
+      payloadJson: JSON.stringify({
+        kind: "fan",
+        systemCode: "П1",
+        requiredFlowM3h: 1000,
+        requiredPressurePa: 200,
+        systemPressurePa: 180,
+        selected,
+        alternatives: [],
+      }),
+    };
+    const equipmentReport = buildEquipmentReport([row]);
+    const table = equipmentReport.tables.find((t) => t.title === "Вентиляторы")!;
+    expect(table).toBeDefined();
+    expect(table.rows[0]!.cells).toContain("Производитель, каталог, источник");
+    expect(table.rows[1]!.cells[3]).toContain(candidate.model);
+    expect(table.rows[1]!.cells[3]).toContain("ДЕМО");
+    expect(table.rows[1]!.cells[4]).toContain("Демонстрационный");
+    expect(table.rows[1]!.cells[4]).toContain("демо");
+    expect(table.rows[1]!.cells[4]).toContain("требует сверки");
   });
 
   it("допущения и нормативы заполнены", () => {

@@ -12,6 +12,7 @@ import {
   type SplitCandidateResult,
 } from "../core/hvac";
 import { formatRu } from "../core/units";
+import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
 import { deleteSelection, loadCatalogs, saveSelection } from "../domain/catalogService";
 import {
   chillerCandidatesFromCatalogs,
@@ -434,13 +435,12 @@ function LocalPicker({
                   <tr key={r.item.id} className={r.ok ? "" : "row-error"}>
                     <td>
                       <strong>{r.item.model}</strong>
-                      <div className="muted small">{r.item.brand}</div>
+                      <div className="muted small">{catalogManufacturer(r.item)}</div>
                     </td>
                     <td className="basis">
                       {r.item.indoorUnitType}
                       {r.item.multiSplit ? ` · мультисплит до ${r.item.maxIndoorUnits}` : ""} ·{" "}
-                      {r.item.catalogName ?? r.item.source}
-                      {r.item.demo ? " · демо" : ""}
+                      {catalogSourceText(r.item)}
                     </td>
                     <td>{formatRu(r.item.coolingKw, 1)}</td>
                     <td>{formatRu(r.item.heatingKw, 1)}</td>
@@ -619,8 +619,7 @@ function VrfPicker({
                           <>
                             <strong>{a.indoor.model}</strong>
                             <div className="muted small">
-                              {a.indoor.catalogName ?? a.indoor.source}
-                              {a.indoor.demo ? " · демо" : ""}
+                              {catalogSourceText(a.indoor)}
                             </div>
                           </>
                         ) : (
@@ -680,8 +679,7 @@ function VrfPicker({
                             <td>
                               <strong>{o.outdoor.model}</strong>
                               <div className="muted small">
-                                {o.outdoor.catalogName ?? o.outdoor.source}
-                                {o.outdoor.demo ? " · демо" : ""}
+                                {catalogSourceText(o.outdoor)}
                               </div>
                             </td>
                             <td>{formatRu(o.outdoor.coolingKw, 1)}</td>
@@ -809,11 +807,10 @@ function ChillerPicker({
                 <tr key={r.item.id} className={r.ok ? "" : "row-error"}>
                   <td>
                     <strong>{r.item.model}</strong>
-                    <div className="muted small">{r.item.compressorType ?? r.item.brand}</div>
+                    <div className="muted small">{catalogManufacturer(r.item)}</div>
                   </td>
                   <td className="basis">
-                    {r.item.catalogName ?? r.item.source}
-                    {r.item.demo ? " · демо" : ""}
+                    {catalogSourceText(r.item)}
                   </td>
                   <td>{formatRu(r.item.coolingKw, 1)}</td>
                   <td>{formatRu(r.item.heatingKw ?? 0, 1)}</td>
@@ -972,11 +969,10 @@ function FanCoilPicker({
                 <tr key={r.item.id} className={r.ok ? "" : "row-error"}>
                   <td>
                     <strong>{r.item.model}</strong>
-                    <div className="muted small">{r.item.brand}</div>
+                    <div className="muted small">{catalogManufacturer(r.item)}</div>
                   </td>
                   <td className="basis">
-                    {r.item.fcType} · {r.item.catalogName ?? r.item.source}
-                    {r.item.demo ? " · демо" : ""}
+                    {r.item.fcType} · {catalogSourceText(r.item)}
                   </td>
                   <td>{formatRu(r.item.coolingKw, 1)}</td>
                   <td>{formatRu(r.item.heatingKw, 1)}</td>
@@ -1110,12 +1106,11 @@ function CurtainPicker({
                 <tr key={r.item.id} className={r.ok ? "" : "row-error"}>
                   <td>
                     <strong>{r.item.model}</strong>
-                    <div className="muted small">{r.item.brand}</div>
+                    <div className="muted small">{catalogManufacturer(r.item)}</div>
                   </td>
                   <td className="basis">
                     {r.item.curtainType === "electric" ? "электрическая" : "водяная"} · {r.item.mounting} ·{" "}
-                    {r.item.catalogName ?? r.item.source}
-                    {r.item.demo ? " · демо" : ""}
+                    {catalogSourceText(r.item)}
                   </td>
                   <td>
                     {formatRu(r.item.maxDoorWidthM, 1)} × {formatRu(r.item.maxDoorHeightM, 1)}
@@ -1145,11 +1140,13 @@ function SavedHvacList({ data, onChanged }: { data: ProjectData; onChanged: () =
   const rows = data.selections.filter((s) => isHvacKind(s.kind));
   if (rows.length === 0) return null;
 
-  const labelOf = (sel: SavedHvacSelection): { target: string; model: string; status: string } => {
+  const labelOf = (sel: SavedHvacSelection): { target: string; model: string; source: string; status: string } => {
     if (sel.kind === "vrf") {
+      const out = sel.selectedOutdoor?.outdoor;
       return {
         target: "VRF-система",
-        model: sel.selectedOutdoor?.outdoor.model ?? "—",
+        model: out?.model ?? "—",
+        source: out ? `${catalogManufacturer(out)} · ${catalogSourceText(out)}` : "—",
         status: sel.selectedOutdoor?.ok ? "✓ подобран" : "не завершён",
       };
     }
@@ -1157,6 +1154,7 @@ function SavedHvacList({ data, onChanged }: { data: ProjectData; onChanged: () =
       return {
         target: sel.openingLabel,
         model: sel.selected.item.model,
+        source: `${catalogManufacturer(sel.selected.item)} · ${catalogSourceText(sel.selected.item)}`,
         status: sel.selected.ok ? "✓ подобран" : "не проходит",
       };
     }
@@ -1164,6 +1162,7 @@ function SavedHvacList({ data, onChanged }: { data: ProjectData; onChanged: () =
       return {
         target: sel.roomLabel,
         model: sel.selected.item.model,
+        source: `${catalogManufacturer(sel.selected.item)} · ${catalogSourceText(sel.selected.item)}`,
         status: sel.selected.ok ? "✓ подобран" : "не проходит",
       };
     }
@@ -1171,12 +1170,14 @@ function SavedHvacList({ data, onChanged }: { data: ProjectData; onChanged: () =
       return {
         target: "Чиллер",
         model: sel.selected.item.model,
+        source: `${catalogManufacturer(sel.selected.item)} · ${catalogSourceText(sel.selected.item)}`,
         status: sel.selected.ok ? "✓ подобран" : "не проходит",
       };
     }
     return {
       target: sel.targetLabel,
       model: sel.selected.item.model,
+      source: `${catalogManufacturer(sel.selected.item)} · ${catalogSourceText(sel.selected.item)}`,
       status: sel.selected.ok ? "✓ подобран" : "не проходит",
     };
   };
@@ -1191,6 +1192,7 @@ function SavedHvacList({ data, onChanged }: { data: ProjectData; onChanged: () =
               <th>Вид</th>
               <th>Объект</th>
               <th>Модель</th>
+              <th>Производитель, каталог, источник</th>
               <th>Статус</th>
               <th />
             </tr>
@@ -1205,6 +1207,7 @@ function SavedHvacList({ data, onChanged }: { data: ProjectData; onChanged: () =
                   <td>{HVAC_KIND_LABELS[row.kind] ?? row.kind}</td>
                   <td>{info.target}</td>
                   <td>{info.model}</td>
+                  <td className="basis">{info.source}</td>
                   <td className={info.status.startsWith("✓") ? "" : "warn"}>{info.status}</td>
                   <td className="actions">
                     <button

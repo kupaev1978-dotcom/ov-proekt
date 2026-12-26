@@ -3,6 +3,7 @@ import type { BuildingSummary } from "./roomCalc";
 import { roomVolumeM3 } from "./roomCalc";
 import { purposeLabel } from "../norms/purposes";
 import { formatRu } from "../core/units";
+import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
 import { outsideAirPoint } from "../core/climate";
 import { DEFAULT_PRESSURE_PA } from "../core/id";
 import type { ClimateParams } from "../norms/climate";
@@ -501,7 +502,7 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
         "Требуемый расход, м³/ч",
         "Требуемый напор, Па",
         "Модель",
-        "Каталог / источник / дата",
+        "Производитель, каталог, источник",
         "Рабочая точка",
         "КПД, %",
         "Двигатель: требуется / каталог, кВт",
@@ -518,7 +519,7 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
         "Расход, м³/ч",
         "Требуемый напор, Па",
         "Модель",
-        "Каталог / источник / дата",
+        "Производитель, каталог, источник",
         "Скорость в сечении, м/с",
         "Потери секций, Па",
         "Запас, %",
@@ -537,7 +538,7 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
         "Скорость, м/с",
         "Δp, Па",
         "Шум, дБА",
-        "Каталог / источник / дата",
+        "Производитель, каталог, источник",
         "Статус",
       ],
       kind: "header",
@@ -563,8 +564,8 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
           parsed.systemCode,
           formatRu(parsed.requiredFlowM3h, 0),
           formatRu(parsed.requiredPressurePa, 0),
-          `${f.model} (${f.brand})`,
-          `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date}${f.demo ? " (демо)" : ""}`,
+          `${f.model} (${catalogManufacturer(f)})`,
+          catalogSourceText(f),
           wp,
           parsed.selected.workingEfficiency !== null ? formatRu(parsed.selected.workingEfficiency * 100, 0) : "—",
           `${parsed.selected.requiredMotorKw !== null ? formatRu(parsed.selected.requiredMotorKw, 2) : "—"} / ${formatRu(f.motorPowerKw, 2)}`,
@@ -581,8 +582,8 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
           parsed.systemCode,
           formatRu(parsed.requiredFlowM3h, 0),
           formatRu(parsed.requiredPressurePa, 0),
-          `${a.model} (${a.brand})`,
-          `${a.catalogName ?? "каталог"} / ${a.source} / ${a.date}${a.demo ? " (демо)" : ""}`,
+          `${a.model} (${catalogManufacturer(a)})`,
+          catalogSourceText(a),
           formatRu(parsed.selected.sectionVelocityMs, 2),
           formatRu(parsed.selected.estimatedPressurePa, 0),
           parsed.selected.pressureMarginPercent !== null ? formatRu(parsed.selected.pressureMarginPercent, 0) : "—",
@@ -597,12 +598,12 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
         cells: [
           `${parsed.roomLabel} (${parsed.side === "supply" ? "приток" : "вытяжка"})`,
           formatRu(parsed.flowM3h, 0),
-          `${g.model} (${g.brand})`,
+          `${g.model} (${catalogManufacturer(g)})`,
           String(parsed.selected.count),
           formatRu(parsed.selected.velocityMs, 2),
           formatRu(parsed.selected.pressureDropPa, 1),
           formatRu(parsed.selected.noiseTotalDba, 1),
-          `${g.catalogName ?? "каталог"} / ${g.source} / ${g.date}${g.demo ? " (демо)" : ""}`,
+          catalogSourceText(g),
           parsed.selected.ok ? "подобран(а)" : "не проходит проверки",
         ],
         kind: "data",
@@ -621,7 +622,7 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
   ];
 
   const assumptions = [
-    "Подбор выполнен по каталогам оборудования: встроенному демонстрационному (характеристики синтетические, не каталог производителя) и/или каталогам, импортированным пользователем. Источник и дата каталога указаны в таблицах.",
+    "Подбор выполнен по каталогам оборудования: встроенным проверенным, встроенному демонстрационному (характеристики синтетические, не каталог производителя) и/или каталогам, импортированным пользователем. Проверенные и демонстрационные позиции не смешиваются; в таблицах указаны производитель, модель, каталог, источник, ревизия и статус проверки.",
     "Рабочая точка вентилятора определена по закону квадратичной характеристики сети p = p_сист·(Q/Q_расч)²; линейная интерполяция по точкам каталога. Кривые за пределами точек каталога не экстраполируются.",
     "Мощность двигателя проверена по формуле N = Q·p/(3600·η·η_пр·1000) с коэффициентом запаса; при отсутствии данных о передаче η_пр принят равным 1.",
     "Подбор решёток и диффузоров — по живому сечению и допустимой скорости; дальнобойность приведена справочно по каталогу и требует проверки расчётом струй.",
@@ -698,7 +699,7 @@ export function buildSmokeReport(calcs: CalculationRow[]): SmokeReport {
     if (selectedFan) {
       add(
         "Подобранный вентилятор",
-        `${selectedFan.fan.model} (${selectedFan.fan.brand}); ${selectedFan.fan.catalogName ?? selectedFan.fan.source}; ${selectedFan.fan.source} / ${selectedFan.fan.date}`,
+        `${selectedFan.fan.model} (${catalogManufacturer(selectedFan.fan)}); ${catalogSourceText(selectedFan.fan)}`,
       );
       if (selectedFan.workingQ_M3h !== null && selectedFan.workingP_Pa !== null) {
         add(
@@ -798,7 +799,7 @@ export function buildPressurizationReport(calcs: CalculationRow[]): PressReport 
     if (selectedFan) {
       add(
         "Подобранный вентилятор",
-        `${selectedFan.fan.model} (${selectedFan.fan.brand}); ${selectedFan.fan.catalogName ?? selectedFan.fan.source}; ${selectedFan.fan.source} / ${selectedFan.fan.date}`,
+        `${selectedFan.fan.model} (${catalogManufacturer(selectedFan.fan)}); ${catalogSourceText(selectedFan.fan)}`,
       );
       if (selectedFan.workingQ_M3h !== null && selectedFan.workingP_Pa !== null) {
         add(
@@ -882,22 +883,22 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
   tables.push({ title: "Сводка по зданию", rows: summaryRows });
 
   const splitRows: ReportRow[] = [
-    { cells: ["Объект", "Модель", "Каталог / источник", "Q_хол, кВт", "Q_тепл, кВт", "N, кВт", "Шум, дБА", "Статус"], kind: "header" },
+    { cells: ["Объект", "Модель", "Производитель, каталог, источник", "Q_хол, кВт", "Q_тепл, кВт", "N, кВт", "Шум, дБА", "Статус"], kind: "header" },
   ];
   const vrfIndoorRows: ReportRow[] = [
-    { cells: ["Помещение", "Внутренний блок", "Q_хол, кВт", "Q_тепл, кВт", "Статус"], kind: "header" },
+    { cells: ["Помещение", "Внутренний блок", "Производитель, каталог, источник", "Q_хол, кВт", "Q_тепл, кВт", "Статус"], kind: "header" },
   ];
   const vrfOutdoorRows: ReportRow[] = [
-    { cells: ["Помещение / система", "Наружный блок", "Q_хол, кВт", "Q_тепл, кВт", "Коэффициент подключения", "Расчётная нагрузка, кВт", "Статус"], kind: "header" },
+    { cells: ["Помещение / система", "Наружный блок", "Производитель, каталог, источник", "Q_хол, кВт", "Q_тепл, кВт", "Коэффициент подключения", "Расчётная нагрузка, кВт", "Статус"], kind: "header" },
   ];
   const chillerRows: ReportRow[] = [
-    { cells: ["Модель", "Каталог / источник", "Q_хол, кВт", "N, кВт", "EER", "Расход воды, м³/ч", "Статус"], kind: "header" },
+    { cells: ["Модель", "Производитель, каталог, источник", "Q_хол, кВт", "N, кВт", "EER", "Расход воды, м³/ч", "Статус"], kind: "header" },
   ];
   const fanCoilRows: ReportRow[] = [
-    { cells: ["Помещение", "Модель", "Каталог / источник", "Q_хол, кВт", "Q_тепл, кВт", "Расход воды, м³/ч", "Δp, кПа", "Статус"], kind: "header" },
+    { cells: ["Помещение", "Модель", "Производитель, каталог, источник", "Q_хол, кВт", "Q_тепл, кВт", "Расход воды, м³/ч", "Δp, кПа", "Статус"], kind: "header" },
   ];
   const curtainRows: ReportRow[] = [
-    { cells: ["Проём", "Модель", "Каталог / источник", "Тип", "Q_тепл, кВт", "L, м³/ч", "Статус"], kind: "header" },
+    { cells: ["Проём", "Модель", "Производитель, каталог, источник", "Тип", "Q_тепл, кВт", "L, м³/ч", "Статус"], kind: "header" },
   ];
 
   let hasSplit = false;
@@ -913,8 +914,8 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
       splitRows.push({
         cells: [
           sel.targetLabel,
-          `${it.model} (${it.brand})`,
-          `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+          `${it.model} (${catalogManufacturer(it)})`,
+          catalogSourceText(it),
           formatRu(it.coolingKw, 2),
           formatRu(it.heatingKw, 2),
           formatRu(it.powerCoolingKw, 2),
@@ -929,7 +930,8 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
         vrfIndoorRows.push({
           cells: [
             a.label,
-            a.indoor ? `${a.indoor.model} (${a.indoor.brand})` : "—",
+            a.indoor ? `${a.indoor.model} (${catalogManufacturer(a.indoor)})` : "—",
+            a.indoor ? catalogSourceText(a.indoor) : "—",
             a.indoor ? formatRu(a.indoor.coolingKw, 2) : "—",
             a.indoor ? formatRu(a.indoor.heatingKw, 2) : "—",
             a.ok ? "подобран" : `не проходит: ${a.issues[0] ?? ""}`,
@@ -942,7 +944,8 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
         vrfOutdoorRows.push({
           cells: [
             "VRF-система",
-            `${out.outdoor.model} (${out.outdoor.brand}); ${out.outdoor.catalogName ?? out.outdoor.source}`,
+            `${out.outdoor.model} (${catalogManufacturer(out.outdoor)})`,
+            catalogSourceText(out.outdoor),
             formatRu(out.outdoor.coolingKw, 2),
             formatRu(out.outdoor.heatingKw, 2),
             out.connectionRatio !== null ? formatRu(out.connectionRatio, 2) : "—",
@@ -957,8 +960,8 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
       const it = sel.selected.item;
       chillerRows.push({
         cells: [
-          `${it.model} (${it.brand})`,
-          `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+          `${it.model} (${catalogManufacturer(it)})`,
+          catalogSourceText(it),
           formatRu(it.coolingKw, 1),
           formatRu(it.powerCoolingKw, 1),
           it.eer ? formatRu(it.eer, 2) : "—",
@@ -973,8 +976,8 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
       fanCoilRows.push({
         cells: [
           sel.roomLabel,
-          `${it.model} (${it.brand})`,
-          `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+          `${it.model} (${catalogManufacturer(it)})`,
+          catalogSourceText(it),
           formatRu(it.coolingKw, 2),
           formatRu(it.heatingKw, 2),
           formatRu(sel.selected.waterFlowM3h, 2),
@@ -989,8 +992,8 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
       curtainRows.push({
         cells: [
           sel.openingLabel,
-          `${it.model} (${it.brand})`,
-          `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+          `${it.model} (${catalogManufacturer(it)})`,
+          catalogSourceText(it),
           it.curtainType === "electric" ? "электрическая" : "водяная",
           formatRu(it.heatingKw, 1),
           formatRu(it.airflowM3h, 0),
@@ -1011,7 +1014,7 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
   if (hasCurtain) tables.push({ title: "Воздушно-тепловые завесы", rows: curtainRows });
 
   const assumptions = [
-    "Подбор оборудования кондиционирования выполнен по встроенному демонстрационному каталогу (характеристики синтетические, не каталог производителя) и/или по загруженным каталогам; источник и дата указаны в таблицах.",
+    "Подбор оборудования кондиционирования выполнен по встроенным проверенным, встроенному демонстрационному каталогу (характеристики синтетические, не каталог производителя) и/или по загруженным каталогам; проверенные и демонстрационные позиции не смешиваются, в таблицах указаны производитель, модель, каталог, источник, ревизия и статус проверки.",
     "Требуемая холодопроизводительность принимается по полным теплоизбыткам помещений тёплого периода с запасом 5–10 %; теплопроизводительность — по теплопотерям холодного периода; проверены рабочие диапазоны наружных температур, длина трасс и перепад высот.",
     "Для VRF наружный блок подбирается по сумме нагрузок помещений с коэффициентом одновременности и проверкой коэффициента подключения внутренних блоков; окончательный подбор — по каталогу производителя.",
     "Расходы воды чиллеров и фанкойлов определены при перепаде температур 5 К (7/12 °C); потери давления фанкойлов пересчитаны квадратично от номинального расхода; гидравлическая увязка контура — отдельная задача.",
@@ -1062,7 +1065,7 @@ export function buildAcousticsReport(calcs: CalculationRow[]): AcousticsReport {
     ];
     if (selectedSilencer) {
       intro.push(
-        `Выбранный шумоглушитель: ${selectedSilencer.item.model} (${selectedSilencer.item.brand}); снижение ${formatRu(selectedSilencer.item.noiseReductionDba ?? 0, 1)} дБА × ${input.silencerCount}; Δp = ${formatRu(selectedSilencer.pressureDropPa, 1)} Па; расчётный уровень ${selectedSilencer.estimatedDba !== null ? formatRu(selectedSilencer.estimatedDba, 1) : "—"} дБА`,
+        `Выбранный шумоглушитель: ${selectedSilencer.item.model} (${catalogManufacturer(selectedSilencer.item)}); ${catalogSourceText(selectedSilencer.item)}; снижение ${formatRu(selectedSilencer.item.noiseReductionDba ?? 0, 1)} дБА × ${input.silencerCount}; Δp = ${formatRu(selectedSilencer.pressureDropPa, 1)} Па; расчётный уровень ${selectedSilencer.estimatedDba !== null ? formatRu(selectedSilencer.estimatedDba, 1) : "—"} дБА`,
       );
     }
 
@@ -1106,7 +1109,7 @@ export function buildAcousticsReport(calcs: CalculationRow[]): AcousticsReport {
 
     const silencerRows: ReportRow[] = [
       {
-        cells: ["Модель", "Каталог / источник", "Снижение, дБА", "Δp, Па", "Скорость, м/с", "L_A расч., дБА", "Статус"],
+        cells: ["Модель", "Производитель, каталог, источник", "Снижение, дБА", "Δp, Па", "Скорость, м/с", "L_A расч., дБА", "Статус"],
         kind: "header",
       },
     ];
@@ -1117,8 +1120,8 @@ export function buildAcousticsReport(calcs: CalculationRow[]): AcousticsReport {
     for (const c of cands) {
       silencerRows.push({
         cells: [
-          `${c.item.model} (${c.item.brand})`,
-          `${c.item.catalogName ?? "каталог"} / ${c.item.source} / ${c.item.date}${c.item.demo ? " (демо)" : ""}`,
+          `${c.item.model} (${catalogManufacturer(c.item)})`,
+          catalogSourceText(c.item),
           formatRu(c.item.noiseReductionDba ?? 0, 1),
           formatRu(c.pressureDropPa, 1),
           c.velocityMs !== null ? formatRu(c.velocityMs, 2) : "—",
@@ -1252,7 +1255,7 @@ export function buildHydraulicsReport(calcs: CalculationRow[]): HydraulicsReport
     ];
     if (selectedPump) {
       intro.push(
-        `Выбран насос: ${selectedPump.item.model} (${selectedPump.item.brand}); рабочая точка ${selectedPump.workingQ_M3h !== null ? formatRu(selectedPump.workingQ_M3h, 2) : "—"} м³/ч, ${selectedPump.workingH_M !== null ? formatRu(selectedPump.workingH_M, 2) : "—"} м; мощность ${selectedPump.item.powerKw} кВт`,
+        `Выбран насос: ${selectedPump.item.model} (${catalogManufacturer(selectedPump.item)}); ${catalogSourceText(selectedPump.item)}; рабочая точка ${selectedPump.workingQ_M3h !== null ? formatRu(selectedPump.workingQ_M3h, 2) : "—"} м³/ч, ${selectedPump.workingH_M !== null ? formatRu(selectedPump.workingH_M, 2) : "—"} м; мощность ${selectedPump.item.powerKw} кВт`,
       );
     }
     const paramsRows: ReportRow[] = [{ cells: ["Параметр", "Значение"], kind: "header" }];
@@ -1293,14 +1296,14 @@ export function buildHydraulicsReport(calcs: CalculationRow[]): HydraulicsReport
     }
 
     const pumpRows: ReportRow[] = [
-      { cells: ["Модель", "Каталог / источник", "Q, м³/ч", "H, м", "N, кВт", "Рабочая точка", "Статус"], kind: "header" },
+      { cells: ["Модель", "Производитель, каталог, источник", "Q, м³/ч", "H, м", "N, кВт", "Рабочая точка", "Статус"], kind: "header" },
     ];
     const cands = [...(selectedPump ? [selectedPump] : []), ...pumpAlternatives.filter((p) => p.item.id !== selectedPump?.item.id)];
     for (const p of cands) {
       pumpRows.push({
         cells: [
-          `${p.item.model} (${p.item.brand})`,
-          `${p.item.catalogName ?? "каталог"} / ${p.item.source} / ${p.item.date}${p.item.demo ? " (демо)" : ""}`,
+          `${p.item.model} (${catalogManufacturer(p.item)})`,
+          catalogSourceText(p.item),
           formatRu(p.item.flowM3h, 1),
           formatRu(p.item.headM, 1),
           formatRu(p.item.powerKw, 2),
@@ -1320,7 +1323,7 @@ export function buildHydraulicsReport(calcs: CalculationRow[]): HydraulicsReport
       "Гидравлический расчёт выполнен для двухтрубной симметричной схемы: магистраль (подача и обратка) и ветви к потребителям; потери в арматуре учитываются суммарным коэффициентом местных сопротивлений.",
       "Свойства воды приняты при 20 °C (ρ = 998 кг/м³, c = 4,186 кДж/(кг·К), ν = 1,004·10⁻⁶ м²/с); шероховатость труб — по справочнику материалов; перед проектом сверить с сортаментом.",
       "Балансировочные клапаны подбираются по требуемому Kv = G/√(Δp, бар) для ветвей с избытком располагаемого напора; подбор конкретной арматуры — по каталогу производителя.",
-      "Подбор насоса выполнен по кривой Q–H из каталога с проверкой рабочей точки и мощности двигателя; характеристики демо-каталога синтетические.",
+      "Подбор насоса выполнен по кривой Q–H из каталога с проверкой рабочей точки и мощности двигателя; для демонстрационного каталога характеристики синтетические, для проверенных каталогов указаны производитель, модель и паспорт источника.",
     ],
     normatives: [
       "СП 124.13330.2012 (с изм. 1–3) «Тепловые сети» — гидравлический расчёт (справочно, требуется сверка).",

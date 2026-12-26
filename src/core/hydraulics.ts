@@ -5,7 +5,7 @@
  */
 
 import { altshulLambda } from "./aerodynamics";
-import type { CatalogRef } from "./catalogRef";
+import type { CatalogItemMeta, CatalogRef } from "./catalogRef";
 import { type CalcResult, type CalcStep, failure, success } from "./result";
 import { formatRu } from "./units";
 import {
@@ -406,7 +406,7 @@ export interface PumpCurvePoint {
   hM: number;
 }
 
-export interface PumpCandidate {
+export interface PumpCandidate extends CatalogItemMeta {
   id: string;
   brand: string;
   model: string;

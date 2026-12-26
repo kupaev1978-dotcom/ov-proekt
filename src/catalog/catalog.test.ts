@@ -1,9 +1,57 @@
 import { describe, it, expect } from "vitest";
-import { DEMO_CATALOGS } from "./demo";
+import { DEMO_CATALOGS, demoFanCurve } from "./demo";
+import { VERIFIED_CATALOGS } from "./verified";
+import { catalogItemsChecksum } from "./checksum";
 import { catalogTemplateCsv, catalogToCsv, catalogToJson, parseCatalogCsv, parseCatalogJson } from "./io";
-import { CATALOG_KINDS, type AhuItem, type FanItem } from "./schema";
+import { CATALOG_KINDS, type AhuItem, type CatalogRecord, type FanItem } from "./schema";
+import { catalogSourceText } from "../core/catalogRef";
 import { fanCandidatesFromCatalogs, ahuCandidatesFromCatalogs, grilleCandidatesFromCatalogs } from "../domain/equipment";
 import { selectAhus, selectFans, selectGrilles } from "../core/equipmentSelection";
+
+const VERIFIED_FAN: FanItem = {
+  id: "verified-fan-1",
+  kind: "fan",
+  brand: "ИНТЕХ",
+  manufacturer: "ИНТЕХ",
+  model: "Р-1000",
+  name: "Вентилятор радиальный Р-1000",
+  source: "Официальный каталог производителя",
+  sourceUrl: "https://example.org/catalog/fans",
+  documentRevision: "2025-01",
+  date: "2025-01-15",
+  verifiedAt: "2026-12-26",
+  verificationStatus: "verified",
+  demo: false,
+  fanType: "radial",
+  execution: "normal",
+  flowMinM3h: 100,
+  flowMaxM3h: 1000,
+  pressureMaxPa: 500,
+  efficiencyPeak: 0.7,
+  rpm: 1450,
+  motorPowerKw: 0.75,
+  noiseDba: 70,
+  maxTempC: 80,
+  curve: demoFanCurve(1000, 500, 0.7),
+};
+
+const VERIFIED_FAN_CATALOG: CatalogRecord = {
+  id: "verified-fans-test",
+  name: "Вентиляторы ИНТЕХ (проверено)",
+  kind: "fans",
+  manufacturer: "ИНТЕХ",
+  source: "Официальный каталог производителя",
+  sourceUrl: "https://example.org/catalog/fans",
+  date: "2025-01-15",
+  version: "2025-01",
+  verifiedAt: "2026-12-26",
+  verificationStatus: "verified",
+  checksum: catalogItemsChecksum([VERIFIED_FAN]),
+  demo: false,
+  items: [VERIFIED_FAN],
+  createdAt: "2026-12-26T00:00:00.000Z",
+  updatedAt: "2026-12-26T00:00:00.000Z",
+};
 
 describe("демонстрационный каталог", () => {
   it("содержит все виды каталогов и помечен как демонстрационный", () => {
@@ -14,10 +62,34 @@ describe("демонстрационный каталог", () => {
       expect(cat!.demo).toBe(true);
       expect(cat!.source).toContain("Демонстрационный");
       expect(cat!.date).not.toBe("");
+      expect(cat!.manufacturer).toBe("ДЕМО");
+      expect(cat!.verificationStatus).toBe("needs_check");
+      expect(cat!.checksum).toBe(catalogItemsChecksum(cat!.items));
       for (const item of cat!.items) {
         expect(item.demo).toBe(true);
         expect(item.kind).toBeTruthy();
         expect(item.model.length).toBeGreaterThan(0);
+        expect(item.manufacturer).toBeTruthy();
+        expect(item.verificationStatus).toBe("needs_check");
+      }
+    }
+  });
+
+  it("встроенные проверенные каталоги хранятся отдельно от демонстрационных", () => {
+    expect(Array.isArray(VERIFIED_CATALOGS)).toBe(true);
+    const demoIds = new Set(DEMO_CATALOGS.map((c) => c.id));
+    for (const cat of VERIFIED_CATALOGS) {
+      expect(demoIds.has(cat.id)).toBe(false);
+      expect(cat.demo).toBe(false);
+      expect(cat.verificationStatus).toBe("verified");
+      expect(cat.manufacturer.trim().length).toBeGreaterThan(0);
+      expect(cat.sourceUrl).toBeTruthy();
+      expect(cat.verifiedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(cat.version || cat.date).toBeTruthy();
+      expect(cat.checksum).toBe(catalogItemsChecksum(cat.items));
+      for (const item of cat.items) {
+        expect(item.demo).not.toBe(true);
+        expect(item.verificationStatus).toBe("verified");
       }
     }
   });
@@ -120,6 +192,97 @@ describe("импорт и экспорт каталогов", () => {
     expect(imported.sections.length).toBe(orig.sections.length);
     expect(imported.sections.map((s) => s.kind)).toEqual(orig.sections.map((s) => s.kind));
     expect(imported.ratedFlowM3h).toBeCloseTo(orig.ratedFlowM3h, 1);
+  });
+
+  it("JSON и CSV сохраняют паспорт источника проверенного каталога и контрольную сумму", () => {
+    const fromJson = parseCatalogJson(catalogToJson(VERIFIED_FAN_CATALOG));
+    expect(fromJson.issues).toEqual([]);
+    const catJson = fromJson.catalog!;
+    expect(catJson.manufacturer).toBe("ИНТЕХ");
+    expect(catJson.sourceUrl).toBe("https://example.org/catalog/fans");
+    expect(catJson.version).toBe("2025-01");
+    expect(catJson.date).toBe("2025-01-15");
+    expect(catJson.verifiedAt).toBe("2026-12-26");
+    expect(catJson.verificationStatus).toBe("verified");
+    expect(catJson.demo).toBe(false);
+    expect(catJson.checksum).toBe(catalogItemsChecksum(catJson.items));
+    const itemJson = catJson.items[0] as FanItem;
+    expect(itemJson.manufacturer).toBe("ИНТЕХ");
+    expect(itemJson.sourceUrl).toBe("https://example.org/catalog/fans");
+    expect(itemJson.verificationStatus).toBe("verified");
+    expect(itemJson.verifiedAt).toBe("2026-12-26");
+
+    const fromCsv = parseCatalogCsv("fans", catalogToCsv(VERIFIED_FAN_CATALOG));
+    expect(fromCsv.issues).toEqual([]);
+    const catCsv = fromCsv.catalog!;
+    expect(catCsv.manufacturer).toBe("ИНТЕХ");
+    expect(catCsv.sourceUrl).toBe("https://example.org/catalog/fans");
+    expect(catCsv.version).toBe("2025-01");
+    expect(catCsv.verifiedAt).toBe("2026-12-26");
+    expect(catCsv.verificationStatus).toBe("verified");
+    expect(catCsv.demo).toBe(false);
+    expect(catCsv.checksum).toBe(catalogItemsChecksum(catCsv.items));
+    const itemCsv = catCsv.items[0] as FanItem;
+    expect(itemCsv.manufacturer).toBe("ИНТЕХ");
+    expect(itemCsv.sourceUrl).toBe("https://example.org/catalog/fans");
+    expect(itemCsv.verificationStatus).toBe("verified");
+    expect(itemCsv.demo).toBe(false);
+  });
+
+  it("импорт не смешивает проверенные и непроверенные позиции", () => {
+    const mixedJson = JSON.stringify({
+      kind: "fans",
+      meta: { name: "Смешанный каталог", source: "test" },
+      items: [
+        { ...VERIFIED_FAN, id: "f-verified", model: "F-VER", verificationStatus: "verified", demo: false },
+        { ...VERIFIED_FAN, id: "f-check", model: "F-CHECK", verificationStatus: "needs_check", verifiedAt: undefined, demo: false },
+      ],
+    });
+    const json = parseCatalogJson(mixedJson);
+    expect(json.issues).toEqual([]);
+    expect(json.catalog!.verificationStatus).toBe("verified");
+    expect(json.catalog!.items.map((i) => i.model)).toEqual(["F-VER"]);
+    expect(json.additionalCatalogs).toHaveLength(1);
+    expect(json.additionalCatalogs![0]!.verificationStatus).toBe("needs_check");
+    expect(json.additionalCatalogs![0]!.items.map((i) => i.model)).toEqual(["F-CHECK"]);
+    for (const cat of [json.catalog!, ...json.additionalCatalogs!]) {
+      expect(cat.items.every((i) => i.verificationStatus === cat.verificationStatus)).toBe(true);
+    }
+
+    const csv = parseCatalogCsv(
+      "fans",
+      [
+        "Модель;Производитель;Кривая Q–H;Мощность двигателя;Статус проверки;Дата проверки;Демо",
+        "F-VER;ИНТЕХ;0:500;100:200;0,75;проверено;2026-12-26;нет",
+        "F-CHECK;ИНТЕХ;0:400;100:150;0,55;требует сверки;;нет",
+      ].join("\n"),
+    );
+    expect(csv.issues).toEqual([]);
+    expect(csv.catalog!.items).toHaveLength(1);
+    expect(csv.catalog!.items[0]!.model).toBe("F-VER");
+    expect(csv.catalog!.verificationStatus).toBe("verified");
+    expect(csv.additionalCatalogs).toHaveLength(1);
+    expect(csv.additionalCatalogs![0]!.verificationStatus).toBe("needs_check");
+    expect(csv.additionalCatalogs![0]!.items[0]!.model).toBe("F-CHECK");
+  });
+
+  it("подбор и строка источника показывают производителя, модель, источник и статус проверки", () => {
+    const verified = fanCandidatesFromCatalogs([VERIFIED_FAN_CATALOG])[0]!;
+    expect(verified.catalogRef?.manufacturer).toBe("ИНТЕХ");
+    expect(verified.catalogRef?.sourceUrl).toBe("https://example.org/catalog/fans");
+    expect(verified.catalogRef?.verificationStatus).toBe("verified");
+    const text = catalogSourceText(verified);
+    expect(text).toContain("ИНТЕХ");
+    expect(text).toContain("https://example.org/catalog/fans");
+    expect(text).toContain("проверено");
+    expect(text).toContain("2026-12-26");
+    expect(text).not.toContain("демо");
+
+    const demo = fanCandidatesFromCatalogs(DEMO_CATALOGS)[0]!;
+    const demoText = catalogSourceText(demo);
+    expect(demoText).toContain("ДЕМО");
+    expect(demoText).toContain("демо");
+    expect(demoText).toContain("требует сверки");
   });
 
   it("понятные ошибки: нет колонки «Модель», битая кривая, некорректный JSON", () => {

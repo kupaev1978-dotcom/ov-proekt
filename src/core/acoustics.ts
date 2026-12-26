@@ -8,7 +8,7 @@
  */
 
 import { type CalcResult, type CalcStep, type NormativeRef, failure, success } from "./result";
-import type { CatalogRef } from "./catalogRef";
+import type { CatalogItemMeta, CatalogRef } from "./catalogRef";
 import { formatRu } from "./units";
 import {
   ACOUSTICS_SOURCE,
@@ -381,7 +381,7 @@ function peakBandLabel(levels: number[], limits: number[]): string {
 
 // --- Подбор шумоглушителей ------------------------------------------------------
 
-export interface SilencerCandidate {
+export interface SilencerCandidate extends CatalogItemMeta {
   id: string;
   brand: string;
   model: string;

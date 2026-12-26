@@ -1,4 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { DEMO_CATALOGS } from "../catalog/demo";
+import { selectFans } from "../core/equipmentSelection";
+import type { SelectionRow } from "../db/db";
+import { fanCandidatesFromCatalogs } from "./equipment";
 import {
   buildSpecification,
   specToSheetRows,
@@ -73,5 +77,45 @@ describe("спецификация и ВОР", () => {
     expect(typeof sheet[1]?.[4]).toBe("number");
     const vorSheet = vorToSheetRows(spec.vor);
     expect(vorSheet.length).toBe(spec.vor.length + 1);
+  });
+
+  it("спецификация показывает производителя, модель и паспорт источника", () => {
+    const candidate = fanCandidatesFromCatalogs(DEMO_CATALOGS)[0]!;
+    const selected = selectFans([candidate], {
+      requiredFlowM3h: 1000,
+      requiredPressurePa: 200,
+      systemPressurePa: 180,
+    })[0]!;
+    const selection: SelectionRow = {
+      id: "sel-fan-1",
+      projectId: "p1",
+      kind: "fan",
+      createdAt: "",
+      payloadJson: JSON.stringify({
+        kind: "fan",
+        systemCode: "П1",
+        requiredFlowM3h: 1000,
+        requiredPressurePa: 200,
+        systemPressurePa: 180,
+        selected,
+        alternatives: [],
+      }),
+    };
+    const spec = buildSpecification({
+      networks: [],
+      selections: [selection],
+      smokeCalcs: [],
+      pressCalcs: [],
+      acousticsCalcs: [],
+      hydraulicsCalcs: [],
+    });
+    const item = spec.items.find((i) => i.category === "Вентиляторы")!;
+    expect(item).toBeDefined();
+    expect(item.model).toContain(candidate.model);
+    expect(item.model).toContain("ДЕМО");
+    expect(item.note).toContain("источник:");
+    expect(item.note).toContain("Демонстрационный");
+    expect(item.note).toContain("демо");
+    expect(item.note).toContain("требует сверки");
   });
 });

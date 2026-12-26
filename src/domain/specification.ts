@@ -4,6 +4,7 @@
  */
 
 import { formatRu } from "../core/units";
+import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
 import type { ProjectData } from "./projectService";
 import { calcNetwork } from "./ductNetwork";
 import { ductSteelThicknessMm } from "../norms/ducts";
@@ -80,13 +81,13 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
       if (!parsed) continue;
       if (parsed.kind === "fan") {
         const f = parsed.selected.fan;
-        addItem("Вентиляторы", "Вентилятор", `${f.model} (${f.brand})`, "шт.", 1, `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date}${f.demo ? " (демо)" : ""}`, f.massKg);
+        addItem("Вентиляторы", "Вентилятор", `${f.model} (${catalogManufacturer(f)})`, "шт.", 1, catalogSourceText(f), f.massKg);
       } else if (parsed.kind === "ahu") {
         const a = parsed.selected.ahu;
-        addItem("Центральные установки", "Установка вентиляционная", `${a.model} (${a.brand})`, "шт.", 1, `${a.catalogName ?? "каталог"} / ${a.source} / ${a.date}${a.demo ? " (демо)" : ""}`, a.massKg);
+        addItem("Центральные установки", "Установка вентиляционная", `${a.model} (${catalogManufacturer(a)})`, "шт.", 1, catalogSourceText(a), a.massKg);
       } else {
         const g = parsed.selected.grille;
-        addItem("Решётки и диффузоры", "Решётка / диффузор", `${g.model} (${g.brand})`, "шт.", parsed.selected.count, `${g.catalogName ?? "каталог"} / ${g.source} / ${g.date}${g.demo ? " (демо)" : ""}`);
+        addItem("Решётки и диффузоры", "Решётка / диффузор", `${g.model} (${catalogManufacturer(g)})`, "шт.", parsed.selected.count, catalogSourceText(g));
       }
       continue;
     }
@@ -98,10 +99,10 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
       addItem(
         "Кондиционеры",
         it.indoorUnitType === "precision" ? "Кондиционер прецизионный" : it.multiSplit ? "Мультисплит-система" : "Кондиционер (сплит-система)",
-        `${it.model} (${it.brand})`,
+        `${it.model} (${catalogManufacturer(it)})`,
         "шт.",
         1,
-        `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+        catalogSourceText(it),
         it.massKg,
       );
     } else if (hvac.kind === "vrf") {
@@ -110,10 +111,10 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
         addItem(
           "VRF/VRV (внутренние блоки)",
           "Внутренний блок VRF",
-          `${a.indoor.model} (${a.indoor.brand})`,
+          `${a.indoor.model} (${catalogManufacturer(a.indoor)})`,
           "шт.",
           1,
-          `${a.indoor.catalogName ?? "каталог"} / ${a.indoor.source} / ${a.indoor.date}${a.indoor.demo ? " (демо)" : ""}`,
+          catalogSourceText(a.indoor),
           a.indoor.massKg,
         );
       }
@@ -122,22 +123,22 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
         addItem(
           "VRF/VRV (наружные блоки)",
           "Наружный блок VRF",
-          `${o.model} (${o.brand})`,
+          `${o.model} (${catalogManufacturer(o)})`,
           "шт.",
           1,
-          `${o.catalogName ?? "каталог"} / ${o.source} / ${o.date}${o.demo ? " (демо)" : ""}`,
+          catalogSourceText(o),
           o.massKg,
         );
       }
     } else if (hvac.kind === "chiller") {
       const it = hvac.selected.item;
-      addItem("Чиллеры", "Чиллер", `${it.model} (${it.brand})`, "шт.", 1, `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`, it.massKg);
+      addItem("Чиллеры", "Чиллер", `${it.model} (${catalogManufacturer(it)})`, "шт.", 1, catalogSourceText(it), it.massKg);
     } else if (hvac.kind === "fanCoil") {
       const it = hvac.selected.item;
-      addItem("Фанкойлы", "Фанкойл", `${it.model} (${it.brand})`, "шт.", 1, `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`, it.massKg);
+      addItem("Фанкойлы", "Фанкойл", `${it.model} (${catalogManufacturer(it)})`, "шт.", 1, catalogSourceText(it), it.massKg);
     } else if (hvac.kind === "curtain") {
       const it = hvac.selected.item;
-      addItem("Воздушно-тепловые завесы", "Завеса воздушно-тепловая", `${it.model} (${it.brand})`, "шт.", 1, `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`);
+      addItem("Воздушно-тепловые завесы", "Завеса воздушно-тепловая", `${it.model} (${catalogManufacturer(it)})`, "шт.", 1, catalogSourceText(it));
     }
   }
 
@@ -146,13 +147,13 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     const parsed = parseSmokeCalc(row);
     if (!parsed?.selectedFan) continue;
     const f = parsed.selectedFan.fan;
-    addItem("Вентиляторы дымоудаления", "Вентилятор дымоудаления", `${f.model} (${f.brand})`, "шт.", 1, `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date} / система ${parsed.input.systemCode || "ДУ"}${f.demo ? " (демо)" : ""}`, f.massKg);
+    addItem("Вентиляторы дымоудаления", "Вентилятор дымоудаления", `${f.model} (${catalogManufacturer(f)})`, "шт.", 1, `${catalogSourceText(f)} / система ${parsed.input.systemCode || "ДУ"}`, f.massKg);
   }
   for (const row of data.pressCalcs) {
     const parsed = parsePressCalc(row);
     if (!parsed?.selectedFan) continue;
     const f = parsed.selectedFan.fan;
-    addItem("Вентиляторы подпора", "Вентилятор подпора", `${f.model} (${f.brand})`, "шт.", 1, `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date} / система ${parsed.input.systemCode || "ПД"}${f.demo ? " (демо)" : ""}`, f.massKg);
+    addItem("Вентиляторы подпора", "Вентилятор подпора", `${f.model} (${catalogManufacturer(f)})`, "шт.", 1, `${catalogSourceText(f)} / система ${parsed.input.systemCode || "ПД"}`, f.massKg);
   }
 
   // Шумоглушители из акустических расчётов
@@ -165,10 +166,10 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     addItem(
       "Шумоглушители",
       "Шумоглушитель",
-      `${s.model} (${s.brand})`,
+      `${s.model} (${catalogManufacturer(s)})`,
       "шт.",
       count,
-      `${s.catalogName ?? "каталог"} / ${s.source} / ${s.date} / система ${parsed.input.systemCode || "СП"} · Δp ${formatRu(sel.pressureDropPa, 0)} Па${s.demo ? " (демо)" : ""}`,
+      `${catalogSourceText(s)} / система ${parsed.input.systemCode || "СП"} · Δp ${formatRu(sel.pressureDropPa, 0)} Па`,
       undefined,
     );
   }
@@ -182,10 +183,10 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     addItem(
       "Насосы",
       parsed.input.mode === "heating" ? "Насос циркуляционный (теплоснабжение)" : "Насос циркуляционный (холодоснабжение)",
-      `${p.model} (${p.brand})`,
+      `${p.model} (${catalogManufacturer(p)})`,
       "шт.",
       1,
-      `${p.catalogName ?? "каталог"} / ${p.source} / ${p.date} / система ${parsed.input.systemCode || "ХС"} · ${formatRu(p.flowM3h, 1)} м³/ч, ${formatRu(p.headM, 1)} м, ${formatRu(p.powerKw, 2)} кВт${p.demo ? " (демо)" : ""}`,
+      `${catalogSourceText(p)} / система ${parsed.input.systemCode || "ХС"} · ${formatRu(p.flowM3h, 1)} м³/ч, ${formatRu(p.headM, 1)} м, ${formatRu(p.powerKw, 2)} кВт`,
       p.massKg,
     );
   }
@@ -295,7 +296,7 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
   const notes = [
     "Спецификация сформирована по сохранённым подборам оборудования, расчётам дымоудаления и подпора, а также по сетям воздуховодов проекта.",
     "Масса воздуховодов — оценка по толщине стали 0,7 мм и плотности 7850 кг/м³; уточнить по проекту и сортаменту.",
-    "Позиции из демонстрационного каталога помечены «демо»; перед комплектацией заменить на подтверждённые каталоги производителей.",
+    "Для каждой позиции указаны производитель, модель и паспорт источника (каталог, ссылка, ревизия и дата документа, статус и дата проверки). Позиции из демонстрационного каталога помечены «демо»; проверенные и непроверенные позиции не смешиваются.",
     "ВОР включает укрупнённые работы по монтажу; пусконаладка и прочие разделы — по заданию.",
   ];
 

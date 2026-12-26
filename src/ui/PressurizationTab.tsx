@@ -4,6 +4,7 @@ import type { FanSelectionCandidateResult } from "../core/equipmentSelection";
 import { selectFans } from "../core/equipmentSelection";
 import { calcPressurization, type PressurizationInput } from "../core/pressurization";
 import { formatRu } from "../core/units";
+import { catalogSourceText } from "../core/catalogRef";
 import type { CalculationRow } from "../db/db";
 import { loadCatalogs } from "../domain/catalogService";
 import { fanCandidatesFromCatalogs } from "../domain/equipment";
@@ -459,8 +460,7 @@ export default function PressurizationTab({
                           <td>
                             <strong>{r.fan.model}</strong>
                             <div className="muted small">
-                              {r.fan.catalogName ?? r.fan.source}
-                              {r.fan.demo ? " · демо" : ""}
+                              {catalogSourceText(r.fan)}
                             </div>
                           </td>
                           <td>
@@ -483,8 +483,8 @@ export default function PressurizationTab({
               {selectedFan && (
                 <>
                   <p className="muted small">
-                    Выбран: <strong>{selectedFan.fan.model}</strong> ({selectedFan.fan.catalogName ?? selectedFan.fan.source} ·{" "}
-                    {selectedFan.fan.source} · {selectedFan.fan.date}). Нажмите «Сохранить расчёт», чтобы закрепить выбор.
+                    Выбран: <strong>{selectedFan.fan.model}</strong> ({catalogSourceText(selectedFan.fan)}). Нажмите
+                    «Сохранить расчёт», чтобы закрепить выбор.
                   </p>
                   <FanCurveChart
                     result={selectedFan}

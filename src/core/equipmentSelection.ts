@@ -4,7 +4,7 @@
  */
 
 import type { CalcStep } from "./result";
-import type { CatalogRef } from "./catalogRef";
+import type { CatalogItemMeta, CatalogRef } from "./catalogRef";
 import { formatRu } from "./units";
 
 // --- Общие помощники -----------------------------------------------------------
@@ -21,7 +21,7 @@ export interface FanCurvePoint {
   efficiency?: number;
 }
 
-export interface FanCandidate {
+export interface FanCandidate extends CatalogItemMeta {
   id: string;
   brand: string;
   model: string;
@@ -355,7 +355,7 @@ export interface AhuSectionCandidate {
   pressureAtRatedPa: number;
 }
 
-export interface AhuCandidate {
+export interface AhuCandidate extends CatalogItemMeta {
   id: string;
   brand: string;
   model: string;
@@ -494,7 +494,7 @@ export function selectAhus(ahus: AhuCandidate[], opts: AhuSelectionOptions): Ahu
 
 // --- Решётки и диффузоры -------------------------------------------------------
 
-export interface GrilleCandidate {
+export interface GrilleCandidate extends CatalogItemMeta {
   id: string;
   brand: string;
   model: string;

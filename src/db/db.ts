@@ -192,10 +192,15 @@ export interface CatalogRow {
   id: string;
   name: string;
   kind: CatalogKind;
+  manufacturer?: string;
   source: string;
+  sourceUrl?: string;
   date: string;
   version?: string;
+  verifiedAt?: string;
+  verificationStatus?: CatalogRecord["verificationStatus"];
   checksum?: string;
+  demo?: boolean;
   items: CatalogRecord["items"];
   createdAt: string;
   updatedAt: string;

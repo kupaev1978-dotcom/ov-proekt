@@ -1,7 +1,13 @@
 /**
  * Схема каталогов оборудования (фаза 5).
  * Все поля — данные; значения из демонстрационного каталога помечаются demo: true.
+ * Для реальных каталогов обязателен паспорт источника: производитель, ссылка на
+ * официальный источник, ревизия/дата документа, дата и статус проверки.
  */
+
+import type { CatalogVerificationStatus } from "../core/catalogRef";
+
+export type { CatalogVerificationStatus };
 
 export type CatalogKind =
   | "fans"
@@ -52,10 +58,20 @@ export interface CatalogBaseItem {
   brand: string;
   model: string;
   name: string;
+  /** Производитель позиции (если не задан — используется brand). */
+  manufacturer?: string;
   /** Источник данных позиции (каталог/сайт/документ). */
   source: string;
-  /** Дата/версия данных. */
+  /** Ссылка на официальный источник (каталог, сайт или документ производителя). */
+  sourceUrl?: string;
+  /** Ревизия документа-источника. */
+  documentRevision?: string;
+  /** Дата/версия данных (дата документа). */
   date: string;
+  /** Дата проверки позиции. */
+  verifiedAt?: string;
+  /** Статус проверки позиции. */
+  verificationStatus?: CatalogVerificationStatus;
   /** Демонстрационная позиция (не каталог производителя). */
   demo?: boolean;
   priceRub?: number;
@@ -464,17 +480,28 @@ export function itemKindOf(kind: CatalogKind): CatalogItem["kind"] {
   }
 }
 
-/** Каталог оборудования (демонстрационный или импортированный пользователем). */
+/** Каталог оборудования (встроенный демонстрационный, проверенный или импортированный пользователем). */
 export interface CatalogRecord {
   id: string;
   name: string;
   kind: CatalogKind;
+  /** Производитель каталога (для демонстрационного — «ДЕМО»). */
+  manufacturer: string;
   source: string;
+  /** Ссылка на официальный источник (каталог, сайт или документ производителя). */
+  sourceUrl?: string;
+  /** Дата документа (или версии данных). */
   date: string;
+  /** Ревизия документа. */
   version?: string;
+  /** Дата проверки каталога. */
+  verifiedAt?: string;
+  /** Статус проверки каталога: проверено / требует сверки. */
+  verificationStatus: CatalogVerificationStatus;
   /** Контрольная сумма позиций каталога (связь подборов с версией каталога). */
   checksum?: string;
-  demo?: boolean;
+  /** Демонстрационный каталог (синтетические данные, не каталог производителя). */
+  demo: boolean;
   items: CatalogItem[];
   createdAt: string;
   updatedAt: string;

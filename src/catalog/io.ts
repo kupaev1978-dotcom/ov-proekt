@@ -5,6 +5,7 @@
 
 import { csvEscape, parseCsv } from "../io/csv";
 import { parseXlsxRows } from "../io/xlsx";
+import { CATALOG_VERIFICATION_LABELS, type CatalogVerificationStatus } from "../core/catalogRef";
 import {
   AHU_SECTION_LABELS,
   CATALOG_KINDS,
@@ -47,17 +48,26 @@ import {
   type VrfItem,
 } from "./schema";
 import { DEMO_CATALOGS } from "./demo";
+import { withCatalogChecksum } from "./checksum";
 
 export interface CatalogMetaInput {
   id?: string;
   name?: string;
+  manufacturer?: string;
   source?: string;
+  sourceUrl?: string;
   date?: string;
   version?: string;
+  documentRevision?: string;
+  verifiedAt?: string;
+  verificationStatus?: CatalogVerificationStatus;
+  demo?: boolean;
 }
 
 export interface CatalogImportResult {
   catalog: CatalogRecord | null;
+  /** Дополнительные каталоги, если импорт разделён по статусу проверки или признаку «демо». */
+  additionalCatalogs?: CatalogRecord[];
   issues: string[];
 }
 
@@ -339,34 +349,72 @@ const CURTAIN_COLUMNS: ColumnDef[] = [
   { key: "date", label: "Дата" },
 ];
 
+const PASSPORT_COLUMNS: ColumnDef[] = [
+  { key: "manufacturer", label: "Производитель" },
+  { key: "sourceUrl", label: "Ссылка на источник" },
+  { key: "documentRevision", label: "Ревизия документа" },
+  { key: "verifiedAt", label: "Дата проверки" },
+  { key: "verificationStatus", label: "Статус проверки" },
+  { key: "demo", label: "Демо" },
+];
+
 export function catalogColumns(kind: CatalogKind): ColumnDef[] {
+  let base: ColumnDef[];
   switch (kind) {
     case "fans":
-      return FAN_COLUMNS;
+      base = FAN_COLUMNS;
+      break;
     case "ahus":
-      return AHU_COLUMNS;
+      base = AHU_COLUMNS;
+      break;
     case "grilles":
-      return GRILLE_COLUMNS;
+      base = GRILLE_COLUMNS;
+      break;
     case "valves":
-      return VALVE_COLUMNS;
+      base = VALVE_COLUMNS;
+      break;
     case "filters":
-      return FILTER_COLUMNS;
+      base = FILTER_COLUMNS;
+      break;
     case "silencers":
-      return SILENCER_COLUMNS;
+      base = SILENCER_COLUMNS;
+      break;
     case "pumps":
-      return PUMP_COLUMNS;
+      base = PUMP_COLUMNS;
+      break;
     case "splits":
-      return SPLIT_COLUMNS;
+      base = SPLIT_COLUMNS;
+      break;
     case "vrf":
-      return VRF_COLUMNS;
+      base = VRF_COLUMNS;
+      break;
     case "chillers":
-      return CHILLER_COLUMNS;
+      base = CHILLER_COLUMNS;
+      break;
     case "fanCoils":
-      return FANCOIL_COLUMNS;
+      base = FANCOIL_COLUMNS;
+      break;
     case "curtains":
-      return CURTAIN_COLUMNS;
+      base = CURTAIN_COLUMNS;
+      break;
   }
+  return [...base, ...PASSPORT_COLUMNS.filter((p) => !base.some((b) => b.key === p.key))];
 }
+
+const HEADER_ALIASES: Record<string, string> = {
+  "бренд": "brand",
+  "производитель": "manufacturer",
+  "ссылка на источник": "sourceUrl",
+  "ссылка на официальный источник": "sourceUrl",
+  "sourceurl": "sourceUrl",
+  "ревизия документа": "documentRevision",
+  "ревизия": "documentRevision",
+  "дата проверки": "verifiedAt",
+  "статус проверки": "verificationStatus",
+  "демо": "demo",
+  "источник": "source",
+  "дата": "date",
+};
 
 function norm(s: string): string {
   return s.trim().toLowerCase().replace(/ё/g, "е");
@@ -496,6 +544,24 @@ function parseBool(v: string | undefined): boolean {
   return s === "да" || s === "true" || s === "1" || s === "yes";
 }
 
+function parseBoolOpt(v: string | undefined): boolean | undefined {
+  const s = norm(v ?? "");
+  if (!s) return undefined;
+  if (s === "да" || s === "true" || s === "1" || s === "yes") return true;
+  if (s === "нет" || s === "false" || s === "0" || s === "no") return false;
+  return undefined;
+}
+
+function parseVerificationStatus(v: string | undefined): CatalogVerificationStatus | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s === "needs_check" || s === "unverified" || s.includes("сверк") || s.includes("не провер") || s === "нет" || s === "false" || s === "0") {
+    return "needs_check";
+  }
+  if (s === "verified" || s.includes("провер") || s === "да" || s === "true" || s === "1") return "verified";
+  return null;
+}
+
 function parseCurve(v: string): FanCurvePoint[] {
   const points: FanCurvePoint[] = [];
   for (const part of v.split(";")) {
@@ -584,15 +650,23 @@ function parseSections(v: string): AhuSectionSpec[] {
 
 // --- Запись позиции в строку CSV ----------------------------------------------
 
-export function itemToRecord(_kind: CatalogKind, item: CatalogItem): Record<string, string> {
+export function itemToRecord(_kind: CatalogKind, item: CatalogItem, catalog?: CatalogRecord): Record<string, string> {
+  const demo = item.demo ?? catalog?.demo ?? false;
+  const verificationStatus = item.verificationStatus ?? catalog?.verificationStatus;
   const base: Record<string, string> = {
     model: item.model,
     brand: item.brand,
+    manufacturer: item.manufacturer ?? catalog?.manufacturer ?? item.brand,
     name: item.name,
     priceRub: numOut(item.priceRub),
     notes: item.notes ?? "",
-    source: item.source,
-    date: item.date,
+    source: item.source || catalog?.source || "",
+    sourceUrl: item.sourceUrl ?? catalog?.sourceUrl ?? "",
+    documentRevision: item.documentRevision ?? catalog?.version ?? "",
+    date: item.date || catalog?.date || "",
+    verifiedAt: item.verifiedAt ?? catalog?.verifiedAt ?? "",
+    verificationStatus: verificationStatus ? CATALOG_VERIFICATION_LABELS[verificationStatus] : "",
+    demo: demo ? "да" : "нет",
   };
   switch (item.kind) {
     case "fan":
@@ -803,20 +877,31 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem): Record<stri
 // --- Построение позиций из записи ---------------------------------------------
 
 interface BuildDefaults {
+  manufacturer: string;
   source: string;
+  sourceUrl?: string;
+  documentRevision?: string;
   date: string;
+  verifiedAt?: string;
+  verificationStatus: CatalogVerificationStatus;
   demo: boolean;
 }
 
 function commonFromRecord(rec: Record<string, string>, defaults: BuildDefaults) {
   const model = (rec.model ?? "").trim();
+  const manufacturer = (rec.manufacturer ?? "").trim() || (rec.brand ?? "").trim() || defaults.manufacturer;
   return {
     model,
-    brand: (rec.brand ?? "").trim() || "—",
+    brand: (rec.brand ?? "").trim() || manufacturer || "—",
+    manufacturer: manufacturer || "—",
     name: (rec.name ?? "").trim() || model,
     source: (rec.source ?? "").trim() || defaults.source,
+    sourceUrl: (rec.sourceUrl ?? "").trim() || defaults.sourceUrl,
+    documentRevision: (rec.documentRevision ?? "").trim() || defaults.documentRevision,
     date: (rec.date ?? "").trim() || defaults.date,
-    demo: defaults.demo,
+    verifiedAt: (rec.verifiedAt ?? "").trim() || defaults.verifiedAt,
+    verificationStatus: parseVerificationStatus(rec.verificationStatus) ?? defaults.verificationStatus,
+    demo: parseBoolOpt(rec.demo) ?? defaults.demo,
     priceRub: parseNum(rec.priceRub) ?? undefined,
     notes: (rec.notes ?? "").trim() || undefined,
   };
@@ -1345,6 +1430,75 @@ function buildItemFromRecord(
 
 // --- Импорт CSV / XLSX ---------------------------------------------------------
 
+function defaultsFromMeta(meta: CatalogMetaInput): BuildDefaults {
+  return {
+    manufacturer: meta.manufacturer?.trim() || "—",
+    source: meta.source?.trim() || "Импортированный каталог",
+    sourceUrl: meta.sourceUrl?.trim() || undefined,
+    documentRevision: meta.documentRevision?.trim() || meta.version?.trim() || undefined,
+    date: meta.date?.trim() || today(),
+    verifiedAt: meta.verifiedAt?.trim() || undefined,
+    verificationStatus: meta.verificationStatus ?? "needs_check",
+    demo: meta.demo ?? false,
+  };
+}
+
+/**
+ * Собирает каталоги из позиций, разделяя проверенные, непроверенные и демонстрационные
+ * позиции по разным каталогам (в одном каталоге не смешиваются).
+ */
+function buildCatalogsFromItems(
+  kind: CatalogKind,
+  meta: CatalogMetaInput,
+  items: CatalogItem[],
+  issues: string[],
+): { catalog: CatalogRecord | null; additionalCatalogs: CatalogRecord[] } {
+  for (const item of items) {
+    if (item.verificationStatus === "verified" && !item.verifiedAt) {
+      issues.push(`Позиция «${item.model}»: статус «проверено» без даты проверки — проверьте паспорт источника.`);
+    }
+  }
+  type Group = { demo: boolean; verificationStatus: CatalogVerificationStatus; items: CatalogItem[] };
+  const groups: Group[] = [];
+  for (const item of items) {
+    const demo = item.demo ?? false;
+    const verificationStatus = item.verificationStatus ?? meta.verificationStatus ?? "needs_check";
+    let g = groups.find((x) => x.demo === demo && x.verificationStatus === verificationStatus);
+    if (!g) {
+      g = { demo, verificationStatus, items: [] };
+      groups.push(g);
+    }
+    g.items.push({ ...item, demo, verificationStatus });
+  }
+  const baseName = meta.name?.trim() || "Импортированный каталог";
+  const split = groups.length > 1;
+  const now = new Date().toISOString();
+  const catalogs = groups.map((g, index) => {
+    const first = g.items[0]!;
+    const name = split
+      ? `${baseName} — ${g.verificationStatus === "verified" ? "проверенные" : "требует сверки"}${g.demo ? " (демо)" : ""}`
+      : baseName;
+    const record: CatalogRecord = {
+      id: meta.id && index === 0 ? meta.id : newId(),
+      name,
+      kind,
+      manufacturer: meta.manufacturer?.trim() || first.manufacturer || first.brand || "—",
+      source: meta.source?.trim() || first.source || "Импортированный каталог",
+      sourceUrl: meta.sourceUrl?.trim() || first.sourceUrl || undefined,
+      date: meta.date?.trim() || first.date || today(),
+      version: meta.version?.trim() || meta.documentRevision?.trim() || first.documentRevision || undefined,
+      verifiedAt: meta.verifiedAt?.trim() || first.verifiedAt || undefined,
+      verificationStatus: g.verificationStatus,
+      demo: g.demo,
+      items: g.items,
+      createdAt: now,
+      updatedAt: now,
+    };
+    return withCatalogChecksum(record);
+  });
+  return { catalog: catalogs[0] ?? null, additionalCatalogs: catalogs.slice(1) };
+}
+
 export function parseCatalogRows(
   kind: CatalogKind,
   rows: string[][],
@@ -1359,6 +1513,10 @@ export function parseCatalogRows(
   const columns = catalogColumns(kind);
   const headerMap = new Map<string, string>();
   for (const col of columns) headerMap.set(normHeader(col.label), col.key);
+  for (const [alias, key] of Object.entries(HEADER_ALIASES)) {
+    const h = normHeader(alias);
+    if (!headerMap.has(h)) headerMap.set(h, key);
+  }
 
   const headerKeys = rows[0]!.map((h) => headerMap.get(normHeader(h)) ?? null);
   if (!headerKeys.includes("model")) {
@@ -1368,11 +1526,7 @@ export function parseCatalogRows(
     };
   }
 
-  const defaults: BuildDefaults = {
-    source: meta.source?.trim() || "Импортированный каталог",
-    date: meta.date?.trim() || today(),
-    demo: false,
-  };
+  const defaults = defaultsFromMeta(meta);
   const issues: string[] = [];
   const items: CatalogItem[] = [];
 
@@ -1392,19 +1546,8 @@ export function parseCatalogRows(
     return { catalog: null, issues };
   }
 
-  const now = new Date().toISOString();
-  const catalog: CatalogRecord = {
-    id: meta.id ?? newId(),
-    name: meta.name?.trim() || "Импортированный каталог",
-    kind,
-    source: meta.source?.trim() || "Импортированный каталог",
-    date: meta.date?.trim() || today(),
-    version: meta.version?.trim() || undefined,
-    items,
-    createdAt: now,
-    updatedAt: now,
-  };
-  return { catalog, issues };
+  const built = buildCatalogsFromItems(kind, meta, items, issues);
+  return { ...built, issues };
 }
 
 export function parseCatalogCsv(kind: CatalogKind, text: string, meta: CatalogMetaInput = {}): CatalogImportResult {
@@ -1495,20 +1638,28 @@ export function parseCatalogJson(text: string, fallbackMeta: CatalogMetaInput = 
     return { catalog: null, issues: ["В файле нет массива items с позициями оборудования."] };
   }
   const metaObj = (obj.meta && typeof obj.meta === "object" ? obj.meta : {}) as Record<string, unknown>;
+  const pickStr = (...values: unknown[]): string | undefined => {
+    for (const v of values) {
+      if (typeof v === "string" && v.trim() !== "") return v;
+    }
+    return undefined;
+  };
+  const statusRaw = pickStr(metaObj.verificationStatus, obj.verificationStatus);
   const meta: CatalogMetaInput = {
-    id: typeof metaObj.id === "string" ? metaObj.id : fallbackMeta.id,
-    name: typeof metaObj.name === "string" ? metaObj.name : typeof obj.name === "string" ? obj.name : fallbackMeta.name,
-    source:
-      typeof metaObj.source === "string" ? metaObj.source : typeof obj.source === "string" ? obj.source : fallbackMeta.source,
-    date: typeof metaObj.date === "string" ? metaObj.date : typeof obj.date === "string" ? obj.date : fallbackMeta.date,
-    version: typeof metaObj.version === "string" ? metaObj.version : fallbackMeta.version,
+    id: pickStr(metaObj.id, obj.id, fallbackMeta.id),
+    name: pickStr(metaObj.name, obj.name, fallbackMeta.name),
+    manufacturer: pickStr(metaObj.manufacturer, obj.manufacturer, fallbackMeta.manufacturer),
+    source: pickStr(metaObj.source, obj.source, fallbackMeta.source),
+    sourceUrl: pickStr(metaObj.sourceUrl, obj.sourceUrl, fallbackMeta.sourceUrl),
+    date: pickStr(metaObj.date, metaObj.documentDate, obj.date, obj.documentDate, fallbackMeta.date),
+    version: pickStr(metaObj.version, metaObj.revision, metaObj.documentRevision, obj.version, fallbackMeta.version, fallbackMeta.documentRevision),
+    documentRevision: pickStr(metaObj.documentRevision, metaObj.revision, metaObj.version, fallbackMeta.documentRevision, fallbackMeta.version),
+    verifiedAt: pickStr(metaObj.verifiedAt, obj.verifiedAt, fallbackMeta.verifiedAt),
+    verificationStatus: parseVerificationStatus(statusRaw) ?? fallbackMeta.verificationStatus,
+    demo: typeof metaObj.demo === "boolean" ? metaObj.demo : typeof obj.demo === "boolean" ? obj.demo : fallbackMeta.demo,
   };
 
-  const defaults: BuildDefaults = {
-    source: meta.source?.trim() || "Импортированный каталог",
-    date: meta.date?.trim() || today(),
-    demo: false,
-  };
+  const defaults = defaultsFromMeta(meta);
   const issues: string[] = [];
   const items: CatalogItem[] = [];
   obj.items.forEach((raw, index) => {
@@ -1518,7 +1669,13 @@ export function parseCatalogJson(text: string, fallbackMeta: CatalogMetaInput = 
     }
     const record: Record<string, string> = {};
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-      const recordKey = kind === "pumps" && key === "curve" ? "pumpCurve" : key;
+      const recordKey =
+        kind === "pumps" && key === "curve"
+          ? "pumpCurve"
+          : key === "revision" || key === "version"
+            ? "documentRevision"
+            : key;
+      if (recordKey === "documentRevision" && record.documentRevision !== undefined) continue;
       record[recordKey] = rawValueToString(recordKey, value);
     }
     const item = buildItemFromRecord(kind, record, defaults, `Позиция ${index + 1}`, issues);
@@ -1530,21 +1687,8 @@ export function parseCatalogJson(text: string, fallbackMeta: CatalogMetaInput = 
     return { catalog: null, issues };
   }
 
-  const now = new Date().toISOString();
-  return {
-    catalog: {
-      id: meta.id ?? newId(),
-      name: meta.name?.trim() || "Импортированный каталог",
-      kind,
-      source: meta.source?.trim() || "Импортированный каталог",
-      date: meta.date?.trim() || today(),
-      version: meta.version?.trim() || undefined,
-      items,
-      createdAt: now,
-      updatedAt: now,
-    },
-    issues,
-  };
+  const built = buildCatalogsFromItems(kind, meta, items, issues);
+  return { ...built, issues };
 }
 
 // --- Экспорт -------------------------------------------------------------------
@@ -1553,14 +1697,22 @@ export function catalogToJson(catalog: CatalogRecord): string {
   return JSON.stringify(
     {
       format: "ov-proekt-catalog",
-      formatVersion: 1,
+      formatVersion: 2,
       kind: catalog.kind,
       meta: {
         id: catalog.id,
         name: catalog.name,
+        manufacturer: catalog.manufacturer,
         source: catalog.source,
+        sourceUrl: catalog.sourceUrl,
         date: catalog.date,
         version: catalog.version,
+        revision: catalog.version,
+        documentDate: catalog.date,
+        verifiedAt: catalog.verifiedAt,
+        verificationStatus: catalog.verificationStatus,
+        demo: catalog.demo,
+        checksum: catalog.checksum,
       },
       items: catalog.items,
     },
@@ -1574,7 +1726,7 @@ export function catalogToCsv(catalog: CatalogRecord): string {
   const lines: string[] = [];
   lines.push(columns.map((c) => csvEscape(c.label)).join(";"));
   for (const item of catalog.items) {
-    const rec = itemToRecord(catalog.kind, item);
+    const rec = itemToRecord(catalog.kind, item, catalog);
     lines.push(columns.map((c) => csvEscape(rec[c.key] ?? "")).join(";"));
   }
   return `\uFEFF${lines.join("\r\n")}\r\n`;
@@ -1587,7 +1739,7 @@ export function catalogTemplateCsv(kind: CatalogKind): string {
   const lines: string[] = [];
   lines.push(columns.map((c) => csvEscape(c.label)).join(";"));
   for (const item of sample) {
-    const rec = itemToRecord(kind, item);
+    const rec = itemToRecord(kind, item, demo);
     lines.push(columns.map((c) => csvEscape(rec[c.key] ?? "")).join(";"));
   }
   return `\uFEFF${lines.join("\r\n")}\r\n`;
