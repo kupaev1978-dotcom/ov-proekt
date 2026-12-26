@@ -25,6 +25,9 @@ describe("категорирование помещений по пожарно�
     expect(v.specificLoadMJm2).toBeCloseTo(167, 6);
     expect(v.category).toBe("В4");
     expect(v.steps.length).toBeGreaterThanOrEqual(3);
+    expect(res.refs[0]?.clause).toContain("таблица Б.1");
+    expect(res.refs[0]?.status).toBe("verified");
+    expect(v.warnings.join(" ")).toContain("Б.5");
   });
 
   it("пустая нагрузка даёт категорию Д, наличие газов — А", () => {

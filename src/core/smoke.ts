@@ -7,6 +7,12 @@
 import { type CalcResult, type CalcStep, failure, success } from "./result";
 import { calcShaftLoss } from "./shaftAerodynamics";
 import { formatRu } from "./units";
+import {
+  CORRIDOR_INLET_SEGMENT_M,
+  DOOR_PRESSURE_MAX_PA,
+  NEGATIVE_IMBALANCE_MAX_PERCENT,
+  SMOKE_AREA_PER_INLET_M2,
+} from "../norms/smoke";
 
 export type SmokeScenario = "room" | "corridor" | "atrium" | "parking" | "mgn";
 
@@ -219,7 +225,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
       });
     }
     smokeTempC = solveSmokeTemperature(convectiveKw, massFlowKgS, input.smokeZoneAreaM2, tAmb);
-    recommendedInlets = Math.max(1, Math.ceil(input.roomAreaM2 / 500));
+    recommendedInlets = Math.max(1, Math.ceil(input.roomAreaM2 / SMOKE_AREA_PER_INLET_M2));
     steps.push({
       formula: "z_ф = 0,166 · Q_к^(2/5)",
       substitution: `Q_к = ${formatRu(convectiveKw, 1)} кВт`,
@@ -246,7 +252,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
     smokeTempC = solveSmokeTemperature(convectiveKw, massFlowKgS, input.smokeZoneAreaM2, tAmb);
     const len = Math.max(0, input.corridorLengthM ?? 0);
     const shape = input.corridorShape ?? "straight";
-    const segment = shape === "ring" ? 20 : shape === "angled" ? 30 : 45;
+    const segment = shape === "ring" ? CORRIDOR_INLET_SEGMENT_M.ring : shape === "angled" ? CORRIDOR_INLET_SEGMENT_M.angled : CORRIDOR_INLET_SEGMENT_M.straight;
     recommendedInlets = Math.max(1, Math.ceil(len / segment));
     plumeBranch = "corridor";
     steps.push({
@@ -265,7 +271,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
     const rhoNorm = 1.2;
     massFlowKgS = (rate * volume * rhoNorm) / 3600;
     smokeTempC = solveSmokeTemperature(convectiveKw, massFlowKgS, input.smokeZoneAreaM2, tAmb);
-    recommendedInlets = Math.max(1, Math.ceil(input.roomAreaM2 / 500));
+    recommendedInlets = Math.max(1, Math.ceil(input.roomAreaM2 / SMOKE_AREA_PER_INLET_M2));
     plumeBranch = "rate";
     steps.push({
       formula: "G = n · V · ρ_н / 3600",
@@ -429,8 +435,8 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
   checks.push({
     code: "IMBALANCE",
     title: "Отрицательный дисбаланс",
-    ok: imbalancePercent <= 30 + 1e-9,
-    message: `${formatRu(imbalancePercent, 0)} % (допустимо не более 30 %)`,
+    ok: imbalancePercent <= NEGATIVE_IMBALANCE_MAX_PERCENT + 1e-9,
+    message: `${formatRu(imbalancePercent, 0)} % (допустимо не более ${NEGATIVE_IMBALANCE_MAX_PERCENT} %)`,
   });
 
   const networkLossPa = Math.max(0, input.networkLossPa ?? 0);
@@ -486,7 +492,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
     code: "DOOR_PRESSURE",
     title: "Перепад давления на дверях эвакуации",
     ok: true,
-    message: "Не более 150 Па на закрытых дверях эвакуационных выходов — проверяется совместно с подпором (фаза 7)",
+    message: `Не более ${DOOR_PRESSURE_MAX_PA} Па на закрытых дверях эвакуационных выходов (СП 7.13130.2013, пп. 7.4, 7.16) — проверяется совместно с подпором (фаза 7)`,
   });
 
   const result: SmokeResult = {
@@ -532,7 +538,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
   return success(result, "кг/с", steps, {
     warnings,
     applicability: [
-      "Расчёт — проектная оценка по методикам МР к СП 7.13130.2013; коэффициенты и нормативные значения требуют сверки с актуальной редакцией.",
+      "Расчёт — проектная оценка: нормативные пределы (дымовая зона ≤ 3000 м², 500 м² на дымоприёмник, шаг 45/30/20 м, дисбаланс ≤ 30 %, перепад на дверях эвакуации ≤ 150 Па, исполнения вентиляторов) приняты по СП 7.13130.2013 (с изм. № 1–3); методики и коэффициенты МР к СП 7.13130.2013 требуют сверки.",
       "Формула конвективной колонки применима при высоте незадымляемой зоны выше факела; при меньшей высоте используется ветвь для зоны факела.",
       "Температура дымового слоя определяется из теплового баланса с теплоотдачей в ограждения; для ответственных объектов уточнить расчётом по методике с учётом пожарной нагрузки.",
     ],

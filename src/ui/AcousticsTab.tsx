@@ -177,8 +177,8 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
         <h2>Акустический расчёт вентиляционной системы</h2>
         <p className="muted small">
           Октавный расчёт шума вентилятора в полосах 63…8000 Гц с учётом естественного затухания в воздуховоде,
-          шумоглушителя и расстояния до расчётной точки; сравнение с предельными уровнями по СП 51.13330.2011 (таблица 1)
-          с поправкой −5 дБ для оборудования систем вентиляции. Значения справочные — {ACOUSTICS_SOURCE}.
+          шумоглушителя и расстояния до расчётной точки; сравнение с предельными уровнями по СП 51.13330.2011 (таблица 1,
+          с изм. № 1–4) с поправкой −5 дБ для оборудования систем вентиляции. Предельные уровни сверены; справочные данные — {ACOUSTICS_SOURCE}.
         </p>
         <div className="form-row">
           <label>
@@ -226,7 +226,7 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
         </div>
         <div className="form-row">
           <label>
-            Предельный уровень (СП 51.13330.2011)
+            Предельный уровень (СП 51.13330.2011, с изм. № 1–4)
             <select value={input.presetId} onChange={(e) => update("presetId", e.target.value as NoisePresetId)}>
               {NOISE_LIMIT_PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>

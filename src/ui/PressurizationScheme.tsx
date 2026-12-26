@@ -110,7 +110,7 @@ export default function PressurizationScheme({ objectType, result }: Props) {
         </text>
 
         <text x={14} y={222} fontSize={8} fill="var(--muted)">
-          {label} · СП 7.13130.2013, пп. 7.15–7.16 (сверить)
+          {label} · СП 7.13130.2013 (с изм. № 1–3), пп. 7.15–7.16
         </text>
       </svg>
     </div>

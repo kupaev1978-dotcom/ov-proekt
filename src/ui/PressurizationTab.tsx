@@ -321,8 +321,9 @@ export default function PressurizationTab({
               <NumInput label="Ширина двери в зону, м" value={mgn.doorWidthM} onChange={(n) => updateMgn({ doorWidthM: n })} />
             </div>
             <p className="muted small">
-              Норматив площади — не менее {MGN_DEFAULTS.areaPerPlaceM2} м² на одно место для инвалида на кресле-коляске
-              (СП 59.13330 — сверить); минимальные размеры {MGN_DEFAULTS.minWidthM} × {MGN_DEFAULTS.minWidthM} м.
+              Принятое допущение: площадь не менее {MGN_DEFAULTS.areaPerPlaceM2} м² на одно место для инвалида на кресле-коляске
+              и минимальные размеры {MGN_DEFAULTS.minWidthM} × {MGN_DEFAULTS.minWidthM} м. По СП 59.13330.2020 п. 6.2.26 площадь
+              определяется по таблице Б.2 и методике [5]; ширина двери ≥ 0,9 м — п. 6.1.5 (проверено).
             </p>
             <div className="form-row">
               <Check label="У эвакуационного выхода / в лифтовом холле" checked={mgn.nearEvacuationExit} onChange={(b) => updateMgn({ nearEvacuationExit: b })} />

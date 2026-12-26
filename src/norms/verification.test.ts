@@ -16,6 +16,29 @@ describe("реестр нормативов и отчёт о верификац�
       }
     }
     expect(findNormDocument("SP 51.13330.2011")?.status).toBe("verified");
+    for (const id of [
+      "SP 7.13130.2013",
+      "SP 271.1325800.2016",
+      "SP 59.13330.2020",
+      "SP 1.13130.2020",
+      "SP 113.13330.2023",
+      "SP 12.13130.2009",
+      "SP 484.1311500.2020",
+      "SP 486.1311500.2020",
+      "SP 52.13330.2016",
+      "GOST R 53300-2009",
+      "GOST R 53302-2009",
+      "GOST 12.1.004-91",
+    ]) {
+      const doc = findNormDocument(id);
+      expect(doc?.status).toBe("verified");
+      expect(doc?.edition.length).toBeGreaterThan(3);
+    }
+    expect(findNormDocument("SP 7.13130.2013")?.edition).toContain("изм. № 1–3");
+    expect(findNormDocument("SP 59.13330.2020")?.edition).toContain("изм. № 1–4");
+    expect(findNormDocument("SP 1.13130.2020")?.edition).toContain("изм. № 1–3");
+    expect(findNormDocument("SP 113.13330.2023")?.edition).toContain("изм. № 1–4");
+    expect(findNormDocument("SP 12.13130.2009")?.edition).toContain("изм.");
     expect(findNormDocument("SP 131.13330.2025")?.status).toBe("verified");
     expect(findNormDocument("SP 50.13330.2024")?.status).toBe("verified");
     expect(findNormDocument("SP 131.13330.2020")?.replacedBy).toBe("SP 131.13330.2025");
@@ -58,6 +81,28 @@ describe("реестр нормативов и отчёт о верификац�
     const office = acoustics.items.find((i) => i.name.includes("Офисы"));
     expect(office?.status).toBe("verified");
     expect(office?.valueSummary).toContain("50 дБА");
+    expect(acoustics.items.find((i) => i.name.includes("таблица 5.1 СП 271"))?.status).toBe("verified");
+
+    const smoke = report.groups.find((g) => g.id === "smoke")!;
+    expect(smoke.verified).toBeGreaterThanOrEqual(8);
+    expect(smoke.items.find((i) => i.name.includes("Площадь помещения на одно дымоприёмное устройство"))?.status).toBe("verified");
+    expect(smoke.items.find((i) => i.name.includes("Отрицательный дисбаланс"))?.valueSummary).toContain("30 %");
+    expect(smoke.items.find((i) => i.name.includes("Отрицательный дисбаланс"))?.valueSummary).toContain("150 Па");
+    expect(smoke.items.find((i) => i.name.includes("Исполнения вентиляторов"))?.status).toBe("verified");
+
+    const press = report.groups.find((g) => g.id === "pressurization")!;
+    expect(press.verified).toBeGreaterThanOrEqual(5);
+    expect(press.items.find((i) => i.name.includes("Нормативный диапазон"))?.status).toBe("verified");
+    expect(press.items.find((i) => i.name.includes("Нормативный диапазон"))?.valueSummary).toContain("20…150 Па");
+    expect(press.items.find((i) => i.name.includes("Минимальная скорость"))?.status).toBe("verified");
+    expect(press.items.find((i) => i.name.includes("Предельное усилие открывания двери для МГН"))?.status).toBe("verified");
+
+    const fire = report.groups.find((g) => g.id === "fireSpecial")!;
+    expect(fire).toBeDefined();
+    expect(fire.verified).toBeGreaterThanOrEqual(8);
+    expect(fire.items.find((i) => i.name.includes("Категория помещения"))?.status).toBe("verified");
+    expect(fire.items.find((i) => i.name.includes("Стоянки автомобилей — вентиляция"))?.status).toBe("verified");
+    expect(fire.items.find((i) => i.name.includes("ГОСТ") || i.name.includes("Приёмо-сдаточные"))?.status).toBe("verified");
 
     const climate = report.groups.find((g) => g.id === "climate")!;
     expect(climate.verified).toBeGreaterThanOrEqual(21);

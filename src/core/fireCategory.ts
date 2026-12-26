@@ -89,7 +89,7 @@ export function calcFireCategory(input: FireCategoryInput): CalcResult<FireCateg
     categoryBasis =
       category === "Д"
         ? "Пожарная нагрузка отсутствует или негорючие материалы."
-        : `Удельная пожарная нагрузка ${formatRu(specificLoadMJm2, 1)} МДж/м² относится к диапазону категории ${category} (СП 12.13130.2009, таблица 1 — сверить).`;
+        : `Удельная пожарная нагрузка ${formatRu(specificLoadMJm2, 1)} МДж/м² относится к диапазону категории ${category} (СП 12.13130.2009 с изм. № 1, приложение Б, таблица Б.1).`;
   }
 
   const steps: CalcStep[] = [
@@ -114,7 +114,7 @@ export function calcFireCategory(input: FireCategoryInput): CalcResult<FireCateg
   ];
 
   const warnings = [
-    "Упрощённая оценка категории по удельной пожарной нагрузке; проверка условия размещения нагрузки (участки, минимальные расстояния) и категорий А/Б выполняется по полной методике СП 12.13130.2009.",
+    "Упрощённая оценка категории по удельной пожарной нагрузке (СП 12.13130.2009 с изм. № 1, приложение Б, таблица Б.1); условие п. Б.5 (Q ≥ 0,64·g_т·H²), способ размещения нагрузки (п. Б.2) и категории А/Б (приложение А) требуют полного расчёта.",
   ];
   const checks = [
     {
@@ -146,7 +146,14 @@ export function calcFireCategory(input: FireCategoryInput): CalcResult<FireCateg
     unit,
     steps,
     {
-      refs: [{ document: "СП 12.13130.2009", edition: "2009", clause: "таблица 1", status: "needs_check" }],
+      refs: [
+        {
+          document: "СП 12.13130.2009",
+          edition: "2009, изм. 1",
+          clause: "приложение Б, таблица Б.1; п. Б.2",
+          status: "verified",
+        },
+      ],
       warnings: warnings.map((message, i) => ({ code: `FIRE_WARN_${i + 1}`, message })),
     },
   );

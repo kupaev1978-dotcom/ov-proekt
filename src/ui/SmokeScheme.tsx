@@ -124,7 +124,7 @@ export default function SmokeScheme({ scenario, result }: Props) {
 
         {/* Расчётная схема подписи */}
         <text x={12} y={14} fontSize={9} fill="var(--muted)">
-          Схема дымоудаления (принципиальная), СП 7.13130
+          Схема дымоудаления (принципиальная), СП 7.13130.2013
         </text>
       </svg>
     </div>

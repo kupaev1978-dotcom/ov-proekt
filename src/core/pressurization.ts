@@ -9,7 +9,14 @@
 import { type CalcResult, type CalcStep, failure, success } from "./result";
 import { calcShaftLoss } from "./shaftAerodynamics";
 import { formatRu } from "./units";
-import type { PressureObjectType } from "../norms/pressurization";
+import {
+  NORM_LIFT_SHAFT_PRESSURE_MAX_PA,
+  NORM_MIN_OPEN_VELOCITY_MS,
+  NORM_MIN_OPEN_VELOCITY_SAFE_ZONE_MS,
+  NORM_PRESSURE_MAX_PA,
+  NORM_PRESSURE_MIN_PA,
+  type PressureObjectType,
+} from "../norms/pressurization";
 
 export interface MgnZoneInput {
   areaM2: number;
@@ -129,7 +136,7 @@ function buildMgnChecklist(
 ): { checklist: MgnChecklistItem[]; summary: { ok: number; fail: number; total: number } } {
   const m = input.mgn;
   if (!m) return { checklist: [], summary: { ok: 0, fail: 0, total: 0 } };
-  const ref = "СП 59.13330.2020; СП 1.13130.2020; СП 7.13130.2013 — сверить редакции и пункты";
+  const ref = "СП 59.13330.2020 (с изм. 1–4) пп. 6.1.5, 6.2.4, 6.2.21, 6.2.25–6.2.28; СП 1.13130.2020 (с изм. 1–3) пп. 4.2.19, 5.2.3; СП 7.13130.2013 (с изм. 1–3) пп. 7.15–7.16";
   const areaPerPlace = m.areaPerPlaceM2 && m.areaPerPlaceM2 > 0 ? m.areaPerPlaceM2 : 3;
   const minWidth = m.minWidthM && m.minWidthM > 0 ? m.minWidthM : 1.5;
   const minDoorWidth = m.minDoorWidthM && m.minDoorWidthM > 0 ? m.minDoorWidthM : 0.9;
@@ -250,9 +257,13 @@ export function calcPressurization(input: PressurizationInput): CalcResult<Press
   const rhoIndoor = 353 / (input.indoorTempC + 273.15);
   const mu = clamp(input.dischargeCoefficient > 0 ? input.dischargeCoefficient : 0.65, 0.1, 1);
   const dp = Math.max(0, input.targetPressurePa);
-  const minPressure = input.minPressurePa > 0 ? input.minPressurePa : 20;
-  const maxPressure = input.maxPressurePa > 0 ? input.maxPressurePa : 150;
-  const vMin = input.minOpenDoorVelocityMs > 0 ? input.minOpenDoorVelocityMs : 1.3;
+  const minPressure = input.minPressurePa > 0 ? input.minPressurePa : NORM_PRESSURE_MIN_PA;
+  const maxPressure = input.maxPressurePa > 0 ? input.maxPressurePa : NORM_PRESSURE_MAX_PA;
+  const pressureMaxForCheck =
+    input.objectType === "liftShaft" ? Math.min(maxPressure, NORM_LIFT_SHAFT_PRESSURE_MAX_PA) : maxPressure;
+  const vMin = input.minOpenDoorVelocityMs > 0 ? input.minOpenDoorVelocityMs : NORM_MIN_OPEN_VELOCITY_MS;
+  const requiredVelocityMs =
+    input.objectType === "mgnSafety" ? NORM_MIN_OPEN_VELOCITY_SAFE_ZONE_MS : NORM_MIN_OPEN_VELOCITY_MS;
   const reserve = Math.max(0, input.reservePercent);
   const networkLossPa = Math.max(0, input.networkLossPa);
 
@@ -370,16 +381,16 @@ export function calcPressurization(input: PressurizationInput): CalcResult<Press
   checks.push({
     code: "PRESSURE_RANGE",
     title: "Перепад давления при закрытых дверях",
-    ok: dp >= minPressure - 1e-6 && dp <= maxPressure + 1e-6,
-    message: `ΔP = ${formatRu(dp, 0)} Па при допустимом диапазоне ${formatRu(minPressure, 0)}…${formatRu(maxPressure, 0)} Па (СП 7.13130.2013, пп. 7.15–7.16 — сверить)`,
+    ok: dp >= minPressure - 1e-6 && dp <= pressureMaxForCheck + 1e-6,
+    message: `ΔP = ${formatRu(dp, 0)} Па при допустимом диапазоне ${formatRu(minPressure, 0)}…${formatRu(pressureMaxForCheck, 0)} Па (СП 7.13130.2013 с изм. 1–3, пп. 7.15–7.16${input.objectType === "liftShaft" ? "; для шахт лифтов — 20…70 Па по п. 7.16 б" : ""})`,
   });
   checks.push({
     code: "OPEN_DOOR_VELOCITY",
     title: "Скорость в открытом дверном проёме",
-    ok: openDoorAreaM2 > 0 && openDoorVelocityMs >= 1.3 - 1e-6,
+    ok: openDoorAreaM2 > 0 && openDoorVelocityMs >= requiredVelocityMs - 1e-6,
     message:
       openDoorAreaM2 > 0
-        ? `v = ${formatRu(openDoorVelocityMs, 2)} м/с; расход через открытые двери ${formatRu(openDoorFlowM3h, 0)} м³/ч`
+        ? `v = ${formatRu(openDoorVelocityMs, 2)} м/с (требуется не менее ${formatRu(requiredVelocityMs, 1)} м/с по СП 7.13130.2013 п. 7.15); расход через открытые двери ${formatRu(openDoorFlowM3h, 0)} м³/ч`
         : "Открытые двери не заданы",
   });
   checks.push({
@@ -471,8 +482,8 @@ export function calcPressurization(input: PressurizationInput): CalcResult<Press
   return success(result, "м³/ч", steps, {
     warnings,
     applicability: [
-      "Расчёт — проектная оценка по методикам подпора (МР к СП 7.13130.2013): расход через открытые двери по скорости 1,3 м/с, подсосы через неплотности по формуле истечения, тепловой напор по высоте здания.",
-      "Нормативный диапазон 20…150 Па и пределы усилия открывания двери требуют сверки с СП 7.13130.2013 (пп. 7.15–7.16), СП 59.13330.2020 и СП 1.13130.2020.",
+      "Расчёт — проектная оценка (МР к СП 7.13130.2013): расход через открытые двери по минимальной скорости 1,3 м/с (тамбур-шлюзы) или 1,5 м/с (безопасные зоны), подсосы через неплотности по формуле истечения, тепловой напор по высоте здания.",
+      "Нормативный диапазон 20…150 Па (в шахтах лифтов 20…70 Па), скорости 1,3/1,5 м/с и предел 150 Па на закрытых дверях эвакуационных выходов приняты по СП 7.13130.2013 (с изм. 1–3, пп. 7.4, 7.15–7.16); усилие открывания двери для МГН 50 Н — по СП 59.13330.2020 п. 6.1.5 (в тексте «50 Нм»), предел 100 Н для обычных дверей — допущение.",
       "Плотность воздуха вычислена по температуре; для ответственных объектов уточнить по климатическим данным и проекту.",
     ],
   });
