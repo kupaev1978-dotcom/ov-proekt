@@ -23,6 +23,7 @@ import { createFullDemoProject } from "../demo/fullDemo";
 import AirTreatmentTab from "./AirTreatmentTab";
 import AcousticsTab from "./AcousticsTab";
 import CatalogsTab from "./CatalogsTab";
+import Dashboard from "./Dashboard";
 import DuctNetworkTab from "./DuctNetworkTab";
 import EquipmentTab from "./EquipmentTab";
 import ExchangeTab from "./ExchangeTab";
@@ -38,27 +39,13 @@ import RoomEdit from "./RoomEdit";
 import SmokeTab from "./SmokeTab";
 import { PURPOSES } from "./purposes";
 import { computeVirtualWindow } from "./virtual";
+import {
+  STAGES,
+  stageOfScreen,
+  type ProjectScreenId,
+} from "../domain/dashboard";
 
 type View = "home" | "project";
-type Tab =
-  | "rooms"
-  | "import"
-  | "systems"
-  | "loads"
-  | "air"
-  | "network"
-  | "equipment"
-  | "smoke"
-  | "press"
-  | "hvac"
-  | "acoustics"
-  | "natural"
-  | "hydraulics"
-  | "engineering"
-  | "catalogs"
-  | "report"
-  | "exchange"
-  | "norms";
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -183,14 +170,39 @@ function Home({
   const [name, setName] = useState("");
   const [city, setCity] = useState("");
   const [demoBusy, setDemoBusy] = useState(false);
+  const lastProject = projects[0];
+
+  const startDemo = () => {
+    setDemoBusy(true);
+    void onCreateDemo().finally(() => setDemoBusy(false));
+  };
 
   return (
     <>
       <section className="card">
+        <h2>Быстрые действия</h2>
+        <div className="quick-actions">
+          {lastProject && (
+            <button className="primary" onClick={() => onOpen(lastProject.id)}>
+              Продолжить: {lastProject.name}
+            </button>
+          )}
+          <button disabled={demoBusy} onClick={startDemo}>
+            {demoBusy ? "Создание…" : "Создать полный демо-проект"}
+          </button>
+        </div>
+        <p className="muted small">
+          {lastProject
+            ? "Проект открывается на дашборде: готовность этапов, проверки, кнопка «Следующий шаг» и быстрые переходы к нужным экранам."
+            : "Начните с нового проекта ниже или создайте полный демо-проект — в нём заполнены все разделы, удобно изучить работу."}
+        </p>
+      </section>
+
+      <section className="card">
         <h2>Новый проект</h2>
         <p className="muted">
-          Проект создаётся с демонстрационными помещениями на двух этажах — можно сразу посмотреть
-          расчёт воздухообмена и отчёт, а затем заменить данные своими.
+          Проект создаётся с демонстрационными помещениями на двух этажах — можно сразу посмотреть расчёт воздухообмена
+          и отчёт, а затем заменить данные своими.
         </p>
         <div className="form-row">
           <label>
@@ -206,20 +218,30 @@ function Home({
           <button className="primary" onClick={() => onCreate(name, city)}>
             Создать проект
           </button>
-          <button
-            disabled={demoBusy}
-            onClick={() => {
-              setDemoBusy(true);
-              void onCreateDemo().finally(() => setDemoBusy(false));
-            }}
-          >
-            {demoBusy ? "Создание…" : "Создать полный демо-проект"}
-          </button>
         </div>
         <p className="muted small">
-          Полный демо-проект заполняется помещениями с нагрузками, сетями П1/П2/В1/В2, подборами вентилятора и
-          сплит-системы, расчётами дымоудаления, подпора, акустики с шумоглушителем и проверкой естественной вентиляции —
-          удобно изучить все вкладки и отчёты.
+          Название и город можно изменить позже. Полный демо-проект заполняется помещениями с нагрузками, сетями
+          П1/П2/В1/В2, подборами вентилятора и сплит-системы, расчётами дымоудаления, подпора, акустики с
+          шумоглушителем и проверкой естественной вентиляции.
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>Этапы работы</h2>
+        <p className="muted small">
+          Работа над проектом идёт по этапам. На дашборде видно, какие этапы готовы, что осталось сделать и какие
+          проверки не пройдены.
+        </p>
+        <ol className="stage-hints">
+          {STAGES.map((s) => (
+            <li key={s.id}>
+              <strong>{s.title}</strong> — <span className="muted">{s.hint}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="muted small">
+          Данные сохраняются в этом браузере. Для резервной копии откройте «Выпуск → Спецификация и обмен» и скачайте
+          проект в ZIP или JSON.
         </p>
       </section>
 
@@ -235,6 +257,7 @@ function Home({
                   {p.name}
                 </button>
                 {p.city && <span className="muted"> — {p.city}</span>}
+                <span className="muted small"> · обновлён {new Date(p.updatedAt).toLocaleDateString("ru-RU")}</span>
               </li>
             ))}
           </ul>
@@ -256,7 +279,7 @@ function ProjectView({
   onOpenProject: (id: string) => void;
 }) {
   const [data, setData] = useState<ProjectData | null>(null);
-  const [tab, setTab] = useState<Tab>("rooms");
+  const [screen, setScreen] = useState<ProjectScreenId>("dashboard");
 
   const reload = useCallback(async () => {
     setData(await getProjectData(projectId));
@@ -274,71 +297,116 @@ function ProjectView({
   if (!data) return <p className="muted">Загрузка…</p>;
 
   const { project, floors, rooms, summary } = data;
+  const currentStage = stageOfScreen(screen);
+  const stageNumber = currentStage ? STAGES.findIndex((s) => s.id === currentStage.id) + 1 : 0;
 
   return (
-    <>
-      <section className="card">
-        <h2>{project.name}</h2>
-        <p className="muted">
-          {project.city ?? "город не указан"} · {floors.length} этаж(а) · {rooms.length} помещений
-        </p>
-        <p>
-          Приток: <strong>{formatRu(summary.totalSupplyM3h, 0)} м³/ч</strong> · Вытяжка:{" "}
-          <strong>{formatRu(summary.totalExhaustM3h, 0)} м³/ч</strong> · Дисбаланс:{" "}
-          <strong>{formatRu(summary.imbalanceM3h, 0)} м³/ч</strong>
-          {summary.errorCount > 0 && <span className="warn"> · ошибок расчёта: {summary.errorCount}</span>}
-        </p>
-        <p className="muted">
-          Теплопотери: {formatRu(summary.totalHeatLossW / 1000, 2)} кВт · Теплоизбытки (полн.):{" "}
-          {formatRu(summary.totalGainTotalW / 1000, 2)} кВт · Влага: {formatRu(summary.totalMoistureKgS * 3600, 1)} кг/ч ·
-          Климат: {data.climate.city}
-        </p>
-      </section>
+    <div className="project-shell">
+      <aside className="side-nav no-print" aria-label="Этапы проекта">
+        <button
+          className={`side-dash${screen === "dashboard" ? " active" : ""}`}
+          onClick={() => setScreen("dashboard")}
+        >
+          Дашборд
+        </button>
+        {STAGES.map((stage, i) => (
+          <div className="side-stage" key={stage.id}>
+            <div className="side-stage-title">
+              {i + 1}. {stage.title}
+            </div>
+            {stage.screens.map((s) => (
+              <button
+                key={s.id}
+                className={`side-link${screen === s.id ? " active" : ""}`}
+                onClick={() => setScreen(s.id)}
+              >
+                {s.title}
+              </button>
+            ))}
+          </div>
+        ))}
+      </aside>
 
-      <nav className="tabs">
-        <button className={tab === "rooms" ? "active" : ""} onClick={() => setTab("rooms")}>Помещения</button>
-        <button className={tab === "loads" ? "active" : ""} onClick={() => setTab("loads")}>Нагрузки</button>
-        <button className={tab === "air" ? "active" : ""} onClick={() => setTab("air")}>Воздух (i-d)</button>
-        <button className={tab === "network" ? "active" : ""} onClick={() => setTab("network")}>Сеть</button>
-        <button className={tab === "equipment" ? "active" : ""} onClick={() => setTab("equipment")}>Оборудование</button>
-        <button className={tab === "smoke" ? "active" : ""} onClick={() => setTab("smoke")}>Дымоудаление</button>
-        <button className={tab === "press" ? "active" : ""} onClick={() => setTab("press")}>Подпор и МГН</button>
-        <button className={tab === "hvac" ? "active" : ""} onClick={() => setTab("hvac")}>Кондиционирование</button>
-        <button className={tab === "acoustics" ? "active" : ""} onClick={() => setTab("acoustics")}>Акустика</button>
-        <button className={tab === "natural" ? "active" : ""} onClick={() => setTab("natural")}>Естественная вентиляция</button>
-        <button className={tab === "hydraulics" ? "active" : ""} onClick={() => setTab("hydraulics")}>Гидравлика</button>
-        <button className={tab === "engineering" ? "active" : ""} onClick={() => setTab("engineering")}>Инженерия</button>
-        <button className={tab === "catalogs" ? "active" : ""} onClick={() => setTab("catalogs")}>Каталоги</button>
-        <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
-        <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
-        <button className={tab === "report" ? "active" : ""} onClick={() => setTab("report")}>Отчёт</button>
-        <button className={tab === "exchange" ? "active" : ""} onClick={() => setTab("exchange")}>Экспорт и обмен</button>
-        <button className={tab === "norms" ? "active" : ""} onClick={() => setTab("norms")}>Нормативы</button>
+      <div className="project-main">
+        <section className="card project-head">
+          <h2>{project.name}</h2>
+          <p className="muted">
+            {project.city ?? "город не указан"} · {floors.length} этаж(а) · {rooms.length} помещений
+          </p>
+          <p>
+            Приток: <strong>{formatRu(summary.totalSupplyM3h, 0)} м³/ч</strong> · Вытяжка:{" "}
+            <strong>{formatRu(summary.totalExhaustM3h, 0)} м³/ч</strong> · Дисбаланс:{" "}
+            <strong>{formatRu(summary.imbalanceM3h, 0)} м³/ч</strong>
+            {summary.errorCount > 0 && <span className="warn"> · ошибок расчёта: {summary.errorCount}</span>}
+          </p>
+          <p className="muted">
+            Теплопотери: {formatRu(summary.totalHeatLossW / 1000, 2)} кВт · Теплоизбытки (полн.):{" "}
+            {formatRu(summary.totalGainTotalW / 1000, 2)} кВт · Влага: {formatRu(summary.totalMoistureKgS * 3600, 1)} кг/ч ·
+            Климат: {data.climate.city}
+          </p>
+        </section>
+
+        {currentStage && (
+          <div className="stage-bar no-print">
+            <div className="stage-bar-title">
+              Этап {stageNumber}: {currentStage.title}
+            </div>
+            <div className="stage-chips">
+              {currentStage.screens.map((s) => (
+                <button
+                  key={s.id}
+                  className={`chip${screen === s.id ? " active" : ""}`}
+                  onClick={() => setScreen(s.id)}
+                >
+                  {s.title}
+                </button>
+              ))}
+            </div>
+            <p className="muted small">{currentStage.hint}</p>
+          </div>
+        )}
+
+        {screen === "dashboard" && <Dashboard data={data} onNavigate={(next) => setScreen(next)} />}
+        {screen === "rooms" && <RoomsTab data={data} onChanged={afterChange} />}
+        {screen === "loads" && <LoadsTab data={data} onChanged={afterChange} />}
+        {screen === "air" && <AirTreatmentTab data={data} onChanged={afterChange} />}
+        {screen === "network" && <DuctNetworkTab data={data} onChanged={afterChange} />}
+        {screen === "equipment" && <EquipmentTab data={data} onChanged={afterChange} />}
+        {screen === "smoke" && <SmokeTab data={data} onChanged={afterChange} />}
+        {screen === "press" && <PressurizationTab data={data} onChanged={afterChange} />}
+        {screen === "hvac" && <HvacTab data={data} onChanged={afterChange} />}
+        {screen === "acoustics" && <AcousticsTab data={data} onChanged={afterChange} />}
+        {screen === "natural" && <NaturalVentTab data={data} onChanged={afterChange} />}
+        {screen === "hydraulics" && <HydraulicsTab data={data} onChanged={afterChange} />}
+        {screen === "engineering" && <EngineeringTab data={data} />}
+        {screen === "catalogs" && <CatalogsTab />}
+        {screen === "import" && <ImportTab data={data} onImported={afterChange} />}
+        {screen === "systems" && <SystemsTab data={data} />}
+        {screen === "report" && <ReportView data={data} />}
+        {screen === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} onChanged={afterChange} />}
+        {screen === "norms" && <NormsTab />}
+
+        <button className="back" onClick={onBack}>← Назад к проектам</button>
+      </div>
+
+      <nav className="bottom-nav no-print" aria-label="Навигация по этапам">
+        <button
+          className={screen === "dashboard" ? "active" : ""}
+          onClick={() => setScreen("dashboard")}
+        >
+          Дашборд
+        </button>
+        {STAGES.map((stage) => (
+          <button
+            key={stage.id}
+            className={currentStage?.id === stage.id ? "active" : ""}
+            onClick={() => setScreen(stage.screens[0]?.id ?? "dashboard")}
+          >
+            {stage.shortTitle}
+          </button>
+        ))}
       </nav>
-
-      {tab === "rooms" && (
-        <RoomsTab data={data} onChanged={afterChange} />
-      )}
-      {tab === "loads" && <LoadsTab data={data} onChanged={afterChange} />}
-      {tab === "air" && <AirTreatmentTab data={data} onChanged={afterChange} />}
-      {tab === "network" && <DuctNetworkTab data={data} onChanged={afterChange} />}
-      {tab === "equipment" && <EquipmentTab data={data} onChanged={afterChange} />}
-      {tab === "smoke" && <SmokeTab data={data} onChanged={afterChange} />}
-      {tab === "press" && <PressurizationTab data={data} onChanged={afterChange} />}
-      {tab === "hvac" && <HvacTab data={data} onChanged={afterChange} />}
-      {tab === "acoustics" && <AcousticsTab data={data} onChanged={afterChange} />}
-      {tab === "natural" && <NaturalVentTab data={data} onChanged={afterChange} />}
-      {tab === "hydraulics" && <HydraulicsTab data={data} onChanged={afterChange} />}
-      {tab === "engineering" && <EngineeringTab data={data} />}
-      {tab === "catalogs" && <CatalogsTab />}
-      {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
-      {tab === "systems" && <SystemsTab data={data} />}
-      {tab === "report" && <ReportView data={data} />}
-      {tab === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} onChanged={afterChange} />}
-      {tab === "norms" && <NormsTab />}
-
-      <button className="back" onClick={onBack}>← Назад к проектам</button>
-    </>
+    </div>
   );
 }
 
