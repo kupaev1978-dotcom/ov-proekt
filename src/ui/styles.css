@@ -409,6 +409,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .report-body { max-width: 700px; margin: 0 auto; }
 .report-title h1 { font-size: 20px; margin: 4px 0; }
 .report-org { font-size: 12px; color: var(--muted); margin: 0; }
+.report-toc ol { list-style: none; padding-left: 0; }
+.report-figure { margin: 10px 0; text-align: center; }
+.report-figure svg { max-width: 100%; height: auto; }
+.report-figure figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 .report-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .report-table td { border: 1px solid var(--border); padding: 5px 7px; }

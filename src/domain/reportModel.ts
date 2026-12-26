@@ -1,0 +1,400 @@
+/**
+ * Структура отчёта по проекту для печатной версии и PDF: заголовок, содержание,
+ * разделы (заголовки, тексты, списки, таблицы, векторные рисунки и изображения), подписи.
+ * Обе формы вывода используют одну модель, поэтому содержимое совпадает.
+ */
+
+import type { AcousticResult } from "../core/acoustics";
+import { outsideAirPoint } from "../core/climate";
+import { pointFromTRH } from "../core/id";
+import { ENGINE_VERSION } from "../core/result";
+import { parseAcousticsCalc } from "./acousticsData";
+import { resolveAirHandling } from "./airTreatment";
+import { resolveDocForm } from "./docForm";
+import { buildProjectJournal } from "./projectJournal";
+import type { ProjectData } from "./projectService";
+import {
+  buildAcousticsReport,
+  buildAirExchangeReport,
+  buildAirTreatmentReport,
+  buildEquipmentReport,
+  buildHvacReport,
+  buildHydraulicsReport,
+  buildLoadsReport,
+  buildNaturalVentReport,
+  buildNetworkReport,
+  buildPressurizationReport,
+  buildSmokeReport,
+  type ReportRow,
+} from "./report";
+import { acousticSpectrumSvg, floorPlanSvg, idChartSvg, type IDChartPoint } from "../report/charts";
+import { verificationReportLines } from "../norms/verification";
+
+export type ReportBlock =
+  | { kind: "heading"; text: string; level: 1 | 2 }
+  | { kind: "paragraph"; text: string; small?: boolean }
+  | { kind: "list"; items: string[]; small?: boolean }
+  | { kind: "table"; rows: ReportRow[] }
+  | { kind: "figure"; svg?: string; imageDataUrl?: string; caption?: string };
+
+export interface ReportTitleModel {
+  organization: string;
+  heading: string;
+  objectLine: string;
+  meta: string;
+  customer?: string;
+  date: string;
+  engineVersion: string;
+}
+
+export interface ReportSignatory {
+  role: string;
+  name?: string;
+}
+
+export interface ReportDocumentModel {
+  title: ReportTitleModel;
+  toc: string[];
+  blocks: ReportBlock[];
+  signatures: ReportSignatory[];
+  organization?: string;
+  journalSummary: {
+    okCount: number;
+    warnCount: number;
+    errorCount: number;
+    releaseMessage: string;
+  };
+}
+
+function unique(list: string[]): string[] {
+  return [...new Set(list)];
+}
+
+function entrySpectrum(data: ProjectData, title: string): AcousticResult | null {
+  let fallback: AcousticResult | null = null;
+  for (const row of data.acousticsCalcs) {
+    const p = parseAcousticsCalc(row);
+    if (!p) continue;
+    if (!fallback) fallback = p.result;
+    const entryTitle = `${p.input.systemCode || "СП"} — ${p.input.name || "Акустический расчёт"}`;
+    if (entryTitle === title) return p.result;
+  }
+  return fallback;
+}
+
+const SECTION_TITLES = [
+  "Общие сведения",
+  "Расчётные расходы по помещениям",
+  "Сводка по системам",
+  "Тепловлажностные нагрузки",
+  "Обработка приточного воздуха",
+  "Аэродинамический расчёт сети воздуховодов",
+  "Дымоудаление",
+  "Подпор воздуха и зоны МГН",
+  "Кондиционирование и холодоснабжение",
+  "Подбор оборудования",
+  "Акустический расчёт систем вентиляции",
+  "Естественная вентиляция",
+  "Гидравлика систем тепло- и холодоснабжения",
+  "Журнал проверок проекта",
+  "Принятые допущения и предупреждения",
+  "Нормативная база",
+] as const;
+
+function sectionHeading(number: number): string {
+  return `${number}. ${SECTION_TITLES[number - 1] ?? "Раздел"}`;
+}
+
+export function buildReportDocument(data: ProjectData): ReportDocumentModel {
+  const form = resolveDocForm(data.project);
+  const pB = data.climate.pressurePa ?? 101325;
+  const idPoints: IDChartPoint[] = [
+    { key: "out-warm", label: "Нар. тёплый", state: outsideAirPoint(data.climate.warm, pB), kind: "outdoor" },
+    { key: "out-cold", label: "Нар. холодный", state: outsideAirPoint(data.climate.cold, pB), kind: "outdoor" },
+    { key: "in", label: "Внутренний воздух", state: pointFromTRH(22, 0.5, pB), kind: "indoor" },
+  ];
+  const air = buildAirExchangeReport(data.project.name, data.summary, data.floors);
+  const loads = buildLoadsReport(data.project.name, data.summary, data.climate);
+  const airTreatment = buildAirTreatmentReport(
+    data.project.name,
+    data.rooms,
+    data.climate,
+    resolveAirHandling(data.project),
+  );
+  const networkReport = buildNetworkReport(data.project.name, data.networks, data.rooms);
+  const equipmentReport = buildEquipmentReport(data.selections);
+  const smokeReport = buildSmokeReport(data.smokeCalcs);
+  const pressReport = buildPressurizationReport(data.pressCalcs);
+  const hvacReport = buildHvacReport(data.selections, data.summary);
+  const acousticsReport = buildAcousticsReport(data.acousticsCalcs);
+  const naturalReport = buildNaturalVentReport(data.naturalCalcs);
+  const hydraulicsReport = buildHydraulicsReport(data.hydraulicsCalcs);
+  const journal = buildProjectJournal(data);
+
+  const assumptions = unique([
+    ...air.assumptions,
+    ...loads.assumptions,
+    ...airTreatment.assumptions,
+    ...networkReport.assumptions,
+    ...equipmentReport.assumptions,
+    ...smokeReport.assumptions,
+    ...pressReport.assumptions,
+    ...hvacReport.assumptions,
+    ...acousticsReport.assumptions,
+    ...naturalReport.assumptions,
+    ...hydraulicsReport.assumptions,
+  ]);
+  const normatives = unique([
+    ...air.normatives,
+    ...loads.normatives,
+    ...airTreatment.normatives,
+    ...networkReport.normatives,
+    ...equipmentReport.normatives,
+    ...smokeReport.normatives,
+    ...pressReport.normatives,
+    ...hvacReport.normatives,
+    ...acousticsReport.normatives,
+    ...naturalReport.normatives,
+    ...hydraulicsReport.normatives,
+  ]);
+
+  const journalStatusLabel = (status: "ok" | "warn" | "error"): string =>
+    status === "ok" ? "пройдено" : status === "warn" ? "предупреждение" : "ошибка";
+  const journalRows: ReportRow[] = [
+    { cells: ["Статус", "Модуль", "Проверка", "Пояснение", "Нормативный источник"], kind: "header" },
+    ...journal.items.map((item) => ({
+      cells: [journalStatusLabel(item.status), item.groupTitle, item.title, item.message, item.source],
+      kind: "data" as const,
+    })),
+  ];
+
+  const blocks: ReportBlock[] = [];
+
+  // 1. Общие сведения
+  blocks.push({ kind: "heading", text: sectionHeading(1), level: 1 });
+  blocks.push({ kind: "list", items: air.intro });
+
+  // 2. Расчётные расходы по помещениям
+  blocks.push({ kind: "heading", text: sectionHeading(2), level: 1 });
+  blocks.push({ kind: "table", rows: air.table });
+  for (const f of data.floors) {
+    const floorRooms = data.rooms.filter((r) => r.floorId === f.id);
+    if (floorRooms.length === 0) continue;
+    blocks.push({
+      kind: "figure",
+      svg: floorPlanSvg(f, floorRooms),
+      caption: `Условная схема помещений этажа ${f.number}`,
+    });
+  }
+  if (data.floors.some((f) => f.planImage)) {
+    blocks.push({ kind: "heading", text: "Планы этажей", level: 2 });
+    for (const f of data.floors) {
+      if (!f.planImage) continue;
+      blocks.push({
+        kind: "figure",
+        imageDataUrl: f.planImage,
+        caption: `План этажа ${f.number} ${f.name ?? ""}`.trim(),
+      });
+    }
+  }
+
+  // 3. Сводка по системам
+  blocks.push({ kind: "heading", text: sectionHeading(3), level: 1 });
+  blocks.push({ kind: "table", rows: air.systemTable });
+
+  // 4. Тепловлажностные нагрузки
+  blocks.push({ kind: "heading", text: sectionHeading(4), level: 1 });
+  blocks.push({ kind: "list", items: loads.intro });
+  blocks.push({ kind: "table", rows: loads.table });
+
+  // 5. Обработка приточного воздуха
+  blocks.push({ kind: "heading", text: sectionHeading(5), level: 1 });
+  blocks.push({
+    kind: "figure",
+    svg: idChartSvg(idPoints, pB),
+    caption: "i-d диаграмма: расчётные параметры наружного и внутреннего воздуха",
+  });
+  blocks.push({ kind: "list", items: airTreatment.intro });
+  for (const t of airTreatment.tables) {
+    blocks.push({ kind: "heading", text: t.title, level: 2 });
+    blocks.push({ kind: "table", rows: t.rows });
+  }
+
+  // 6. Аэродинамический расчёт сети воздуховодов
+  blocks.push({ kind: "heading", text: sectionHeading(6), level: 1 });
+  if (networkReport.entries.length === 0) {
+    blocks.push({ kind: "paragraph", text: "Сети воздуховодов для систем не созданы." });
+  } else {
+    for (const entry of networkReport.entries) {
+      blocks.push({ kind: "heading", text: entry.title, level: 2 });
+      blocks.push({ kind: "list", items: entry.intro.slice(1) });
+      blocks.push({ kind: "table", rows: entry.sectionRows });
+      blocks.push({ kind: "heading", text: `Увязка ветвей — ${entry.title}`, level: 2 });
+      blocks.push({ kind: "table", rows: entry.mismatchRows });
+    }
+  }
+
+  // 7. Дымоудаление
+  blocks.push({ kind: "heading", text: sectionHeading(7), level: 1 });
+  if (smokeReport.entries.length === 0) {
+    blocks.push({ kind: "paragraph", text: "Расчёты дымоудаления не выполнялись." });
+  } else {
+    for (const entry of smokeReport.entries) {
+      blocks.push({ kind: "heading", text: entry.title, level: 2 });
+      blocks.push({ kind: "list", items: entry.intro });
+      blocks.push({ kind: "table", rows: entry.paramsRows });
+      blocks.push({ kind: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push({ kind: "table", rows: entry.checksRows });
+    }
+  }
+
+  // 8. Подпор воздуха и зоны МГН
+  blocks.push({ kind: "heading", text: sectionHeading(8), level: 1 });
+  if (pressReport.entries.length === 0) {
+    blocks.push({ kind: "paragraph", text: "Расчёты подпора воздуха не выполнялись." });
+  } else {
+    for (const entry of pressReport.entries) {
+      blocks.push({ kind: "heading", text: entry.title, level: 2 });
+      blocks.push({ kind: "list", items: entry.intro });
+      blocks.push({ kind: "table", rows: entry.paramsRows });
+      blocks.push({ kind: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push({ kind: "table", rows: entry.checksRows });
+      if (entry.mgnRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Чек-лист зоны безопасности МГН — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.mgnRows });
+      }
+    }
+  }
+
+  // 9. Кондиционирование и холодоснабжение
+  blocks.push({ kind: "heading", text: sectionHeading(9), level: 1 });
+  blocks.push({ kind: "list", items: hvacReport.intro });
+  for (const t of hvacReport.tables) {
+    blocks.push({ kind: "heading", text: t.title, level: 2 });
+    blocks.push({ kind: "table", rows: t.rows });
+  }
+
+  // 10. Подбор оборудования
+  blocks.push({ kind: "heading", text: sectionHeading(10), level: 1 });
+  if (equipmentReport.tables.length === 0) {
+    blocks.push({ kind: "paragraph", text: "Подбор оборудования не выполнялся." });
+  } else {
+    blocks.push({ kind: "list", items: equipmentReport.intro });
+    for (const t of equipmentReport.tables) {
+      blocks.push({ kind: "heading", text: t.title, level: 2 });
+      blocks.push({ kind: "table", rows: t.rows });
+    }
+  }
+
+  // 11. Акустический расчёт систем вентиляции
+  blocks.push({ kind: "heading", text: sectionHeading(11), level: 1 });
+  if (acousticsReport.entries.length === 0) {
+    blocks.push({ kind: "paragraph", text: "Акустические расчёты не выполнялись." });
+  } else {
+    for (const entry of acousticsReport.entries) {
+      blocks.push({ kind: "heading", text: entry.title, level: 2 });
+      blocks.push({ kind: "list", items: entry.intro });
+      blocks.push({ kind: "table", rows: entry.octaveRows });
+      const spectrum = entrySpectrum(data, entry.title);
+      if (spectrum) {
+        blocks.push({
+          kind: "figure",
+          svg: acousticSpectrumSvg(spectrum),
+          caption: `Октавный спектр шума — ${entry.title}`,
+        });
+      }
+      blocks.push({ kind: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push({ kind: "table", rows: entry.checksRows });
+      if (entry.silencerRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Подбор шумоглушителей — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.silencerRows });
+      }
+    }
+  }
+
+  // 12. Естественная вентиляция
+  blocks.push({ kind: "heading", text: sectionHeading(12), level: 1 });
+  if (naturalReport.entries.length === 0) {
+    blocks.push({ kind: "paragraph", text: "Проверки естественной вентиляции не выполнялись." });
+  } else {
+    for (const entry of naturalReport.entries) {
+      blocks.push({ kind: "heading", text: entry.title, level: 2 });
+      blocks.push({ kind: "list", items: entry.intro });
+      blocks.push({ kind: "table", rows: entry.paramsRows });
+      blocks.push({ kind: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push({ kind: "table", rows: entry.checksRows });
+    }
+  }
+
+  // 13. Гидравлика систем тепло- и холодоснабжения
+  blocks.push({ kind: "heading", text: sectionHeading(13), level: 1 });
+  if (hydraulicsReport.entries.length === 0) {
+    blocks.push({ kind: "paragraph", text: "Гидравлические расчёты не выполнялись." });
+  } else {
+    for (const entry of hydraulicsReport.entries) {
+      blocks.push({ kind: "heading", text: entry.title, level: 2 });
+      blocks.push({ kind: "list", items: entry.intro });
+      blocks.push({ kind: "table", rows: entry.paramsRows });
+      blocks.push({ kind: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push({ kind: "table", rows: entry.checksRows });
+      blocks.push({ kind: "heading", text: `Ветви — ${entry.title}`, level: 2 });
+      blocks.push({ kind: "table", rows: entry.branchesRows });
+      blocks.push({ kind: "heading", text: `Подбор насоса — ${entry.title}`, level: 2 });
+      blocks.push({ kind: "table", rows: entry.pumpRows });
+    }
+  }
+
+  // 14. Журнал проверок проекта
+  blocks.push({ kind: "heading", text: sectionHeading(14), level: 1 });
+  blocks.push({
+    kind: "paragraph",
+    text: `${journal.releaseMessage} Пройдено проверок: ${journal.okCount}, предупреждений: ${journal.warnCount}, ошибок: ${journal.errorCount}.`,
+  });
+  if (journal.errorCount > 0) {
+    blocks.push({ kind: "heading", text: "Что осталось исправить", level: 2 });
+    blocks.push({
+      kind: "list",
+      items: journal.items
+        .filter((item) => item.status === "error")
+        .map((item) => `${item.groupTitle} — ${item.title}: ${item.message} (${item.source})`),
+    });
+  }
+  blocks.push({ kind: "heading", text: "Проверки по модулям", level: 2 });
+  blocks.push({ kind: "table", rows: journalRows });
+
+  // 15. Принятые допущения и предупреждения
+  blocks.push({ kind: "heading", text: sectionHeading(15), level: 1 });
+  blocks.push({ kind: "list", items: assumptions });
+
+  // 16. Нормативная база
+  blocks.push({ kind: "heading", text: sectionHeading(16), level: 1 });
+  blocks.push({ kind: "list", items: normatives });
+  blocks.push({ kind: "heading", text: "Верификация нормативных значений", level: 2 });
+  blocks.push({ kind: "list", items: verificationReportLines() });
+
+  const toc = SECTION_TITLES.map((_t, i) => sectionHeading(i + 1));
+  const meta = `Шифр: ${form.docCode || "—"} · Стадия: ${form.stage || "—"} · Лист: ${form.sheet || "—"}${
+    form.totalSheets ? ` / ${form.totalSheets}` : ""
+  }`;
+  return {
+    title: {
+      organization: form.organization || "ОВ-Проект",
+      heading: "Отчёт по проекту",
+      objectLine: `${form.objectName}${data.project.city ? `, ${data.project.city}` : ""}`,
+      meta,
+      customer: data.project.customer,
+      date: new Date().toLocaleDateString("ru-RU"),
+      engineVersion: ENGINE_VERSION,
+    },
+    toc,
+    blocks,
+    signatures: form.signatories.map((s) => ({ role: s.role, name: s.name })),
+    organization: form.organization,
+    journalSummary: {
+      okCount: journal.okCount,
+      warnCount: journal.warnCount,
+      errorCount: journal.errorCount,
+      releaseMessage: journal.releaseMessage,
+    },
+  };
+}

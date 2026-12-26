@@ -6,6 +6,7 @@
 import type { AcousticResult } from "../core/acoustics";
 import type { FloorRow, RoomRow } from "../db/db";
 import { formatRu } from "../core/units";
+import { enthalpyKJkg, humidityRatioFromRH, temperatureFromEnthalpy, type AirPoint } from "../core/id";
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -49,6 +50,139 @@ export function acousticSpectrumSvg(result: AcousticResult): string {
   parts.push(`<rect x="${W - 205}" y="8" width="10" height="10" fill="#0f766e"/><text x="${W - 190}" y="17" fill="#334155">расчёт</text>`);
   parts.push(`<rect x="${W - 130}" y="8" width="10" height="10" fill="#f59e0b"/><text x="${W - 115}" y="17" fill="#334155">предел</text>`);
   parts.push(`<text x="${W / 2}" y="${H - 2}" text-anchor="middle" fill="#64748b" font-size="9">Среднегеометрическая частота, Гц · L_A расч. ${formatRu(result.estimatedDba, 1)} дБА / предел ${formatRu(result.limitDba, 0)} дБА</text>`);
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+export interface IDChartPoint {
+  key: string;
+  label: string;
+  state: AirPoint;
+  kind: "outdoor" | "indoor" | "supply" | "stage";
+}
+
+const ID_W = 360;
+const ID_H = 390;
+const ID_PAD_L = 40;
+const ID_PAD_R = 12;
+const ID_PAD_T = 14;
+const ID_PAD_B = 32;
+const ID_PW = ID_W - ID_PAD_L - ID_PAD_R;
+const ID_PH = ID_H - ID_PAD_T - ID_PAD_B;
+const ID_PHI_VALUES = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+const ID_KIND_COLOR: Record<IDChartPoint["kind"], string> = {
+  outdoor: "#2563eb",
+  stage: "#64748b",
+  supply: "#0f766e",
+  indoor: "#d97706",
+};
+
+function idBounds(points: IDChartPoint[]): { tMin: number; tMax: number; dMax: number } {
+  let tMin = -35;
+  let tMax = 40;
+  let dMax = 14;
+  for (const p of points) {
+    tMin = Math.min(tMin, p.state.tC - 3);
+    tMax = Math.max(tMax, p.state.tC + 3);
+    dMax = Math.max(dMax, p.state.dKgKg * 1000 + 1.5);
+  }
+  tMin = Math.floor(tMin / 5) * 5;
+  tMax = Math.ceil(tMax / 5) * 5;
+  dMax = Math.ceil(dMax / 2) * 2;
+  dMax = Math.min(30, Math.max(8, dMax));
+  return { tMin, tMax, dMax };
+}
+
+function clampIdD(dGkg: number, dMax: number): number {
+  return Math.min(dMax, Math.max(0, dGkg));
+}
+
+/** Векторная i-d диаграмма отчёта в виде SVG-строки (для печати и PDF). */
+export function idChartSvg(points: IDChartPoint[], pressurePa = 101325): string {
+  const b = idBounds(points);
+  const x = (dGkg: number) => ID_PAD_L + (dGkg / b.dMax) * ID_PW;
+  const y = (t: number) => ID_PAD_T + ((b.tMax - t) / (b.tMax - b.tMin)) * ID_PH;
+  const parts: string[] = [];
+  parts.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ID_W} ${ID_H}" width="${ID_W}" height="${ID_H}" class="id-chart" font-family="DejaVu Sans, Arial, sans-serif">`,
+  );
+  parts.push(`<rect x="0" y="0" width="${ID_W}" height="${ID_H}" fill="#ffffff"/>`);
+  parts.push(`<rect x="${ID_PAD_L}" y="${ID_PAD_T}" width="${ID_PW}" height="${ID_PH}" fill="none" stroke="#cbd5e1"/>`);
+
+  const tTicks: number[] = [];
+  const tStep = b.tMax - b.tMin > 80 ? 20 : 10;
+  for (let t = Math.ceil(b.tMin / tStep) * tStep; t <= b.tMax; t += tStep) tTicks.push(t);
+  for (const t of tTicks) {
+    parts.push(`<line x1="${ID_PAD_L}" y1="${y(t).toFixed(1)}" x2="${ID_PAD_L + ID_PW}" y2="${y(t).toFixed(1)}" stroke="#e2e8f0" stroke-width="0.5"/>`);
+    parts.push(`<text x="${ID_PAD_L - 4}" y="${(y(t) + 3).toFixed(1)}" font-size="8" text-anchor="end" fill="#64748b">${t}</text>`);
+  }
+  const dStep = b.dMax > 20 ? 5 : 2;
+  for (let d = 0; d <= b.dMax; d += dStep) {
+    parts.push(`<line x1="${x(d).toFixed(1)}" y1="${ID_PAD_T}" x2="${x(d).toFixed(1)}" y2="${ID_PAD_T + ID_PH}" stroke="#e2e8f0" stroke-width="0.5"/>`);
+    parts.push(`<text x="${x(d).toFixed(1)}" y="${ID_PAD_T + ID_PH + 11}" font-size="8" text-anchor="middle" fill="#64748b">${d}</text>`);
+  }
+  const hMin = Math.floor(enthalpyKJkg(b.tMin, 0) / 20) * 20 - 20;
+  const hMax = Math.ceil(enthalpyKJkg(b.tMax, b.dMax / 1000) / 20) * 20 + 20;
+  for (let h = hMin; h <= hMax; h += 20) {
+    let path = "";
+    let open = false;
+    for (let dG = 0; dG <= b.dMax + 0.001; dG += 0.5) {
+      const t = temperatureFromEnthalpy(h, dG / 1000);
+      if (t < b.tMin || t > b.tMax) {
+        open = false;
+        continue;
+      }
+      path += `${open ? "L" : "M"}${x(dG).toFixed(1)},${y(t).toFixed(1)} `;
+      open = true;
+    }
+    if (path !== "") {
+      parts.push(`<path d="${path.trim()}" fill="none" stroke="#cbd5e1" stroke-width="0.6" stroke-dasharray="4 3"/>`);
+    }
+  }
+  for (const phi of ID_PHI_VALUES) {
+    let path = "";
+    let open = false;
+    for (let t = b.tMin; t <= b.tMax; t += 1) {
+      const dGkg = humidityRatioFromRH(t, phi, pressurePa) * 1000;
+      if (!Number.isFinite(dGkg) || dGkg < 0 || dGkg > b.dMax) {
+        open = false;
+        continue;
+      }
+      path += `${open ? "L" : "M"}${x(dGkg).toFixed(1)},${y(t).toFixed(1)} `;
+      open = true;
+    }
+    if (path !== "") {
+      parts.push(
+        `<path d="${path.trim()}" fill="none" stroke="${phi === 1 ? "#94a3b8" : "#e2e8f0"}" stroke-width="${phi === 1 ? 1 : 0.6}"/>`,
+      );
+    }
+  }
+  parts.push(`<text x="${ID_PAD_L + ID_PW}" y="${ID_PAD_T + ID_PH + 24}" font-size="9" text-anchor="end" fill="#64748b">d, г/кг</text>`);
+  parts.push(`<text x="6" y="${ID_PAD_T + 10}" font-size="9" fill="#64748b">t, °C</text>`);
+
+  const chain = points.filter((p) => p.kind !== "indoor");
+  const indoor = points.find((p) => p.kind === "indoor") ?? null;
+  const last = chain.length > 0 ? chain[chain.length - 1] : null;
+  const chainPath = chain
+    .map(
+      (p, i) =>
+        `${i === 0 ? "M" : "L"}${x(clampIdD(p.state.dKgKg * 1000, b.dMax)).toFixed(1)},${y(p.state.tC).toFixed(1)}`,
+    )
+    .join(" ");
+  if (chain.length > 1) {
+    parts.push(`<path d="${chainPath}" fill="none" stroke="#0f766e" stroke-width="1.8"/>`);
+  }
+  if (last && indoor) {
+    parts.push(
+      `<line x1="${x(clampIdD(last.state.dKgKg * 1000, b.dMax)).toFixed(1)}" y1="${y(last.state.tC).toFixed(1)}" x2="${x(clampIdD(indoor.state.dKgKg * 1000, b.dMax)).toFixed(1)}" y2="${y(indoor.state.tC).toFixed(1)}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3"/>`,
+    );
+  }
+  for (const p of [...chain, ...(indoor ? [indoor] : [])]) {
+    const cx = x(clampIdD(p.state.dKgKg * 1000, b.dMax));
+    const cy = y(p.state.tC);
+    parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="${ID_KIND_COLOR[p.kind]}"/>`);
+    parts.push(`<text x="${(cx + 7).toFixed(1)}" y="${(cy - 5).toFixed(1)}" font-size="9" fill="#0f172a">${esc(p.label)}</text>`);
+  }
   parts.push("</svg>");
   return parts.join("");
 }
