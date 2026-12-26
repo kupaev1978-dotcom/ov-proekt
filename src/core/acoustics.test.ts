@@ -110,7 +110,7 @@ describe("акустика: октавный расчёт", () => {
 describe("подбор шумоглушителей", () => {
   it("считает площадь живого сечения и скорость", () => {
     expect(silencerFlowAreaM2(strongSilencer)).toBeCloseTo((Math.PI * 0.315 * 0.315) / 4, 6);
-    expect(silencerFlowAreaM2({ ...strongSilencer, shape: "rect", widthMm: 400, heightMm: 200 })).toBeCloseTo(4200, 6);
+    expect(silencerFlowAreaM2({ ...strongSilencer, shape: "rect", widthMm: 400, heightMm: 200 })).toBeCloseTo(0.08, 6);
   });
 
   it("выбирает глушитель, обеспечивающий предельные уровни", () => {
