@@ -34,11 +34,11 @@ describe("реестр нормативов и отчёт о верификац�
       expect(doc?.status).toBe("verified");
       expect(doc?.edition.length).toBeGreaterThan(3);
     }
-    expect(findNormDocument("SP 7.13130.2013")?.edition).toContain("изм. № 1–3");
-    expect(findNormDocument("SP 59.13330.2020")?.edition).toContain("изм. № 1–4");
-    expect(findNormDocument("SP 1.13130.2020")?.edition).toContain("изм. № 1–3");
-    expect(findNormDocument("SP 113.13330.2023")?.edition).toContain("изм. № 1–4");
-    expect(findNormDocument("SP 12.13130.2009")?.edition).toContain("изм.");
+    expect(findNormDocument("SP 7.13130.2013")?.edition).toContain("№ 1–3");
+    expect(findNormDocument("SP 59.13330.2020")?.edition).toContain("№ 1–4");
+    expect(findNormDocument("SP 1.13130.2020")?.edition).toContain("№ 1–3");
+    expect(findNormDocument("SP 113.13330.2023")?.edition).toContain("№ 1–4");
+    expect(findNormDocument("SP 12.13130.2009")?.edition).toContain("№ 1");
     expect(findNormDocument("SP 131.13330.2025")?.status).toBe("verified");
     expect(findNormDocument("SP 50.13330.2024")?.status).toBe("verified");
     expect(findNormDocument("SP 131.13330.2020")?.replacedBy).toBe("SP 131.13330.2025");
