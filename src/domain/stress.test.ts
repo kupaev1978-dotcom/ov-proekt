@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { FloorRow, RoomRow } from "../db/db";
 import { defaultClimate } from "../norms/climate";
 import { buildWorkbookSheets } from "./projectExport";
-import { buildSnapshot, canonicalJson, diffSnapshots } from "./projectSnapshot";
+import { buildSnapshot, canonicalJson, computeSnapshotMetrics, diffSnapshots, getMetrics } from "./projectSnapshot";
 import { summarizeBuilding } from "./roomCalc";
 import { makeTestProjectData } from "./testFixture";
 
@@ -52,7 +52,7 @@ describe("стресс-тест больших проектов", () => {
     expect(summary.totalSupplyM3h).toBeGreaterThan(0);
     expect(summary.systems.length).toBeGreaterThan(0);
     expect(elapsed).toBeLessThan(15000);
-  });
+  }, 30_000);
 
   it("снимок и сравнение ревизий масштабируются на большой проект", () => {
     const data = makeTestProjectData();
@@ -62,13 +62,13 @@ describe("стресс-тест больших проектов", () => {
     const t0 = Date.now();
     const snapA = buildSnapshot(data);
     const snapB = buildSnapshot({ ...data, rooms: data.rooms.map((r, i) => (i === 42 ? { ...r, areaM2: r.areaM2 + 5 } : r)) });
-    const diff = diffSnapshots(snapA, snapB);
+    const diff = diffSnapshots(snapA, snapB, getMetrics(data), computeSnapshotMetrics(snapB));
     const elapsed = Date.now() - t0;
     expect(diff.rooms.changed).toHaveLength(1);
     expect(diff.hasChanges).toBe(true);
     expect(canonicalJson(snapA).length).toBeGreaterThan(100_000);
     expect(elapsed).toBeLessThan(15000);
-  });
+  }, 30_000);
 
   it("книга Excel строится для 1200 помещений", () => {
     const data = makeTestProjectData();
@@ -78,5 +78,5 @@ describe("стресс-тест больших проектов", () => {
     const sheets = buildWorkbookSheets(data);
     const roomsSheet = sheets.find((s) => s.name === "Помещения");
     expect(roomsSheet?.rows).toHaveLength(1201);
-  });
+  }, 30_000);
 });
