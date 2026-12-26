@@ -2,8 +2,8 @@
  * Кэширует оболочку и статические ресурсы; навигация — сеть с откатом на кэш.
  * Ключи кэша относительные, чтобы работать на GitHub Pages в подкаталоге. */
 
-const CACHE = "ov-proekt-v3";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./fonts/DejaVuSans.ttf", "./icc/sRGB2014.icc"];
+const CACHE = "ov-proekt-v4";
+const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./fonts/DejaVuSans.ttf", "./icc/sRGB2014.icc", "./schemas/QuantityTakeoff-3_01.xsd"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -61,7 +61,8 @@ self.addEventListener("fetch", (event) => {
             (url.pathname.includes("/assets/") ||
               url.pathname.includes("/fonts/") ||
               url.pathname.includes("/icc/") ||
-              /\.(?:js|css|svg|webmanifest|woff2?|ttf|otf|icc)$/.test(url.pathname))
+              url.pathname.includes("/schemas/") ||
+              /\.(?:js|css|svg|webmanifest|woff2?|ttf|otf|icc|xsd)$/.test(url.pathname))
           ) {
             const copy = res.clone();
             caches

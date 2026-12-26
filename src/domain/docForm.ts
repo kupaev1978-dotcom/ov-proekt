@@ -8,7 +8,17 @@ import type { ProjectRow } from "../db/db";
 export interface DocSignatory {
   role: string;
   name: string;
+  /** Должность (используется в XML-выгрузке ВОР: Composer/Verifier). */
+  position?: string;
 }
+
+export type VorAccessLevel = "общедоступная информация" | "для служебного пользования" | "коммерческая тайна";
+
+export const VOR_ACCESS_LEVELS: VorAccessLevel[] = [
+  "общедоступная информация",
+  "для служебного пользования",
+  "коммерческая тайна",
+];
 
 export interface ProjectDocForm {
   organization?: string;
@@ -19,6 +29,12 @@ export interface ProjectDocForm {
   objectName?: string;
   specFormName?: string;
   vorFormName?: string;
+  /** Реквизиты XML-выгрузки ВОР (схема QuantityTakeoff-3_01). */
+  vorConstructionSite?: string;
+  vorReason?: string;
+  vorBaseFile?: string;
+  vorBasePages?: string;
+  vorAccessLevel?: VorAccessLevel | "";
   /** Пользовательские заголовки колонок спецификации (7 колонок) и ВОР (4 колонки). */
   specHeaders?: string[];
   vorHeaders?: string[];
@@ -33,7 +49,27 @@ export const DEFAULT_SIGNATORIES: DocSignatory[] = [
   { role: "Проверил", name: "" },
 ];
 
-export function resolveDocForm(project: Pick<ProjectRow, "name" | "customer" | "executor" | "docForm">): Required<Pick<ProjectDocForm, "organization" | "docCode" | "stage" | "sheet" | "totalSheets" | "objectName" | "specFormName" | "vorFormName" | "specHeaders" | "vorHeaders" | "signatories">> {
+export function resolveDocForm(project: Pick<ProjectRow, "name" | "customer" | "executor" | "docForm">): Required<
+  Pick<
+    ProjectDocForm,
+    | "organization"
+    | "docCode"
+    | "stage"
+    | "sheet"
+    | "totalSheets"
+    | "objectName"
+    | "specFormName"
+    | "vorFormName"
+    | "vorConstructionSite"
+    | "vorReason"
+    | "vorBaseFile"
+    | "vorBasePages"
+    | "vorAccessLevel"
+    | "specHeaders"
+    | "vorHeaders"
+    | "signatories"
+  >
+> {
   const f = project.docForm ?? {};
   return {
     organization: f.organization ?? project.executor ?? "",
@@ -44,6 +80,11 @@ export function resolveDocForm(project: Pick<ProjectRow, "name" | "customer" | "
     objectName: f.objectName ?? project.name,
     specFormName: f.specFormName ?? "Спецификация оборудования",
     vorFormName: f.vorFormName ?? "Ведомость объёмов работ",
+    vorConstructionSite: f.vorConstructionSite ?? "",
+    vorReason: f.vorReason ?? "",
+    vorBaseFile: f.vorBaseFile ?? "",
+    vorBasePages: f.vorBasePages ?? "",
+    vorAccessLevel: f.vorAccessLevel ?? "",
     specHeaders:
       f.specHeaders && f.specHeaders.length === DEFAULT_SPEC_HEADERS.length ? f.specHeaders : DEFAULT_SPEC_HEADERS,
     vorHeaders: f.vorHeaders && f.vorHeaders.length === DEFAULT_VOR_HEADERS.length ? f.vorHeaders : DEFAULT_VOR_HEADERS,

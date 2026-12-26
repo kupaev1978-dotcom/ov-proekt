@@ -5,9 +5,18 @@ import { buildDocx } from "../io/docx";
 import { writeXlsx } from "../io/xlsxWrite";
 import { exportSpacesIfc } from "../io/ifc";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
-import { resolveDocForm, type ProjectDocForm } from "../domain/docForm";
+import { resolveDocForm, VOR_ACCESS_LEVELS, type ProjectDocForm, type VorAccessLevel } from "../domain/docForm";
 import { buildProjectJournal } from "../domain/projectJournal";
 import { updateProject } from "../domain/projectService";
+import {
+  VOR_XML_SCHEMA_INFO,
+  defaultVorXmlInput,
+  formatVorSummary,
+  prepareVorXmlExport,
+  type VorSignatoryInput,
+  type VorXmlInput,
+} from "../domain/vorXml";
+import { loadVorSchemaText } from "../io/vorXsd";
 import { parseAcousticsCalc } from "../domain/acousticsData";
 import { acousticSpectrumSvg, floorPlanSvg } from "../report/charts";
 import { svgToPng } from "../report/svgToPng";
@@ -111,7 +120,7 @@ export default function ExchangeTab({
         </div>
       </section>
       {sub === "export" && <ExportPanel data={data} onChanged={onChanged} />}
-      {sub === "spec" && <SpecPanel data={data} />}
+      {sub === "spec" && <SpecPanel data={data} onChanged={onChanged} />}
       {sub === "revisions" && <RevisionsPanel data={data} />}
       {sub === "transfer" && <TransferPanel data={data} onImported={onImported} />}
       {sub === "sensitivity" && <SensitivityPanel data={data} />}
@@ -346,13 +355,86 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
   );
 }
 
-function SpecPanel({ data }: { data: ProjectData }) {
+function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Promise<void> }) {
   const spec = useMemo(() => buildSpecification(data), [data]);
   const specTable = useMemo(() => specToTable(spec.items), [spec]);
   const vorTable = useMemo(() => vorToTable(spec.vor), [spec]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const slug = fileSlug(data.project.name);
+  const [vorForm, setVorForm] = useState<VorXmlInput>(() => defaultVorXmlInput(data));
+  const [vorMessage, setVorMessage] = useState<string | null>(null);
+  const [vorError, setVorError] = useState<string | null>(null);
+  const [vorErrors, setVorErrors] = useState<string[]>([]);
+  const [vorBusy, setVorBusy] = useState(false);
+
+  useEffect(() => {
+    setVorForm(defaultVorXmlInput(data));
+  }, [data.project]);
+
+  const setVorSignatory = (which: "composer" | "verifier", patch: Partial<VorSignatoryInput>) => {
+    setVorForm((f) => ({ ...f, [which]: { ...f[which], ...patch } }));
+  };
+
+  const saveVorForm = async () => {
+    setVorError(null);
+    setVorMessage(null);
+    setVorErrors([]);
+    try {
+      const cur = resolveDocForm(data.project);
+      const signs = cur.signatories.map((s) => ({ ...s }));
+      const applySign = (role: string, re: RegExp, val: VorSignatoryInput) => {
+        let idx = signs.findIndex((s) => re.test(s.role));
+        if (idx < 0) idx = signs.findIndex((s) => s.role === role);
+        if (idx < 0) signs.push({ role, name: val.name.trim(), position: val.position.trim() });
+        else signs[idx] = { ...signs[idx]!, name: val.name.trim(), position: val.position.trim() };
+      };
+      applySign("Разработал", /разраб|состав/i, vorForm.composer);
+      applySign("Проверил", /провер/i, vorForm.verifier);
+      await updateProject(data.project.id, {
+        docForm: {
+          ...(data.project.docForm ?? {}),
+          organization: vorForm.organization.trim(),
+          docCode: vorForm.number.trim(),
+          objectName: vorForm.objectName.trim(),
+          vorConstructionSite: vorForm.constructionSite.trim(),
+          vorReason: vorForm.reason.trim(),
+          vorBaseFile: vorForm.baseFile.trim(),
+          vorBasePages: vorForm.pages.trim(),
+          vorAccessLevel: vorForm.accessLevel,
+          signatories: signs,
+        },
+      });
+      setVorMessage("Реквизиты ВОР сохранены в проекте.");
+      await onChanged();
+    } catch (e) {
+      setVorError(errorText(e));
+    }
+  };
+
+  const exportVorXml = async () => {
+    setVorBusy(true);
+    setVorError(null);
+    setVorMessage(null);
+    setVorErrors([]);
+    try {
+      const xsdText = await loadVorSchemaText();
+      const outcome = prepareVorXmlExport(data, vorForm, xsdText);
+      if (!outcome.ok || !outcome.result) {
+        setVorErrors(outcome.errors.length > 0 ? outcome.errors : ["Не удалось сформировать файл ВОР."]);
+        setVorError("Выгрузка ВОР не сформирована — исправьте замечания ниже.");
+        return;
+      }
+      downloadText(outcome.result.fileName, outcome.result.xml, "application/xml;charset=utf-8");
+      setVorMessage(
+        `Файл ВОР сформирован и проверен по XSD ${VOR_XML_SCHEMA_INFO.fileName}: ${outcome.result.fileName}. ${formatVorSummary(outcome.result)}`,
+      );
+    } catch (e) {
+      setVorError(`Не удалось сформировать XML ВОР: ${errorText(e)}`);
+    } finally {
+      setVorBusy(false);
+    }
+  };
 
   const saveWord = () => {
     setError(null);
@@ -464,6 +546,131 @@ function SpecPanel({ data }: { data: ProjectData }) {
               </tbody>
             </table>
           </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h3>Выгрузка ВОР в XML (схема Минстроя)</h3>
+        <p className="muted small">
+          Схема {VOR_XML_SCHEMA_INFO.fileName} (версия {VOR_XML_SCHEMA_INFO.version}; действует с{" "}
+          {VOR_XML_SCHEMA_INFO.activeSince} до {VOR_XML_SCHEMA_INFO.activeUntil}). {VOR_XML_SCHEMA_INFO.nextVersionNote}{" "}
+          Файл формируется с расширением .gge в кодировке UTF-8 и перед скачиванием проверяется по встроенной XSD;
+          обязательные реквизиты проверяются отдельно. В схеме 3.01 отдельного элемента организации нет — организация
+          сохраняется в реквизитах проекта и проверяется перед выгрузкой; подписанты указываются в Composer и Verifier.
+        </p>
+        <div className="form-row">
+          <label>
+            Организация
+            <input
+              value={vorForm.organization}
+              onChange={(e) => setVorForm((f) => ({ ...f, organization: e.target.value }))}
+            />
+          </label>
+          <label>
+            Наименование стройки (ConstructionSite)
+            <input
+              value={vorForm.constructionSite}
+              onChange={(e) => setVorForm((f) => ({ ...f, constructionSite: e.target.value }))}
+            />
+          </label>
+          <label>
+            Наименование объекта (ObjectName)
+            <input
+              value={vorForm.objectName}
+              onChange={(e) => setVorForm((f) => ({ ...f, objectName: e.target.value }))}
+            />
+          </label>
+        </div>
+        <div className="form-row">
+          <label>
+            Номер ВОР (Num, необязательно)
+            <input value={vorForm.number} onChange={(e) => setVorForm((f) => ({ ...f, number: e.target.value }))} />
+          </label>
+          <label>
+            Основание — раздел ПД (Reason)
+            <input value={vorForm.reason} onChange={(e) => setVorForm((f) => ({ ...f, reason: e.target.value }))} />
+          </label>
+        </div>
+        <div className="form-row">
+          <label>
+            Файл обоснований (FileName, имя с расширением)
+            <input
+              value={vorForm.baseFile}
+              onChange={(e) => setVorForm((f) => ({ ...f, baseFile: e.target.value }))}
+              placeholder="report.pdf"
+            />
+          </label>
+          <label>
+            Страницы обоснований (PageNumber, через пробел)
+            <input
+              value={vorForm.pages}
+              onChange={(e) => setVorForm((f) => ({ ...f, pages: e.target.value }))}
+              placeholder="1"
+            />
+          </label>
+          <label>
+            Уровень доступа (AccessLevel)
+            <select
+              value={vorForm.accessLevel}
+              onChange={(e) => setVorForm((f) => ({ ...f, accessLevel: e.target.value as VorAccessLevel | "" }))}
+            >
+              <option value="">не указывать</option>
+              {VOR_ACCESS_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="form-row">
+          <label>
+            Составитель: ФИО (Composer)
+            <input
+              value={vorForm.composer.name}
+              onChange={(e) => setVorSignatory("composer", { name: e.target.value })}
+              placeholder="Ф. И. О."
+            />
+          </label>
+          <label>
+            Составитель: должность
+            <input
+              value={vorForm.composer.position}
+              onChange={(e) => setVorSignatory("composer", { position: e.target.value })}
+              placeholder="Должность"
+            />
+          </label>
+          <label>
+            Проверяющий: ФИО (Verifier)
+            <input
+              value={vorForm.verifier.name}
+              onChange={(e) => setVorSignatory("verifier", { name: e.target.value })}
+              placeholder="Ф. И. О."
+            />
+          </label>
+          <label>
+            Проверяющий: должность
+            <input
+              value={vorForm.verifier.position}
+              onChange={(e) => setVorSignatory("verifier", { position: e.target.value })}
+              placeholder="Должность"
+            />
+          </label>
+        </div>
+        <div className="form-row">
+          <button onClick={() => void saveVorForm()}>Сохранить реквизиты ВОР</button>
+          <button className="primary" disabled={vorBusy} onClick={() => void exportVorXml()}>
+            {vorBusy ? "Формирование XML…" : "Скачать ВОР XML (.gge)"}
+          </button>
+        </div>
+        {vorMessage && <p className="ok">{vorMessage}</p>}
+        {vorError && <p className="warn">{vorError}</p>}
+        {vorErrors.length > 0 && (
+          <ul className="issues">
+            {vorErrors.map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
         )}
       </section>
     </>
