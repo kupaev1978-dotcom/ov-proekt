@@ -6,11 +6,13 @@
 import { formatRu } from "../core/units";
 import type { ProjectData } from "./projectService";
 import { calcNetwork } from "./ductNetwork";
+import { ductSteelThicknessMm } from "../norms/ducts";
 import { parseSavedSelection } from "./equipment";
 import { parseHvacSelection } from "./hvacData";
 import { parseSmokeCalc } from "./smokeData";
 import { parsePressCalc } from "./pressurizationData";
 import { parseAcousticsCalc } from "./acousticsData";
+import { parseHydraulicsCalc } from "./hydraulicsData";
 
 export interface SpecItem {
   position: number;
@@ -39,10 +41,9 @@ export interface ProjectSpecification {
 
 export type SpecSource = Pick<
   ProjectData,
-  "networks" | "selections" | "smokeCalcs" | "pressCalcs" | "acousticsCalcs"
+  "networks" | "selections" | "smokeCalcs" | "pressCalcs" | "acousticsCalcs" | "hydraulicsCalcs"
 >;
 
-const DUCT_STEEL_THICKNESS_M = 0.0007;
 const STEEL_DENSITY_KG_M3 = 7850;
 
 export function buildSpecification(data: SpecSource): ProjectSpecification {
@@ -172,8 +173,25 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     );
   }
 
+  // Насосы из гидравлических расчётов
+  for (const row of data.hydraulicsCalcs) {
+    const parsed = parseHydraulicsCalc(row);
+    const pump = parsed?.selectedPump;
+    if (!parsed || !pump) continue;
+    const p = pump.item;
+    addItem(
+      "Насосы",
+      parsed.input.mode === "heating" ? "Насос циркуляционный (теплоснабжение)" : "Насос циркуляционный (холодоснабжение)",
+      `${p.model} (${p.brand})`,
+      "шт.",
+      1,
+      `${p.catalogName ?? "каталог"} / ${p.source} / ${p.date} / система ${parsed.input.systemCode || "ХС"} · ${formatRu(p.flowM3h, 1)} м³/ч, ${formatRu(p.headM, 1)} м, ${formatRu(p.powerKw, 2)} кВт${p.demo ? " (демо)" : ""}`,
+      p.massKg,
+    );
+  }
+
   // Воздуховоды из сетей
-  const ducts = new Map<string, { shapeLabel: string; sizeLabel: string; bundle: string; lengthM: number; areaM2: number }>();
+  const ducts = new Map<string, { shapeLabel: string; sizeLabel: string; bundle: string; lengthM: number; areaM2: number; maxDimensionMm: number }>();
   for (const network of data.networks) {
     if (network.sections.length === 0) continue;
     const net = calcNetwork(network);
@@ -191,21 +209,28 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
         bundle: "",
         lengthM: 0,
         areaM2: 0,
+        maxDimensionMm: 0,
       };
       existing.lengthM += Math.max(0, r.section.lengthM);
       existing.areaM2 += area;
+      const dimMm =
+        s.shape === "round"
+          ? (s.diameterM ?? 0) * 1000
+          : Math.max(s.widthM ?? 0, s.heightM ?? 0) * 1000;
+      existing.maxDimensionMm = Math.max(existing.maxDimensionMm, dimMm);
       ducts.set(key, existing);
     }
   }
   for (const d of [...ducts.values()].sort((a, b) => a.shapeLabel.localeCompare(b.shapeLabel, "ru") || a.sizeLabel.localeCompare(b.sizeLabel, "ru", { numeric: true }))) {
-    const massKg = d.areaM2 * DUCT_STEEL_THICKNESS_M * STEEL_DENSITY_KG_M3;
+    const thicknessMm = ductSteelThicknessMm(d.maxDimensionMm);
+    const massKg = d.areaM2 * (thicknessMm / 1000) * STEEL_DENSITY_KG_M3;
     addItem(
       "Воздуховоды",
       `Воздуховод ${d.shapeLabel} ${d.sizeLabel}`,
       d.sizeLabel,
       "м²",
       Math.round(d.areaM2 * 100) / 100,
-      `Σ длина ${formatRu(d.lengthM, 1)} м; масса ≈ ${formatRu(massKg, 1)} кг (сталь 0,7 мм — справочно)`,
+      `Σ длина ${formatRu(d.lengthM, 1)} м; масса ≈ ${formatRu(massKg, 1)} кг (сталь ${formatRu(thicknessMm, 1)} мм — справочно)`,
       undefined,
       massKg,
     );
@@ -225,6 +250,7 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     "Воздушно-тепловые завесы",
     "Решётки и диффузоры",
     "Шумоглушители",
+    "Насосы",
     "Воздуховоды",
   ];
   const sorted = [...map.values()].sort((a, b) => {
@@ -276,8 +302,10 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
   return { items, vor, notes };
 }
 
-export function specToTable(spec: SpecItem[]): string[][] {
-  const rows: string[][] = [["Поз.", "Наименование", "Марка, модель", "Ед. изм.", "Кол-во", "Масса, кг", "Примечание"]];
+export function specToTable(spec: SpecItem[], headers?: string[]): string[][] {
+  const def = ["Поз.", "Наименование", "Марка, модель", "Ед. изм.", "Кол-во", "Масса, кг", "Примечание"];
+  const head = headers && headers.length === def.length ? headers : def;
+  const rows: string[][] = [head];
   for (const it of spec) {
     rows.push([
       String(it.position),
@@ -292,24 +320,28 @@ export function specToTable(spec: SpecItem[]): string[][] {
   return rows;
 }
 
-export function vorToTable(vor: VorItem[]): string[][] {
-  const rows: string[][] = [["Наименование работ", "Ед. изм.", "Кол-во", "Примечание"]];
+export function vorToTable(vor: VorItem[], headers?: string[]): string[][] {
+  const def = ["Наименование работ", "Ед. изм.", "Кол-во", "Примечание"];
+  const head = headers && headers.length === def.length ? headers : def;
+  const rows: string[][] = [head];
   for (const v of vor) {
     rows.push([v.name, v.unit, formatRu(v.qty, 2), v.note]);
   }
   return rows;
 }
 
-export function specToSheetRows(spec: SpecItem[]): (string | number)[][] {
-  const rows: (string | number)[][] = [["Поз.", "Наименование", "Марка, модель", "Ед. изм.", "Кол-во", "Масса, кг", "Примечание"]];
+export function specToSheetRows(spec: SpecItem[], headers?: string[]): (string | number)[][] {
+  const def = ["Поз.", "Наименование", "Марка, модель", "Ед. изм.", "Кол-во", "Масса, кг", "Примечание"];
+  const rows: (string | number)[][] = [headers && headers.length === def.length ? headers : def];
   for (const it of spec) {
     rows.push([it.position, it.name, it.model, it.unit, it.qty, it.massKg ?? "", it.note]);
   }
   return rows;
 }
 
-export function vorToSheetRows(vor: VorItem[]): (string | number)[][] {
-  const rows: (string | number)[][] = [["Наименование работ", "Ед. изм.", "Кол-во", "Примечание"]];
+export function vorToSheetRows(vor: VorItem[], headers?: string[]): (string | number)[][] {
+  const def = ["Наименование работ", "Ед. изм.", "Кол-во", "Примечание"];
+  const rows: (string | number)[][] = [headers && headers.length === def.length ? headers : def];
   for (const v of vor) rows.push([v.name, v.unit, v.qty, v.note]);
   return rows;
 }

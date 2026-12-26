@@ -15,8 +15,9 @@ describe("документы отчётности", () => {
     expect(headings).toContain("1. Общие сведения");
     expect(headings).toContain("11. Акустический расчёт систем вентиляции");
     expect(headings).toContain("12. Естественная вентиляция");
-    expect(headings).toContain("13. Принятые допущения и предупреждения");
-    expect(headings).toContain("14. Нормативная база");
+    expect(headings).toContain("13. Гидравлика систем тепло- и холодоснабжения");
+    expect(headings).toContain("14. Принятые допущения и предупреждения");
+    expect(headings).toContain("15. Нормативная база");
     expect(blocks.some((b) => b.type === "table")).toBe(true);
     expect(blocks.some((b) => b.type === "paragraph" && b.text.includes("требует сверки"))).toBe(true);
   });
@@ -27,8 +28,7 @@ describe("документы отчётности", () => {
     expect(blocks[0]).toMatchObject({ type: "title" });
     const headings = blocks.filter((b) => b.type === "heading").map((b) => (b.type === "heading" ? b.text : ""));
     expect(headings).toContain("1. Спецификация оборудования");
-    expect(headings).toContain("2. Ведомость объёмов работ");
-  });
+    expect(headings).toContain("2. Ведомость объёмов работ");  });
 
   it("книга Excel содержит листы разделов и открывается парсером", async () => {
     const data = makeTestProjectData();
@@ -49,7 +49,7 @@ describe("документы отчётности", () => {
 
   it("листы спецификации формируются для пустого и заполненного проекта", () => {
     const empty = buildSpecSheets(
-      buildSpecification({ networks: [], selections: [], smokeCalcs: [], pressCalcs: [], acousticsCalcs: [] }),
+      buildSpecification({ networks: [], selections: [], smokeCalcs: [], pressCalcs: [], acousticsCalcs: [], hydraulicsCalcs: [] }),
     );
     expect(empty.map((s) => s.name)).toEqual(["Спецификация", "ВОР"]);
     expect(empty[0]?.rows.length).toBeGreaterThan(1);

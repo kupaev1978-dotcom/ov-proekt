@@ -5,6 +5,7 @@ import {
   buildAirTreatmentReport,
   buildEquipmentReport,
   buildHvacReport,
+  buildHydraulicsReport,
   buildLoadsReport,
   buildNaturalVentReport,
   buildNetworkReport,
@@ -14,6 +15,13 @@ import {
 } from "../domain/report";
 import { resolveAirHandling } from "../domain/airTreatment";
 import { ENGINE_VERSION } from "../core/result";
+import type { AcousticResult } from "../core/acoustics";
+import { parseAcousticsCalc } from "../domain/acousticsData";
+import { outsideAirPoint } from "../core/climate";
+import { pointFromTRH } from "../core/id";
+import { resolveDocForm } from "../domain/docForm";
+import { acousticSpectrumSvg, floorPlanSvg } from "../report/charts";
+import IDChart, { type IDChartPoint } from "./IDChart";
 
 function Table({ rows }: { rows: ReportRow[] }) {
   return (
@@ -31,11 +39,30 @@ function Table({ rows }: { rows: ReportRow[] }) {
   );
 }
 
+function entrySpectrum(data: ProjectData, title: string): AcousticResult | null {
+  let fallback: AcousticResult | null = null;
+  for (const row of data.acousticsCalcs) {
+    const p = parseAcousticsCalc(row);
+    if (!p) continue;
+    if (!fallback) fallback = p.result;
+    const entryTitle = `${p.input.systemCode || "СП"} — ${p.input.name || "Акустический расчёт"}`;
+    if (entryTitle === title) return p.result;
+  }
+  return fallback;
+}
+
 function unique(list: string[]): string[] {
   return [...new Set(list)];
 }
 
 export default function ReportView({ data }: { data: ProjectData }) {
+  const form = resolveDocForm(data.project);
+  const pB = data.climate.pressurePa ?? 101325;
+  const idPoints: IDChartPoint[] = [
+    { key: "out-warm", label: "Нар. тёплый", state: outsideAirPoint(data.climate.warm, pB), kind: "outdoor" },
+    { key: "out-cold", label: "Нар. холодный", state: outsideAirPoint(data.climate.cold, pB), kind: "outdoor" },
+    { key: "in", label: "Внутренний воздух", state: pointFromTRH(22, 0.5, pB), kind: "indoor" },
+  ];
   const air = buildAirExchangeReport(data.project.name, data.summary, data.floors);
   const loads = buildLoadsReport(data.project.name, data.summary, data.climate);
   const airTreatment = buildAirTreatmentReport(
@@ -51,6 +78,7 @@ export default function ReportView({ data }: { data: ProjectData }) {
   const hvacReport = buildHvacReport(data.selections, data.summary);
   const acousticsReport = buildAcousticsReport(data.acousticsCalcs);
   const naturalReport = buildNaturalVentReport(data.naturalCalcs);
+  const hydraulicsReport = buildHydraulicsReport(data.hydraulicsCalcs);
   const assumptions = unique([
     ...air.assumptions,
     ...loads.assumptions,
@@ -62,6 +90,7 @@ export default function ReportView({ data }: { data: ProjectData }) {
     ...hvacReport.assumptions,
     ...acousticsReport.assumptions,
     ...naturalReport.assumptions,
+    ...hydraulicsReport.assumptions,
   ]);
   const normatives = unique([
     ...air.normatives,
@@ -74,6 +103,7 @@ export default function ReportView({ data }: { data: ProjectData }) {
     ...hvacReport.normatives,
     ...acousticsReport.normatives,
     ...naturalReport.normatives,
+    ...hydraulicsReport.normatives,
   ]);
 
   return (
@@ -87,11 +117,37 @@ export default function ReportView({ data }: { data: ProjectData }) {
 
       <article className="report-body">
         <header className="report-title">
-          <p className="report-org">ОВ-Проект · ядро {ENGINE_VERSION}</p>
+          <p className="report-org">{form.organization || "ОВ-Проект"} · ядро {ENGINE_VERSION}</p>
           <h1>Отчёт по проекту</h1>
-          <p>{data.project.name}{data.project.city ? `, ${data.project.city}` : ""}</p>
+          <p>{form.objectName}{data.project.city ? `, ${data.project.city}` : ""}</p>
+          <p className="muted">
+            Шифр: {form.docCode || "—"} · Стадия: {form.stage || "—"} · Лист: {form.sheet || "—"}
+            {form.totalSheets ? ` / ${form.totalSheets}` : ""}
+          </p>
+          {data.project.customer && <p className="muted">Заказчик: {data.project.customer}</p>}
           <p className="muted">Дата: {new Date().toLocaleDateString("ru-RU")}</p>
         </header>
+
+        <section className="report-toc">
+          <h2>Содержание</h2>
+          <ol>
+            <li>Общие сведения</li>
+            <li>Расчётные расходы по помещениям</li>
+            <li>Сводка по системам</li>
+            <li>Тепловлажностные нагрузки</li>
+            <li>Обработка приточного воздуха</li>
+            <li>Аэродинамический расчёт сети воздуховодов</li>
+            <li>Дымоудаление</li>
+            <li>Подпор воздуха и зоны МГН</li>
+            <li>Кондиционирование и холодоснабжение</li>
+            <li>Подбор оборудования</li>
+            <li>Акустический расчёт систем вентиляции</li>
+            <li>Естественная вентиляция</li>
+            <li>Гидравлика систем тепло- и холодоснабжения</li>
+            <li>Принятые допущения и предупреждения</li>
+            <li>Нормативная база</li>
+          </ol>
+        </section>
 
         <h2>1. Общие сведения</h2>
         <ul>
@@ -102,6 +158,29 @@ export default function ReportView({ data }: { data: ProjectData }) {
 
         <h2>2. Расчётные расходы по помещениям</h2>
         <Table rows={air.table} />
+        {data.floors.map((f) => {
+          const floorRooms = data.rooms.filter((r) => r.floorId === f.id);
+          if (floorRooms.length === 0) return null;
+          return (
+            <figure key={f.id} className="report-figure">
+              <div dangerouslySetInnerHTML={{ __html: floorPlanSvg(f, floorRooms) }} />
+              <figcaption>Условная схема помещений этажа {f.number}</figcaption>
+            </figure>
+          );
+        })}
+        {data.floors.some((f) => f.planImage) && (
+          <div className="report-figure">
+            <h3>Планы этажей</h3>
+            {data.floors
+              .filter((f) => f.planImage)
+              .map((f) => (
+                <figure key={f.id} className="report-figure">
+                  <img src={f.planImage} alt={`План этажа ${f.number}`} style={{ maxWidth: "100%", height: "auto" }} />
+                  <figcaption>План этажа {f.number} {f.name ?? ""}</figcaption>
+                </figure>
+              ))}
+          </div>
+        )}
 
         <h2>3. Сводка по системам</h2>
         <Table rows={air.systemTable} />
@@ -115,6 +194,10 @@ export default function ReportView({ data }: { data: ProjectData }) {
         <Table rows={loads.table} />
 
         <h2>5. Обработка приточного воздуха</h2>
+        <figure className="report-figure">
+          <IDChart points={idPoints} pressurePa={pB} selectedKey={null} onSelect={() => {}} />
+          <figcaption>i-d диаграмма: расчётные параметры наружного и внутреннего воздуха</figcaption>
+        </figure>
         <ul>
           {airTreatment.intro.map((line, i) => (
             <li key={i}>{line}</li>
@@ -235,6 +318,12 @@ export default function ReportView({ data }: { data: ProjectData }) {
                 ))}
               </ul>
               <Table rows={entry.octaveRows} />
+              {entrySpectrum(data, entry.title) && (
+                <figure className="report-figure">
+                  <div dangerouslySetInnerHTML={{ __html: acousticSpectrumSvg(entrySpectrum(data, entry.title)!) }} />
+                  <figcaption>Октавный спектр шума — {entry.title}</figcaption>
+                </figure>
+              )}
               <h3>Проверки — {entry.title}</h3>
               <Table rows={entry.checksRows} />
               {entry.silencerRows.length > 1 && (
@@ -266,14 +355,37 @@ export default function ReportView({ data }: { data: ProjectData }) {
           ))
         )}
 
-        <h2>13. Принятые допущения и предупреждения</h2>
+        <h2>13. Гидравлика систем тепло- и холодоснабжения</h2>
+        {hydraulicsReport.entries.length === 0 ? (
+          <p>Гидравлические расчёты не выполнялись.</p>
+        ) : (
+          hydraulicsReport.entries.map((entry) => (
+            <div key={entry.title}>
+              <h3>{entry.title}</h3>
+              <ul>
+                {entry.intro.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+              <Table rows={entry.paramsRows} />
+              <h3>Проверки — {entry.title}</h3>
+              <Table rows={entry.checksRows} />
+              <h3>Ветви — {entry.title}</h3>
+              <Table rows={entry.branchesRows} />
+              <h3>Подбор насоса — {entry.title}</h3>
+              <Table rows={entry.pumpRows} />
+            </div>
+          ))
+        )}
+
+        <h2>14. Принятые допущения и предупреждения</h2>
         <ul>
           {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>14. Нормативная база</h2>
+        <h2>15. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
             <li key={i}>{n}</li>
@@ -281,8 +393,12 @@ export default function ReportView({ data }: { data: ProjectData }) {
         </ul>
 
         <footer className="report-sign">
-          <div>Разработал: ______________________</div>
-          <div>Проверил: ______________________</div>
+          {form.signatories.map((s) => (
+            <div key={s.role}>
+              {s.role}: {s.name ? `${s.name}  ` : ""}______________________
+            </div>
+          ))}
+          {form.organization && <div className="muted small">{form.organization}</div>}
         </footer>
       </article>
     </section>

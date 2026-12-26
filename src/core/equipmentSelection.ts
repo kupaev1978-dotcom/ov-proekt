@@ -4,6 +4,7 @@
  */
 
 import type { CalcStep } from "./result";
+import type { CatalogRef } from "./catalogRef";
 import { formatRu } from "./units";
 
 // --- Общие помощники -----------------------------------------------------------
@@ -36,6 +37,8 @@ export interface FanCandidate {
   voltageV?: number;
   currentA?: number;
   noiseDba: number;
+  /** Паспортные октавные уровни звуковой мощности 63…8000 Гц, дБ. */
+  soundPowerByOctaveDb?: number[];
   maxTempC: number;
   curve: FanCurvePoint[];
   dimensions?: string;
@@ -45,6 +48,7 @@ export interface FanCandidate {
   date: string;
   demo?: boolean;
   catalogName?: string;
+  catalogRef?: CatalogRef;
 }
 
 export interface FanSelectionOptions {
@@ -374,6 +378,7 @@ export interface AhuCandidate {
   date: string;
   demo?: boolean;
   catalogName?: string;
+  catalogRef?: CatalogRef;
 }
 
 export interface AhuSelectionOptions {
@@ -509,6 +514,7 @@ export interface GrilleCandidate {
   date: string;
   demo?: boolean;
   catalogName?: string;
+  catalogRef?: CatalogRef;
 }
 
 export interface GrilleSelectionOptions {

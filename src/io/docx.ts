@@ -10,6 +10,7 @@ export type DocBlock =
   | { type: "heading"; text: string; level?: 1 | 2 }
   | { type: "paragraph"; text: string; bold?: boolean; small?: boolean }
   | { type: "table"; rows: string[][]; header?: boolean }
+  | { type: "image"; png: Uint8Array; widthPx: number; heightPx: number; caption?: string }
   | { type: "pageBreak" };
 
 function esc(s: string): string {
@@ -63,9 +64,33 @@ function tableXml(rows: string[][], header: boolean): string {
   return `<w:tbl><w:tblPr><w:tblW w:w="${TABLE_WIDTH}" w:type="dxa"/><w:tblLayout w:type="fixed"/>${borders}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rowsXml}</w:tbl>${paragraphXml("", { after: 40 })}`;
 }
 
+const EMU_PER_PX = 9525;
+const MAX_IMAGE_EMU = 6200000;
+
+function imageXml(relId: string, docPrId: number, name: string, cx: number, cy: number): string {
+  return `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="60"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${docPrId}" name="${name}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${relId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+}
+
+function imageBlockXml(b: Extract<DocBlock, { type: "image" }>, index: number): string {
+  let cx = Math.max(1, Math.round(b.widthPx)) * EMU_PER_PX;
+  let cy = Math.max(1, Math.round(b.heightPx)) * EMU_PER_PX;
+  if (cx > MAX_IMAGE_EMU) {
+    const k = MAX_IMAGE_EMU / cx;
+    cx = Math.round(cx * k);
+    cy = Math.round(cy * k);
+  }
+  const relId = `rIdImg${index}`;
+  return (
+    imageXml(relId, 100 + index, `image${index}.png`, cx, cy) +
+    (b.caption ? paragraphXml(b.caption, { size: 16, align: "center", after: 120 }) : "")
+  );
+}
+
 function documentXml(blocks: DocBlock[]): string {
+  let imageIndex = 0;
   const body = blocks
     .map((b) => {
+      if (b.type === "image") return imageBlockXml(b, ++imageIndex);
       if (b.type === "title") {
         return (
           paragraphXml(b.text, { bold: true, size: 40, align: "center", after: 120 }) +
@@ -93,12 +118,23 @@ function documentXml(blocks: DocBlock[]): string {
 
 export function buildDocx(blocks: DocBlock[]): Uint8Array {
   const enc = new TextEncoder();
-  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+  const images = blocks.filter((b): b is Extract<DocBlock, { type: "image" }> => b.type === "image");
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${images.length > 0 ? '<Default Extension="png" ContentType="image/png"/>' : ""}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
   const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const documentRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${images
+    .map(
+      (_b, i) =>
+        `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.png"/>`,
+    )
+    .join("")}</Relationships>`;
   const files: ZipFileInput[] = [
     { name: "[Content_Types].xml", data: enc.encode(contentTypes) },
     { name: "_rels/.rels", data: enc.encode(rootRels) },
     { name: "word/document.xml", data: enc.encode(documentXml(blocks)) },
+    ...images.map((img, i) => ({ name: `word/media/image${i + 1}.png`, data: img.png })),
   ];
+  if (images.length > 0) {
+    files.push({ name: "word/_rels/document.xml.rels", data: enc.encode(documentRels) });
+  }
   return writeZipStore(files);
 }

@@ -44,6 +44,9 @@ export const SMOKE_DEFAULTS = {
   fanReservePercent: 15,
   compensationRatio: 0.85,
   shaftMaxVelocityMs: 15,
+  shaftHeightM: 0,
+  shaftRoughnessM: 0.00015,
+  shaftLocalZeta: 1.5,
 };
 
 /** Требуемая продолжительность работы и температура вентиляторов дымоудаления (справочно, сверить). */

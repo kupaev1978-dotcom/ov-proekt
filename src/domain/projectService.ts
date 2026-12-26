@@ -20,6 +20,7 @@ export interface ProjectData {
   pressCalcs: CalculationRow[];
   acousticsCalcs: CalculationRow[];
   naturalCalcs: CalculationRow[];
+  hydraulicsCalcs: CalculationRow[];
 }
 
 export async function listProjects(): Promise<ProjectRow[]> {
@@ -54,6 +55,10 @@ export async function updateProject(id: string, patch: Partial<ProjectRow>): Pro
 
 export async function updateBuilding(id: string, patch: Partial<BuildingRow>): Promise<void> {
   await db.buildings.update(id, patch);
+}
+
+export async function updateFloor(id: string, patch: Partial<FloorRow>): Promise<void> {
+  await db.floors.update(id, patch);
 }
 
 /** Сохранить климатические параметры проекта (город и отредактированные значения А/Б). */
@@ -93,6 +98,7 @@ export async function getProjectData(projectId: string): Promise<ProjectData | n
   const pressCalcs = calculations.filter((c) => c.kind === "pressurization");
   const acousticsCalcs = calculations.filter((c) => c.kind === "acoustics");
   const naturalCalcs = calculations.filter((c) => c.kind === "natural");
+  const hydraulicsCalcs = calculations.filter((c) => c.kind === "hydraulics");
   return {
     project,
     building,
@@ -106,6 +112,7 @@ export async function getProjectData(projectId: string): Promise<ProjectData | n
     pressCalcs,
     acousticsCalcs,
     naturalCalcs,
+    hydraulicsCalcs,
   };
 }
 

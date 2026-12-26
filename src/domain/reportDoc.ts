@@ -4,6 +4,7 @@
 
 import { ENGINE_VERSION } from "../core/result";
 import type { DocBlock } from "../io/docx";
+import { resolveDocForm } from "./docForm";
 import { resolveAirHandling } from "./airTreatment";
 import type { ProjectData } from "./projectService";
 import {
@@ -12,6 +13,7 @@ import {
   buildAirTreatmentReport,
   buildEquipmentReport,
   buildHvacReport,
+  buildHydraulicsReport,
   buildLoadsReport,
   buildNaturalVentReport,
   buildNetworkReport,
@@ -32,8 +34,14 @@ function pushLines(blocks: DocBlock[], lines: string[]): void {
   for (const line of lines) blocks.push({ type: "paragraph", text: line });
 }
 
-export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
+export function buildProjectDocBlocks(
+  data: ProjectData,
+  opts?: {
+    images?: { png: Uint8Array; widthPx: number; heightPx: number; caption?: string }[];
+  },
+): DocBlock[] {
   const blocks: DocBlock[] = [];
+  const form = resolveDocForm(data.project);
 
   const air = buildAirExchangeReport(data.project.name, data.summary, data.floors);
   const loads = buildLoadsReport(data.project.name, data.summary, data.climate);
@@ -45,12 +53,41 @@ export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
   const hvacReport = buildHvacReport(data.selections, data.summary);
   const acousticsReport = buildAcousticsReport(data.acousticsCalcs);
   const naturalReport = buildNaturalVentReport(data.naturalCalcs);
+  const hydraulicsReport = buildHydraulicsReport(data.hydraulicsCalcs);
 
   blocks.push({
     type: "title",
     text: "Отчёт по проекту",
-    subtitle: `${data.project.name}${data.project.city ? `, ${data.project.city}` : ""} · ОВ-Проект, ядро ${ENGINE_VERSION} · ${new Date().toLocaleDateString("ru-RU")}`,
+    subtitle: `${form.objectName}${data.project.city ? `, ${data.project.city}` : ""} · ОВ-Проект, ядро ${ENGINE_VERSION} · ${new Date().toLocaleDateString("ru-RU")}`,
   });
+  if (form.organization) blocks.push({ type: "paragraph", text: form.organization, bold: true });
+  blocks.push({
+    type: "paragraph",
+    text: `Шифр: ${form.docCode || "—"} · Стадия: ${form.stage || "—"} · Лист: ${form.sheet || "—"}${form.totalSheets ? ` / ${form.totalSheets}` : ""}`,
+  });
+  if (data.project.customer) blocks.push({ type: "paragraph", text: `Заказчик: ${data.project.customer}` });
+  blocks.push({ type: "pageBreak" });
+
+  blocks.push({ type: "heading", text: "Содержание" });
+  const toc = [
+    "1. Общие сведения",
+    "2. Расчётные расходы по помещениям",
+    "3. Сводка по системам",
+    "4. Тепловлажностные нагрузки",
+    "5. Обработка приточного воздуха",
+    "6. Аэродинамический расчёт сети воздуховодов",
+    "7. Дымоудаление",
+    "8. Подпор воздуха и зоны МГН",
+    "9. Кондиционирование и холодоснабжение",
+    "10. Подбор оборудования",
+    "11. Акустический расчёт систем вентиляции",
+    "12. Естественная вентиляция",
+    "13. Гидравлика систем тепло- и холодоснабжения",
+    "14. Принятые допущения и предупреждения",
+    "15. Нормативная база",
+  ];
+  for (const line of toc) blocks.push({ type: "paragraph", text: line, small: true });
+  blocks.push({ type: "pageBreak" });
 
   blocks.push({ type: "heading", text: "1. Общие сведения" });
   pushLines(blocks, air.intro);
@@ -163,6 +200,23 @@ export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
     }
   }
 
+  blocks.push({ type: "heading", text: "13. Гидравлика систем тепло- и холодоснабжения" });
+  if (hydraulicsReport.entries.length === 0) {
+    blocks.push({ type: "paragraph", text: "Гидравлические расчёты не выполнялись." });
+  } else {
+    for (const entry of hydraulicsReport.entries) {
+      blocks.push({ type: "heading", text: entry.title, level: 2 });
+      pushLines(blocks, entry.intro);
+      blocks.push(rowTable(entry.paramsRows));
+      blocks.push({ type: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push(rowTable(entry.checksRows));
+      blocks.push({ type: "heading", text: `Ветви — ${entry.title}`, level: 2 });
+      blocks.push(rowTable(entry.branchesRows));
+      blocks.push({ type: "heading", text: `Подбор насоса — ${entry.title}`, level: 2 });
+      blocks.push(rowTable(entry.pumpRows));
+    }
+  }
+
   const assumptions = unique([
     ...air.assumptions,
     ...loads.assumptions,
@@ -174,8 +228,9 @@ export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
     ...hvacReport.assumptions,
     ...acousticsReport.assumptions,
     ...naturalReport.assumptions,
+    ...hydraulicsReport.assumptions,
   ]);
-  blocks.push({ type: "heading", text: "13. Принятые допущения и предупреждения" });
+  blocks.push({ type: "heading", text: "14. Принятые допущения и предупреждения" });
   for (const a of assumptions) blocks.push({ type: "paragraph", text: `— ${a}`, small: true });
 
   const normatives = unique([
@@ -189,12 +244,22 @@ export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
     ...hvacReport.normatives,
     ...acousticsReport.normatives,
     ...naturalReport.normatives,
+    ...hydraulicsReport.normatives,
   ]);
-  blocks.push({ type: "heading", text: "14. Нормативная база" });
+  blocks.push({ type: "heading", text: "15. Нормативная база" });
   for (const n of normatives) blocks.push({ type: "paragraph", text: `— ${n}`, small: true });
 
-  blocks.push({ type: "paragraph", text: "Разработал: ______________________", bold: false });
-  blocks.push({ type: "paragraph", text: "Проверил: ______________________" });
+  if (opts?.images && opts.images.length > 0) {
+    blocks.push({ type: "heading", text: "Приложение. Графические материалы" });
+    for (const img of opts.images) {
+      blocks.push({ type: "image", png: img.png, widthPx: img.widthPx, heightPx: img.heightPx, caption: img.caption });
+    }
+  }
+
+  for (const s of form.signatories) {
+    blocks.push({ type: "paragraph", text: `${s.role}: ${s.name ? `${s.name}  ` : ""}______________________` });
+  }
+  if (form.organization) blocks.push({ type: "paragraph", text: form.organization, small: true });
 
   return blocks;
 }

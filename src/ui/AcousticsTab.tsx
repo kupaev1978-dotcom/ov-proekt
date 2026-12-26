@@ -46,6 +46,7 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
             systemCode: parsed.systemCode,
             fanModel: parsed.selected.fan.model,
             noiseDba: parsed.selected.fan.noiseDba,
+            octaveSpectrum: parsed.selected.fan.soundPowerByOctaveDb,
             requiredFlowM3h: parsed.requiredFlowM3h,
           },
         ];
@@ -68,6 +69,7 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
       systemCode: fan.systemCode,
       name: `Система ${fan.systemCode} — ${fan.fanModel}`,
       sourceDba: fan.noiseDba,
+      sourceOctavePowerDb: fan.octaveSpectrum,
     }));
     if (fan.requiredFlowM3h > 0) setFlowM3h(Math.round(fan.requiredFlowM3h));
     setMessage(null);
@@ -80,6 +82,7 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
       ...input,
       silencerCount: Math.max(1, Math.round(input.silencerCount) || 1),
       silencerReductionDba: selectedCandidate.noiseReductionDba ?? 0,
+      silencerInsertionLossDb: selectedCandidate.insertionLossDb,
     };
   }, [input, selectedCandidate]);
 
@@ -87,7 +90,7 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
 
   const candidates = useMemo(() => (catalogs ? silencerCandidatesFromCatalogs(catalogs) : []), [catalogs]);
   const baseInput = useMemo<AcousticInput>(
-    () => ({ ...input, silencerCount: 0, silencerReductionDba: 0 }),
+    () => ({ ...input, silencerCount: 0, silencerReductionDba: 0, silencerInsertionLossDb: undefined }),
     [input],
   );
   const silencerResults = useMemo<SilencerCandidateResult[]>(() => {
@@ -113,7 +116,7 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
 
   const clearSilencer = () => {
     setSelectedCandidate(null);
-    setInput((prev) => ({ ...prev, silencerCount: 0, silencerReductionDba: 0 }));
+    setInput((prev) => ({ ...prev, silencerCount: 0, silencerReductionDba: 0, silencerInsertionLossDb: undefined }));
   };
 
   const openSaved = (id: string) => {
@@ -209,6 +212,17 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
           />
           <NumberField label="Расстояние до точки, м" value={input.receiverDistanceM} onChange={(n) => update("receiverDistanceM", n)} />
           <NumberField label="Количество выпусков" value={input.terminalCount} onChange={(n) => update("terminalCount", n)} />
+          <NumberField
+            label="Объём помещения, м³ (0 — без отражений)"
+            value={input.roomVolumeM3 ?? 0}
+            onChange={(n) => update("roomVolumeM3", n > 0 ? n : undefined)}
+          />
+          <NumberField
+            label="Среднее звукопоглощение α"
+            value={input.meanAbsorption ?? 0.2}
+            hint="Применяется при заданном объёме помещения; площадь поверхностей оценивается как 6·V^(2/3)"
+            onChange={(n) => update("meanAbsorption", n > 0 && n < 1 ? n : 0.2)}
+          />
         </div>
         <div className="form-row">
           <label>
@@ -300,7 +314,9 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
             </p>
             <p className="muted small">
               Требуется дополнительное снижение: {formatRu(v.requiredReductionDb, 1)} дБ по октавам /{" "}
-              {formatRu(v.requiredReductionDba, 1)} дБА. Предельный уровень: {v.presetLabel}.
+              {formatRu(v.requiredReductionDba, 1)} дБА. Предельный уровень: {v.presetLabel}. Модель распространения:{" "}
+              {v.spreadingModel === "room" ? "помещение с отражениями" : "свободное поле"}
+              {v.roomConstantM2 !== null ? `, R = ${formatRu(v.roomConstantM2, 1)} м²` : ""}.
             </p>
             <ul className="checks">
               {v.checks.map((c) => (

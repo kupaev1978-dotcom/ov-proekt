@@ -33,6 +33,7 @@ export function makeTestProjectData(): ProjectData {
     pressCalcs: [],
     acousticsCalcs: [],
     naturalCalcs: [],
+    hydraulicsCalcs: [],
   };
 }
 

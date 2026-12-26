@@ -36,6 +36,7 @@ const source: SpecSource = {
   smokeCalcs: [],
   pressCalcs: [],
   acousticsCalcs: [],
+  hydraulicsCalcs: [],
 };
 
 describe("спецификация и ВОР", () => {
@@ -55,7 +56,7 @@ describe("спецификация и ВОР", () => {
   });
 
   it("пустой проект даёт пустую спецификацию с примечаниями", () => {
-    const spec = buildSpecification({ networks: [], selections: [], smokeCalcs: [], pressCalcs: [], acousticsCalcs: [] });
+    const spec = buildSpecification({ networks: [], selections: [], smokeCalcs: [], pressCalcs: [], acousticsCalcs: [], hydraulicsCalcs: [] });
     expect(spec.items).toHaveLength(0);
     expect(spec.vor).toHaveLength(0);
     expect(spec.notes.length).toBeGreaterThan(0);

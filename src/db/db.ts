@@ -4,6 +4,7 @@ import type { EnvelopeKind, Orientation } from "../core/heatLoss";
 import type { AirScheme, HumidificationMode, RecoveryMode } from "../core/airHandling";
 import type { DuctSectionData } from "../core/ductNetwork";
 import type { CatalogKind, CatalogRecord } from "../catalog/schema";
+import type { ProjectDocForm } from "../domain/docForm";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
@@ -29,6 +30,8 @@ export interface ProjectRow {
   city?: string;
   climate?: ClimateParams;
   airHandling?: AirHandlingSettings;
+  /** Оформление документации: титул, штамп, подписи, формы спецификации и ВОР. */
+  docForm?: ProjectDocForm;
   createdAt: string;
   updatedAt: string;
   formatVersion: number;
@@ -50,6 +53,8 @@ export interface FloorRow {
   buildingId: string;
   number: number;
   name?: string;
+  /** Импортированный план этажа (data URL изображения). */
+  planImage?: string;
 }
 
 export type RoomPurpose =
@@ -190,6 +195,7 @@ export interface CatalogRow {
   source: string;
   date: string;
   version?: string;
+  checksum?: string;
   items: CatalogRecord["items"];
   createdAt: string;
   updatedAt: string;

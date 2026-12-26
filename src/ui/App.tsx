@@ -9,10 +9,12 @@ import {
   duplicateRoom,
   getProjectData,
   listProjects,
+  updateFloor,
   updateRoom,
   type ProjectData,
 } from "../domain/projectService";
 import { importRoomsCsv } from "../io/roomImport";
+import { importSpacesIfc } from "../io/ifc";
 import { purposeLabel } from "../norms/purposes";
 import { formatRu } from "../core/units";
 import { ENGINE_VERSION } from "../core/result";
@@ -25,8 +27,11 @@ import DuctNetworkTab from "./DuctNetworkTab";
 import EquipmentTab from "./EquipmentTab";
 import ExchangeTab from "./ExchangeTab";
 import HvacTab from "./HvacTab";
+import HydraulicsTab from "./HydraulicsTab";
+import EngineeringTab from "./EngineeringTab";
 import LoadsTab from "./LoadsTab";
 import NaturalVentTab from "./NaturalVentTab";
+import NormsTab from "./NormsTab";
 import PressurizationTab from "./PressurizationTab";
 import ReportView from "./ReportView";
 import RoomEdit from "./RoomEdit";
@@ -48,9 +53,12 @@ type Tab =
   | "hvac"
   | "acoustics"
   | "natural"
+  | "hydraulics"
+  | "engineering"
   | "catalogs"
   | "report"
-  | "exchange";
+  | "exchange"
+  | "norms";
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -298,11 +306,14 @@ function ProjectView({
         <button className={tab === "hvac" ? "active" : ""} onClick={() => setTab("hvac")}>Кондиционирование</button>
         <button className={tab === "acoustics" ? "active" : ""} onClick={() => setTab("acoustics")}>Акустика</button>
         <button className={tab === "natural" ? "active" : ""} onClick={() => setTab("natural")}>Естественная вентиляция</button>
+        <button className={tab === "hydraulics" ? "active" : ""} onClick={() => setTab("hydraulics")}>Гидравлика</button>
+        <button className={tab === "engineering" ? "active" : ""} onClick={() => setTab("engineering")}>Инженерия</button>
         <button className={tab === "catalogs" ? "active" : ""} onClick={() => setTab("catalogs")}>Каталоги</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
         <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
         <button className={tab === "report" ? "active" : ""} onClick={() => setTab("report")}>Отчёт</button>
         <button className={tab === "exchange" ? "active" : ""} onClick={() => setTab("exchange")}>Экспорт и обмен</button>
+        <button className={tab === "norms" ? "active" : ""} onClick={() => setTab("norms")}>Нормативы</button>
       </nav>
 
       {tab === "rooms" && (
@@ -317,11 +328,14 @@ function ProjectView({
       {tab === "hvac" && <HvacTab data={data} onChanged={afterChange} />}
       {tab === "acoustics" && <AcousticsTab data={data} onChanged={afterChange} />}
       {tab === "natural" && <NaturalVentTab data={data} onChanged={afterChange} />}
+      {tab === "hydraulics" && <HydraulicsTab data={data} onChanged={afterChange} />}
+      {tab === "engineering" && <EngineeringTab data={data} />}
       {tab === "catalogs" && <CatalogsTab />}
       {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
       {tab === "systems" && <SystemsTab data={data} />}
       {tab === "report" && <ReportView data={data} />}
-      {tab === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} />}
+      {tab === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} onChanged={afterChange} />}
+      {tab === "norms" && <NormsTab />}
 
       <button className="back" onClick={onBack}>← Назад к проектам</button>
     </>
@@ -445,6 +459,22 @@ function RoomsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Pro
         </table>
       </div>
 
+      {floors.some((f) => f.planImage) && (
+        <div>
+          <h3>Планы этажей</h3>
+          {floors
+            .filter((f) => f.planImage)
+            .map((f) => (
+              <details key={f.id}>
+                <summary>
+                  Этаж {f.number} {f.name ?? ""}
+                </summary>
+                <img src={f.planImage} alt={`План этажа ${f.number}`} style={{ maxWidth: "100%", height: "auto", borderRadius: 8 }} />
+              </details>
+            ))}
+        </div>
+      )}
+
       {editingRoom && (
         <RoomEdit
           room={editingRoom}
@@ -522,6 +552,10 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
   const [text, setText] = useState("");
   const [issues, setIssues] = useState<string[]>([]);
   const [added, setAdded] = useState<number | null>(null);
+  const [ifcText, setIfcText] = useState("");
+  const [ifcMessage, setIfcMessage] = useState<string | null>(null);
+  const [planFloorId, setPlanFloorId] = useState(data.floors[0]?.id ?? "");
+  const [planMessage, setPlanMessage] = useState<string | null>(null);
 
   const doImport = async () => {
     if (!floorId || !text.trim()) return;
@@ -533,7 +567,48 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
     await onImported();
   };
 
+  const doIfcImport = async () => {
+    if (!ifcText.trim()) return;
+    const parsed = importSpacesIfc(ifcText);
+    let addedRooms = 0;
+    for (const fl of parsed.floors) {
+      const existing = data.floors.find((f) => (f.name ?? `Этаж ${f.number}`) === fl.name);
+      let targetId = existing?.id;
+      if (!targetId) {
+        targetId = await createFloor(data.building.id);
+        await updateFloor(targetId, { name: fl.name });
+      }
+      addedRooms += await addImportedRooms(targetId, fl.rooms);
+    }
+    setIfcMessage(
+      parsed.issues.length > 0
+        ? `Импортировано помещений: ${addedRooms}. ${parsed.issues.join(" ")}`
+        : `Импортировано помещений из IFC: ${addedRooms} (этажей: ${parsed.floors.length}). Площадь и назначение перенесены из ObjectType — уточните.`,
+    );
+    setIfcText("");
+    await onImported();
+  };
+
+  const onPlanFile = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setPlanMessage("Файл плана больше 4 МБ — уменьшите изображение.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = typeof reader.result === "string" ? reader.result : null;
+      if (!url) return;
+      void updateFloor(planFloorId, { planImage: url }).then(async () => {
+        setPlanMessage("План этажа сохранён.");
+        await onImported();
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
   return (
+    <>
     <section className="card">
       <h2>Импорт помещений из CSV</h2>
       <p className="muted">
@@ -568,6 +643,69 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
         </ul>
       )}
     </section>
+
+    <section className="card">
+      <h2>Импорт из IFC (BIM)</h2>
+      <p className="muted small">
+        Упрощённый обмен с Revit / ARCHICAD: читаются помещения IfcSpace (имя, номер, этаж, площадь и назначение из
+        ObjectType формата ОВ-Проект). Геометрия не переносится. Можно вставить текст IFC или выбрать файл .ifc.
+      </p>
+      <div className="form-row">
+        <label>
+          Файл .ifc
+          <input
+            type="file"
+            accept=".ifc,.step,.stp,text/plain"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              const r = new FileReader();
+              r.onload = () => setIfcText(typeof r.result === "string" ? r.result : "");
+              r.readAsText(f);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+      <textarea rows={5} value={ifcText} onChange={(e) => setIfcText(e.target.value)} placeholder="ISO-10303-21; ... IFCSPACE(...)" />
+      <button className="primary" onClick={() => void doIfcImport()}>
+        Импортировать помещения из IFC
+      </button>
+      {ifcMessage && <p className="ok small">{ifcMessage}</p>}
+    </section>
+
+    <section className="card">
+      <h2>План этажа</h2>
+      <p className="muted small">
+        Загрузите изображение плана (PNG/JPG, до 4 МБ) — оно сохранится в проекте и будет доступно на вкладке
+        «Помещения» и в отчёте.
+      </p>
+      <div className="form-row">
+        <label>
+          Этаж
+          <select value={planFloorId} onChange={(e) => setPlanFloorId(e.target.value)}>
+            {data.floors.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.number} {f.name ?? ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Файл плана
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(e) => {
+              onPlanFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+      {planMessage && <p className="ok small">{planMessage}</p>}
+    </section>
+    </>
   );
 }
 

@@ -14,6 +14,7 @@ import {
   FAN_TYPE_LABELS,
   GRILLE_TYPE_LABELS,
   INDOOR_UNIT_TYPE_LABELS,
+  PUMP_TYPE_LABELS,
   VALVE_TYPE_LABELS,
   VRF_COMPONENT_LABELS,
   type AhuItem,
@@ -35,6 +36,9 @@ import {
   type GrilleItem,
   type GrilleType,
   type IndoorUnitType,
+  type PumpCurvePoint,
+  type PumpItem,
+  type PumpType,
   type SilencerItem,
   type SplitItem,
   type ValveItem,
@@ -76,6 +80,7 @@ const FAN_COLUMNS: ColumnDef[] = [
   { key: "voltageV", label: "Напряжение, В" },
   { key: "currentA", label: "Ток, А" },
   { key: "noiseDba", label: "Шум, дБА" },
+  { key: "soundPowerByOctaveDb", label: "Октавный спектр Lw, дБ (63…8000)" },
   { key: "maxTempC", label: "Температура макс, °C" },
   { key: "curve", label: "Кривая Q–H (Q:P:КПД)" },
   { key: "widthMm", label: "Ширина, мм" },
@@ -143,6 +148,7 @@ const VALVE_COLUMNS: ColumnDef[] = [
   { key: "heightMm", label: "Высота, мм" },
   { key: "fireResistanceClass", label: "Класс огнестойкости" },
   { key: "pressureDropPa", label: "Сопротивление, Па" },
+  { key: "kvM3h", label: "Kv, м³/ч" },
   { key: "maxVelocityMs", label: "Макс. скорость, м/с" },
   { key: "actuator", label: "Привод" },
   { key: "voltageV", label: "Напряжение, В" },
@@ -184,7 +190,29 @@ const SILENCER_COLUMNS: ColumnDef[] = [
   { key: "ratedFlowM3h", label: "Номинальный расход, м³/ч" },
   { key: "pressureDropPa", label: "Сопротивление, Па" },
   { key: "noiseReductionDba", label: "Снижение шума, дБА" },
+  { key: "insertionLossDb", label: "Снижение по октавам, дБ (63…8000)" },
   { key: "maxVelocityMs", label: "Макс. скорость, м/с" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const PUMP_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "pumpType", label: "Тип насоса" },
+  { key: "flowM3h", label: "Расход номинальный, м³/ч" },
+  { key: "headM", label: "Напор номинальный, м" },
+  { key: "powerKw", label: "Мощность, кВт" },
+  { key: "efficiency", label: "КПД, %" },
+  { key: "maxTempC", label: "Температура макс, °C" },
+  { key: "pumpCurve", label: "Кривая Q–H (Q:H)" },
+  { key: "widthMm", label: "Ширина, мм" },
+  { key: "heightMm", label: "Высота, мм" },
+  { key: "depthMm", label: "Глубина, мм" },
+  { key: "massKg", label: "Масса, кг" },
   { key: "priceRub", label: "Цена, ₽" },
   { key: "notes", label: "Примечание" },
   { key: "source", label: "Источник" },
@@ -263,6 +291,7 @@ const CHILLER_COLUMNS: ColumnDef[] = [
   { key: "eer", label: "EER" },
   { key: "cop", label: "COP" },
   { key: "waterFlowM3h", label: "Расход воды, м³/ч" },
+  { key: "waterPressureDropKPa", label: "Сопротивление по воде, кПа" },
   { key: "minOutdoorTempC", label: "Мин. температура наружного воздуха, °C" },
   { key: "maxOutdoorTempC", label: "Макс. температура наружного воздуха, °C" },
   { key: "voltageV", label: "Напряжение, В" },
@@ -324,6 +353,8 @@ export function catalogColumns(kind: CatalogKind): ColumnDef[] {
       return FILTER_COLUMNS;
     case "silencers":
       return SILENCER_COLUMNS;
+    case "pumps":
+      return PUMP_COLUMNS;
     case "splits":
       return SPLIT_COLUMNS;
     case "vrf":
@@ -488,6 +519,50 @@ function serializeCurve(curve: FanCurvePoint[]): string {
     .join("; ");
 }
 
+function serializeNumberList(values: number[] | undefined): string {
+  if (!values || values.length === 0) return "";
+  return values.map((v) => numOut(v)).join(";");
+}
+
+function parseNumberList(text: string | undefined, expected?: number): number[] | undefined {
+  if (!text) return undefined;
+  const out = text
+    .split(/[;|]/)
+    .map((part) => parseNum(part))
+    .filter((v): v is number => v !== null && v >= 0);
+  if (out.length === 0) return undefined;
+  if (expected !== undefined && out.length !== expected) return undefined;
+  return out;
+}
+
+function serializePumpCurve(curve: PumpCurvePoint[]): string {
+  return curve.map((p) => `${numOut(p.qM3h)}:${numOut(p.hM)}`).join("; ");
+}
+
+function parsePumpCurve(text: string | undefined): PumpCurvePoint[] {
+  const points: PumpCurvePoint[] = [];
+  if (!text) return points;
+  for (const part of text.split(";")) {
+    const chunk = part.trim();
+    if (!chunk) continue;
+    const pieces = chunk.split(":").map((x) => x.trim());
+    const q = parseNum(pieces[0]);
+    const h = parseNum(pieces[1]);
+    if (q === null || h === null || q < 0 || h < 0) continue;
+    points.push({ qM3h: q, hM: h });
+  }
+  return points.sort((a, b) => a.qM3h - b.qM3h);
+}
+
+function parsePumpType(v: string | undefined): PumpType | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("циркуляц") || s === "circulation") return "circulation";
+  if (s.includes("в линию") || s === "in-line" || s.includes("inline")) return "in-line";
+  if (s.includes("консоль") || s === "console") return "console";
+  return null;
+}
+
 function serializeSections(sections: AhuSectionSpec[]): string {
   return sections.map((s) => `${s.kind}:${numOut(s.pressureAtRatedPa)}`).join("; ");
 }
@@ -533,6 +608,7 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem): Record<stri
         voltageV: numOut(item.voltageV),
         currentA: numOut(item.currentA),
         noiseDba: numOut(item.noiseDba),
+        soundPowerByOctaveDb: serializeNumberList(item.soundPowerByOctaveDb),
         maxTempC: numOut(item.maxTempC),
         curve: serializeCurve(item.curve),
         widthMm: numOut(item.widthMm),
@@ -582,6 +658,7 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem): Record<stri
         heightMm: numOut(item.heightMm),
         fireResistanceClass: item.fireResistanceClass ?? "",
         pressureDropPa: numOut(item.pressureDropPa),
+        kvM3h: numOut(item.kvM3h),
         maxVelocityMs: numOut(item.maxVelocityMs),
         actuator: item.actuator ?? "",
         voltageV: numOut(item.voltageV),
@@ -611,7 +688,23 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem): Record<stri
         ratedFlowM3h: numOut(item.ratedFlowM3h),
         pressureDropPa: numOut(item.pressureDropPa),
         noiseReductionDba: numOut(item.noiseReductionDba),
+        insertionLossDb: serializeNumberList(item.insertionLossDb),
         maxVelocityMs: numOut(item.maxVelocityMs),
+      };
+    case "pump":
+      return {
+        ...base,
+        pumpType: PUMP_TYPE_LABELS[item.pumpType],
+        flowM3h: numOut(item.flowM3h),
+        headM: numOut(item.headM),
+        powerKw: numOut(item.powerKw),
+        efficiency: numOut(item.efficiency * 100),
+        maxTempC: numOut(item.maxTempC),
+        pumpCurve: serializePumpCurve(item.curve),
+        widthMm: numOut(item.widthMm),
+        heightMm: numOut(item.heightMm),
+        depthMm: numOut(item.depthMm),
+        massKg: numOut(item.massKg),
       };
     case "split":
       return {
@@ -672,6 +765,7 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem): Record<stri
         eer: numOut(item.eer),
         cop: numOut(item.cop),
         waterFlowM3h: numOut(item.waterFlowM3h),
+        waterPressureDropKPa: numOut(item.waterPressureDropKPa),
         minOutdoorTempC: numOut(item.minOutdoorTempC),
         maxOutdoorTempC: numOut(item.maxOutdoorTempC),
         voltageV: numOut(item.voltageV),
@@ -774,6 +868,7 @@ function buildFanFromRecord(rec: Record<string, string>, defaults: BuildDefaults
     voltageV: parseNum(rec.voltageV) ?? undefined,
     currentA: parseNum(rec.currentA) ?? undefined,
     noiseDba: parseNum(rec.noiseDba) ?? 75,
+    soundPowerByOctaveDb: parseNumberList(rec.soundPowerByOctaveDb, 8),
     maxTempC: parseNum(rec.maxTempC) ?? 60,
     curve,
     widthMm: parseNum(rec.widthMm) ?? undefined,
@@ -891,6 +986,7 @@ function buildValveFromRecord(rec: Record<string, string>, defaults: BuildDefaul
     heightMm: parseNum(rec.heightMm) ?? undefined,
     fireResistanceClass: (rec.fireResistanceClass ?? "").trim() || undefined,
     pressureDropPa: parseNum(rec.pressureDropPa) ?? undefined,
+    kvM3h: parseNum(rec.kvM3h) ?? undefined,
     maxVelocityMs: parseNum(rec.maxVelocityMs) ?? undefined,
     actuator: (rec.actuator ?? "").trim() || undefined,
     voltageV: parseNum(rec.voltageV) ?? undefined,
@@ -962,7 +1058,52 @@ function buildSilencerFromRecord(rec: Record<string, string>, defaults: BuildDef
     ratedFlowM3h: ratedFlow,
     pressureDropPa: pressureDrop,
     noiseReductionDba: parseNum(rec.noiseReductionDba) ?? undefined,
+    insertionLossDb: parseNumberList(rec.insertionLossDb, 8),
     maxVelocityMs: parseNum(rec.maxVelocityMs) ?? undefined,
+  };
+}
+
+function buildPumpFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): PumpItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const flow = parseNum(rec.flowM3h);
+  const head = parseNum(rec.headM);
+  const power = parseNum(rec.powerKw);
+  if (flow === null || flow <= 0 || head === null || head <= 0 || power === null || power <= 0) {
+    issues.push(`${label} (${common.model}): нужны номинальные расход, напор и мощность — строка пропущена.`);
+    return null;
+  }
+  const curve = parsePumpCurve(rec.pumpCurve);
+  const useCurve =
+    curve.length >= 2
+      ? curve
+      : [
+          { qM3h: 0, hM: head * 1.2 },
+          { qM3h: flow * 0.5, hM: head * 1.12 },
+          { qM3h: flow, hM: head },
+          { qM3h: flow * 1.3, hM: head * 0.75 },
+        ];
+  const etaRaw = parseNum(rec.efficiency);
+  const efficiency = etaRaw !== null && etaRaw > 0 ? Math.min(1, etaRaw > 1 ? etaRaw / 100 : etaRaw) : 0.55;
+  const pumpType = parsePumpType(rec.pumpType) ?? "circulation";
+  return {
+    id: newId(),
+    kind: "pump",
+    ...common,
+    pumpType,
+    flowM3h: flow,
+    headM: head,
+    powerKw: power,
+    efficiency,
+    maxTempC: parseNum(rec.maxTempC) ?? undefined,
+    curve: useCurve,
+    massKg: parseNum(rec.massKg) ?? undefined,
+    widthMm: parseNum(rec.widthMm) ?? undefined,
+    heightMm: parseNum(rec.heightMm) ?? undefined,
+    depthMm: parseNum(rec.depthMm) ?? undefined,
   };
 }
 
@@ -1080,6 +1221,7 @@ function buildChillerFromRecord(rec: Record<string, string>, defaults: BuildDefa
     eer: parseNum(rec.eer) ?? undefined,
     cop: parseNum(rec.cop) ?? undefined,
     waterFlowM3h: parseNum(rec.waterFlowM3h) ?? undefined,
+    waterPressureDropKPa: parseNum(rec.waterPressureDropKPa) ?? undefined,
     minOutdoorTempC: parseNum(rec.minOutdoorTempC) ?? undefined,
     maxOutdoorTempC: parseNum(rec.maxOutdoorTempC) ?? undefined,
     voltageV: parseNum(rec.voltageV) ?? undefined,
@@ -1186,6 +1328,8 @@ function buildItemFromRecord(
       return buildFilterFromRecord(rec, defaults, label, issues);
     case "silencers":
       return buildSilencerFromRecord(rec, defaults, label, issues);
+    case "pumps":
+      return buildPumpFromRecord(rec, defaults, label, issues);
     case "splits":
       return buildSplitFromRecord(rec, defaults, label, issues);
     case "vrf":
@@ -1305,6 +1449,21 @@ function rawValueToString(key: string, value: unknown): string {
     }
     return serializeSections(sections);
   }
+  if (key === "pumpCurve" && Array.isArray(value)) {
+    const pts: PumpCurvePoint[] = [];
+    for (const raw of value) {
+      if (!raw || typeof raw !== "object") continue;
+      const o = raw as Record<string, unknown>;
+      const q = Number(o.qM3h);
+      const h = Number(o.hM);
+      if (Number.isFinite(q) && Number.isFinite(h) && q >= 0 && h >= 0) pts.push({ qM3h: q, hM: h });
+    }
+    return serializePumpCurve(pts);
+  }
+  if ((key === "soundPowerByOctaveDb" || key === "insertionLossDb") && Array.isArray(value)) {
+    const nums = value.map((v) => Number(v)).filter((v) => Number.isFinite(v) && v >= 0);
+    return nums.join(";");
+  }
   if (key === "efficiencyPeak" || key === "recoveryEfficiency") {
     const n = Number(value);
     if (Number.isFinite(n)) return String(n <= 1 ? n * 100 : n);
@@ -1359,7 +1518,8 @@ export function parseCatalogJson(text: string, fallbackMeta: CatalogMetaInput = 
     }
     const record: Record<string, string> = {};
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-      record[key] = rawValueToString(key, value);
+      const recordKey = kind === "pumps" && key === "curve" ? "pumpCurve" : key;
+      record[recordKey] = rawValueToString(recordKey, value);
     }
     const item = buildItemFromRecord(kind, record, defaults, `Позиция ${index + 1}`, issues);
     if (item) items.push(item);

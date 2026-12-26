@@ -101,7 +101,7 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
     return selectFans(eligible, {
       requiredFlowM3h: v.fanVolumeFlowM3h,
       requiredPressurePa: v.requiredPressurePa,
-      systemPressurePa: v.networkLossPa,
+      systemPressurePa: v.networkLossPa + v.shaftLossPa,
       motorReserve: 1.15,
       minEfficiency: 0.2,
       allowedExecutions: allowed,
@@ -356,6 +356,11 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
               value={input.shaftMaxVelocityMs ?? 15}
               onChange={(n) => update("shaftMaxVelocityMs", n)}
             />
+            <NumInput
+              label="Высота шахты для аэродинамики, м (0 — без расчёта)"
+              value={input.shaftHeightM ?? 0}
+              onChange={(n) => update("shaftHeightM", Math.max(0, n))}
+            />
             <NumInput label="Потери сети дымоудаления, Па" value={input.networkLossPa ?? 0} onChange={(n) => update("networkLossPa", n)} />
             <NumInput
               label="Запас напора вентилятора, %"
@@ -508,7 +513,7 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
                     result={selectedFan}
                     requiredFlowM3h={v.fanVolumeFlowM3h}
                     requiredPressurePa={v.requiredPressurePa}
-                    systemPressurePa={v.networkLossPa}
+                    systemPressurePa={v.networkLossPa + v.shaftLossPa}
                   />
                 </>
               )}

@@ -160,6 +160,16 @@ function itemSpecs(item: CatalogItem): string {
       ]
         .filter(Boolean)
         .join(" · ");
+    case "pump":
+      return [
+        `Q ${formatRu(item.flowM3h, 1)} м³/ч`,
+        `H ${formatRu(item.headM, 1)} м`,
+        `N ${formatRu(item.powerKw, 2)} кВт`,
+        `η ${formatRu(item.efficiency * 100, 0)} %`,
+        `точек кривой: ${item.curve.length}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "curtain":
       return [
         CURTAIN_TYPE_LABELS[item.curtainType],
@@ -338,7 +348,8 @@ export default function CatalogsTab() {
                     {cat.demo ? <span className="badge-demo">демо</span> : <span className="badge-user">пользовательский</span>}
                     <div className="muted small">
                       {cat.source} · {cat.date}
-                      {cat.version ? ` · v${cat.version}` : ""} · позиций: {cat.items.length}
+                      {cat.version ? ` · v${cat.version}` : ""}
+                      {cat.checksum ? ` · ${cat.checksum}` : ""} · позиций: {cat.items.length}
                     </div>
                   </div>
                   <div className="catalog-actions">

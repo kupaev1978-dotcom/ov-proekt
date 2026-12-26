@@ -7,6 +7,7 @@
  */
 
 import { type CalcResult, type CalcStep, failure, success } from "./result";
+import { calcShaftLoss } from "./shaftAerodynamics";
 import { formatRu } from "./units";
 import type { PressureObjectType } from "../norms/pressurization";
 
@@ -58,6 +59,11 @@ export interface PressurizationInput {
   otherLeakAreaM2: number;
   networkLossPa: number;
   reservePercent: number;
+  /** Аэродинамика шахты подпора: высота, площадь, шероховатость, местные сопротивления (факультативно). */
+  shaftHeightM?: number;
+  shaftAreaM2?: number;
+  shaftRoughnessM?: number;
+  shaftLocalZeta?: number;
   reliefValveCapacityM3h: number;
   doorCloserForceN: number;
   maxDoorForceN: number;
@@ -98,6 +104,7 @@ export interface PressurizationResult {
   stackEffectPa: number;
   maxEstimatedPressurePa: number;
   networkLossPa: number;
+  shaftLossPa: number;
   requiredPressurePa: number;
   reliefRequiredM3h: number;
   reliefValveCapacityM3h: number;
@@ -296,10 +303,38 @@ export function calcPressurization(input: PressurizationInput): CalcResult<Press
     unit: "м³/ч",
   });
 
-  const requiredPressurePa = (dp + networkLossPa) * (1 + reserve / 100);
+  const shaftHeightM = Math.max(0, input.shaftHeightM ?? 0);
+  const shaftAreaM2 = Math.max(0, input.shaftAreaM2 ?? 0);
+  let shaftLossPa = 0;
+  if (shaftHeightM > 0 && shaftAreaM2 > 0) {
+    const shaftCalc = calcShaftLoss({
+      heightM: shaftHeightM,
+      areaM2: shaftAreaM2,
+      flowM3h: requiredFlowM3h,
+      tempC: input.indoorTempC,
+      roughnessM: input.shaftRoughnessM ?? 0.00015,
+      localZeta: input.shaftLocalZeta ?? 1.5,
+    });
+    if (shaftCalc.ok && shaftCalc.value) {
+      shaftLossPa = shaftCalc.value.totalPa;
+      steps.push({
+        formula: "Δp_шахты = λ·(H/d_экв)·ρv²/2 + Σζ·ρv²/2",
+        substitution: `H = ${formatRu(shaftHeightM, 1)} м; F = ${formatRu(shaftAreaM2, 3)} м²; v = ${formatRu(shaftCalc.value.velocityMs, 2)} м/с`,
+        result: formatRu(shaftLossPa, 1),
+        unit: "Па",
+      });
+      checks.push({
+        code: "SHAFT_LOSS",
+        title: "Аэродинамика шахты подпора",
+        ok: true,
+        message: `Потери в шахте: ${formatRu(shaftLossPa, 0)} Па (трение ${formatRu(shaftCalc.value.frictionPa, 0)} Па, местные ${formatRu(shaftCalc.value.localPa, 0)} Па).`,
+      });
+    }
+  }
+  const requiredPressurePa = (dp + networkLossPa + shaftLossPa) * (1 + reserve / 100);
   steps.push({
-    formula: "p_тр = (ΔP + Δp_сети) · (1 + запас/100)",
-    substitution: `(${formatRu(dp, 0)} + ${formatRu(networkLossPa, 0)}) Па · (1 + ${formatRu(reserve, 0)} / 100)`,
+    formula: "p_тр = (ΔP + Δp_сети + Δp_шахты) · (1 + запас/100)",
+    substitution: `(${formatRu(dp, 0)} + ${formatRu(networkLossPa, 0)} + ${formatRu(shaftLossPa, 0)}) Па · (1 + ${formatRu(reserve, 0)} / 100)`,
     result: formatRu(requiredPressurePa, 1),
     unit: "Па",
   });
@@ -418,6 +453,7 @@ export function calcPressurization(input: PressurizationInput): CalcResult<Press
     stackEffectPa,
     maxEstimatedPressurePa,
     networkLossPa,
+    shaftLossPa,
     requiredPressurePa,
     reliefRequiredM3h,
     reliefValveCapacityM3h: reliefCapacity,

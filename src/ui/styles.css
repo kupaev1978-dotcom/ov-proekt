@@ -286,6 +286,40 @@ textarea { resize: vertical; }
 .ok { color: var(--accent); font-size: 14px; }
 .warn { color: var(--danger); font-size: 14px; }
 
+/* Верификация и инженерные расчёты (фаза 11) */
+.badge-ok,
+.badge-warn {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+}
+.badge-ok { color: var(--accent); border-color: var(--accent); }
+.badge-warn { color: var(--danger); border-color: var(--danger); }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 10px 0; }
+.stat-card { background: var(--head-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.stat-value { font-size: 22px; font-weight: 700; }
+.progress { height: 8px; background: var(--border); border-radius: 999px; overflow: hidden; margin: 8px 0; }
+.progress-fill { height: 100%; background: var(--accent); }
+.verification-group { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 10px; }
+.verification-group h3 { margin: 0; font-size: 14px; }
+
+/* Печать отчёта: страницы, таблицы, схемы */
+@media print {
+  .app-header, .tabs, .back, .no-print, .report-actions { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  .app { max-width: none; padding: 0; }
+  .card { border: none; box-shadow: none; padding: 0; margin: 0; }
+  .report h2 { page-break-after: avoid; }
+  .report h3 { page-break-after: avoid; }
+  .report-table, .report-figure { page-break-inside: avoid; }
+  .report-title { page-break-after: always; }
+  .report-toc { page-break-after: always; }
+  @page { size: A4; margin: 16mm 13mm; }
+}
+
 /* Сеть воздуховодов (фаза 4) */
 .modal-wide { max-width: 640px; }
 

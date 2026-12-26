@@ -21,6 +21,7 @@ import { parseSmokeCalc } from "./smokeData";
 import { parsePressCalc } from "./pressurizationData";
 import { parseAcousticsCalc } from "./acousticsData";
 import { parseNaturalCalc } from "./naturalData";
+import { parseHydraulicsCalc } from "./hydraulicsData";
 import { summarizeHvacSelections } from "./hvacData";
 import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
@@ -1212,4 +1213,114 @@ export function buildNaturalVentReport(calcs: CalculationRow[]): NaturalVentRepo
   ];
 
   return { title: "Естественная вентиляция", entries, assumptions, normatives };
+}
+
+
+export interface HydraulicsReportEntry {
+  title: string;
+  intro: string[];
+  paramsRows: ReportRow[];
+  checksRows: ReportRow[];
+  branchesRows: ReportRow[];
+  pumpRows: ReportRow[];
+}
+
+export interface HydraulicsReport {
+  title: string;
+  entries: HydraulicsReportEntry[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Гидравлика систем тепло- и холодоснабжения» по сохранённым расчётам. */
+export function buildHydraulicsReport(calcs: CalculationRow[]): HydraulicsReport {
+  const entries: HydraulicsReportEntry[] = [];
+  for (const row of calcs) {
+    const parsed = parseHydraulicsCalc(row);
+    if (!parsed) continue;
+    const { input, result, selectedPump, pumpAlternatives } = parsed;
+    const title = `${input.systemCode || "ХС"} — ${input.name || "Гидравлический расчёт"}`;
+    const intro = [
+      `Режим: ${input.mode === "cooling" ? "холодоснабжение" : "теплоснабжение"}; нагрузка ${formatRu(result.totalLoadKw, 1)} кВт; ΔT ${formatRu(result.deltaTK, 1)} К; материал труб: ${result.materialLabel}`,
+      `Расход воды: ${formatRu(result.totalFlowM3h, 2)} м³/ч; магистраль ⌀${formatRu(result.main.diameterMm, 0)} мм, v = ${formatRu(result.main.velocityMs, 2)} м/с`,
+      `Худшая ветвь «${result.worstBranchName}»: потери ${formatRu(result.worstPathPa, 0)} Па; требуемый напор насоса ${formatRu(result.requiredPumpHeadM, 2)} м (${formatRu(result.requiredPumpHeadPa, 0)} Па) с запасом ${formatRu(result.reservePercent, 0)} %`,
+    ];
+    if (selectedPump) {
+      intro.push(
+        `Выбран насос: ${selectedPump.item.model} (${selectedPump.item.brand}); рабочая точка ${selectedPump.workingQ_M3h !== null ? formatRu(selectedPump.workingQ_M3h, 2) : "—"} м³/ч, ${selectedPump.workingH_M !== null ? formatRu(selectedPump.workingH_M, 2) : "—"} м; мощность ${selectedPump.item.powerKw} кВт`,
+      );
+    }
+    const paramsRows: ReportRow[] = [{ cells: ["Параметр", "Значение"], kind: "header" }];
+    const add = (p: string, v: string) => paramsRows.push({ cells: [p, v], kind: "data" });
+    add("Расчётный расход воды", `${formatRu(result.totalFlowM3h, 2)} м³/ч`);
+    add("Худшая ветвь", result.worstBranchName);
+    add("Потери по худшей ветви", `${formatRu(result.worstPathPa, 0)} Па`);
+    add("Требуемый напор насоса", `${formatRu(result.requiredPumpHeadM, 2)} м вод. ст. (${formatRu(result.requiredPumpHeadPa, 0)} Па)`);
+    add("Требуемый расход насоса", `${formatRu(result.requiredPumpFlowM3h, 2)} м³/ч`);
+    add("Потери в магистрали (подача+обратка)", `${formatRu(result.main.pipeLossPa, 0)} Па`);
+    add("Сопротивление чиллера", `${formatRu(result.chillerLossPa, 0)} Па`);
+
+    const checksRows: ReportRow[] = [{ cells: ["Проверка", "Результат", "Сообщение"], kind: "header" }];
+    for (const c of result.checks) {
+      checksRows.push({ cells: [c.title, c.ok ? "проходит" : "не проходит", c.message], kind: "data" });
+    }
+
+    const branchesRows: ReportRow[] = [
+      {
+        cells: ["Ветвь", "Нагрузка, кВт", "Расход, м³/ч", "⌀, мм", "v, м/с", "Потери ветви, Па", "Δp клапана, Па", "Kv, м³/ч"],
+        kind: "header",
+      },
+    ];
+    for (const b of result.branches) {
+      branchesRows.push({
+        cells: [
+          b.name,
+          formatRu(b.loadKw, 1),
+          formatRu(b.flowM3h, 2),
+          formatRu(b.diameterMm, 0),
+          formatRu(b.velocityMs, 2),
+          formatRu(b.totalBranchLossPa, 0),
+          formatRu(b.balancingValvePressurePa, 0),
+          b.balancingKvRequired !== null ? formatRu(b.balancingKvRequired, 2) : "—",
+        ],
+        kind: "data",
+      });
+    }
+
+    const pumpRows: ReportRow[] = [
+      { cells: ["Модель", "Каталог / источник", "Q, м³/ч", "H, м", "N, кВт", "Рабочая точка", "Статус"], kind: "header" },
+    ];
+    const cands = [...(selectedPump ? [selectedPump] : []), ...pumpAlternatives.filter((p) => p.item.id !== selectedPump?.item.id)];
+    for (const p of cands) {
+      pumpRows.push({
+        cells: [
+          `${p.item.model} (${p.item.brand})`,
+          `${p.item.catalogName ?? "каталог"} / ${p.item.source} / ${p.item.date}${p.item.demo ? " (демо)" : ""}`,
+          formatRu(p.item.flowM3h, 1),
+          formatRu(p.item.headM, 1),
+          formatRu(p.item.powerKw, 2),
+          p.workingQ_M3h !== null && p.workingH_M !== null ? `${formatRu(p.workingQ_M3h, 2)} м³/ч; ${formatRu(p.workingH_M, 2)} м` : "—",
+          p.ok ? "подобран" : p.issues[0] ?? "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    }
+    entries.push({ title, intro, paramsRows, checksRows, branchesRows, pumpRows });
+  }
+
+  return {
+    title: "Гидравлика систем тепло- и холодоснабжения",
+    entries,
+    assumptions: [
+      "Гидравлический расчёт выполнен для двухтрубной симметричной схемы: магистраль (подача и обратка) и ветви к потребителям; потери в арматуре учитываются суммарным коэффициентом местных сопротивлений.",
+      "Свойства воды приняты при 20 °C (ρ = 998 кг/м³, c = 4,186 кДж/(кг·К), ν = 1,004·10⁻⁶ м²/с); шероховатость труб — по справочнику материалов; перед проектом сверить с сортаментом.",
+      "Балансировочные клапаны подбираются по требуемому Kv = G/√(Δp, бар) для ветвей с избытком располагаемого напора; подбор конкретной арматуры — по каталогу производителя.",
+      "Подбор насоса выполнен по кривой Q–H из каталога с проверкой рабочей точки и мощности двигателя; характеристики демо-каталога синтетические.",
+    ],
+    normatives: [
+      "СП 84.13330.2016 «Тепловые сети» — гидравлический расчёт (сверить редакцию).",
+      "СП 60.13330.2020 — системы отопления, вентиляции и холодоснабжения, водяные контуры.",
+      "Каталоги насосов и арматуры — источник характеристик (по мере загрузки).",
+    ],
+  };
 }

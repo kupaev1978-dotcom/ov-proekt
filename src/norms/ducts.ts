@@ -43,6 +43,32 @@ export const ROUND_DIAMETERS_MM: number[] = [
   100, 125, 160, 200, 250, 315, 355, 400, 450, 500, 560, 630, 710, 800, 900, 1000, 1120, 1250, 1400, 1600, 1800, 2000, 2240, 2500,
 ];
 
+/**
+ * Сортамент воздуховодов: толщина стали по максимальному размеру сечения, мм.
+ * Значения ориентировочные (справочно), требуют сверки с сортаментом производителя и ГОСТ.
+ */
+export interface DuctSteelThicknessRow {
+  maxDimensionMm: number;
+  thicknessMm: number;
+  status: "needs_check";
+  source: string;
+}
+
+export const DUCT_SORTAMENT_SOURCE =
+  "ГОСТ 14918, СП 60.13330.2020 — ориентировочная таблица толщин; сверить с сортаментом производителя и проектом";
+
+export const DUCT_STEEL_THICKNESS_BY_SIZE: DuctSteelThicknessRow[] = [
+  { maxDimensionMm: 250, thicknessMm: 0.5, status: "needs_check", source: DUCT_SORTAMENT_SOURCE },
+  { maxDimensionMm: 1000, thicknessMm: 0.7, status: "needs_check", source: DUCT_SORTAMENT_SOURCE },
+  { maxDimensionMm: 2000, thicknessMm: 0.9, status: "needs_check", source: DUCT_SORTAMENT_SOURCE },
+  { maxDimensionMm: Number.POSITIVE_INFINITY, thicknessMm: 1.0, status: "needs_check", source: DUCT_SORTAMENT_SOURCE },
+];
+
+export function ductSteelThicknessMm(maxDimensionMm: number): number {
+  const row = DUCT_STEEL_THICKNESS_BY_SIZE.find((r) => maxDimensionMm <= r.maxDimensionMm);
+  return row?.thicknessMm ?? 1.0;
+}
+
 /** Стандартные стороны прямоугольных воздуховодов, мм (справочно). */
 export const RECT_SIDE_STEPS_MM: number[] = [100, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000];
 

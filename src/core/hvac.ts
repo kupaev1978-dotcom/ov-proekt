@@ -5,23 +5,29 @@
  */
 
 import type { ChillerItem, CurtainItem, FanCoilItem, SplitItem, VrfItem } from "../catalog/schema";
+import type { CatalogRef } from "./catalogRef";
 import type { CalcStep } from "./result";
 import { formatRu } from "./units";
 
 export interface SplitCandidate extends SplitItem {
   catalogName?: string;
+  catalogRef?: CatalogRef;
 }
 export interface VrfCandidate extends VrfItem {
   catalogName?: string;
+  catalogRef?: CatalogRef;
 }
 export interface ChillerCandidate extends ChillerItem {
   catalogName?: string;
+  catalogRef?: CatalogRef;
 }
 export interface FanCoilCandidate extends FanCoilItem {
   catalogName?: string;
+  catalogRef?: CatalogRef;
 }
 export interface CurtainCandidate extends CurtainItem {
   catalogName?: string;
+  catalogRef?: CatalogRef;
 }
 
 function clamp(x: number, lo: number, hi: number): number {

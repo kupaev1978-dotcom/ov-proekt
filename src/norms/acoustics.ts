@@ -16,6 +16,30 @@ export const OCTAVE_BAND_COUNT = 8;
 export const ACOUSTICS_SOURCE =
   "СП 51.13330.2011, таблица 1 (с изменениями), примечания 3–4; СП 271.1325800.2016 — справочно, сверить актуальные редакции";
 
+/** Дата сверки значений таблицы 1 СП 51.13330.2011 с опубликованным текстом. */
+export const ACOUSTICS_VERIFIED_AT = "2026-12-27";
+export const ACOUSTICS_VERIFIED_SOURCE =
+  "СП 51.13330.2011 (с изменениями), таблица 1; текст сверен по открытой публикации ecotvet.ru/npa/svpr/SP_51_13330_2011; перед проектом сверить с официальным изданием";
+
+function preset(
+  id: NoisePresetId,
+  label: string,
+  reference: string,
+  dbaLimit: number,
+  octaveLimitsDb: number[],
+): NoiseLimitPreset {
+  return {
+    id,
+    label,
+    reference,
+    dbaLimit,
+    octaveLimitsDb,
+    status: "verified",
+    source: ACOUSTICS_VERIFIED_SOURCE,
+    verifiedAt: ACOUSTICS_VERIFIED_AT,
+  };
+}
+
 export type NoisePresetId =
   | "office"
   | "residential"
@@ -34,72 +58,22 @@ export interface NoiseLimitPreset {
   dbaLimit: number;
   /** Октавные пределы 63…8000 Гц, дБ. */
   octaveLimitsDb: number[];
+  /** Статус сверки значений с первоисточником. */
+  status: "verified" | "needs_check";
+  source: string;
+  verifiedAt?: string;
 }
 
 export const NOISE_LIMIT_PRESETS: NoiseLimitPreset[] = [
-  {
-    id: "office",
-    label: "Офисы, рабочие помещения, кабинеты",
-    reference: "СП 51.13330.2011, табл. 1, поз. 13",
-    dbaLimit: 50,
-    octaveLimitsDb: [71, 61, 54, 49, 45, 42, 40, 38],
-  },
-  {
-    id: "residential",
-    label: "Жилые комнаты (день)",
-    reference: "СП 51.13330.2011, табл. 1, поз. 9",
-    dbaLimit: 40,
-    octaveLimitsDb: [63, 52, 45, 39, 35, 32, 30, 28],
-  },
-  {
-    id: "classroom",
-    label: "Классные помещения, аудитории, конференц-залы",
-    reference: "СП 51.13330.2011, табл. 1, поз. 7",
-    dbaLimit: 40,
-    octaveLimitsDb: [63, 52, 45, 39, 35, 32, 30, 28],
-  },
-  {
-    id: "medical",
-    label: "Кабинеты врачей, палаты",
-    reference: "СП 51.13330.2011, табл. 1, поз. 5–6",
-    dbaLimit: 35,
-    octaveLimitsDb: [59, 48, 40, 34, 30, 27, 25, 23],
-  },
-  {
-    id: "trading",
-    label: "Торговые залы",
-    reference: "СП 51.13330.2011, табл. 1, поз. 20",
-    dbaLimit: 60,
-    octaveLimitsDb: [79, 70, 63, 58, 55, 52, 50, 49],
-  },
-  {
-    id: "canteen",
-    label: "Залы кафе, ресторанов",
-    reference: "СП 51.13330.2011, табл. 1, поз. 14",
-    dbaLimit: 55,
-    octaveLimitsDb: [75, 66, 59, 54, 50, 47, 45, 43],
-  },
-  {
-    id: "gym",
-    label: "Спортивные залы",
-    reference: "СП 51.13330.2011, табл. 1, поз. 19",
-    dbaLimit: 45,
-    octaveLimitsDb: [67, 57, 49, 44, 40, 37, 35, 33],
-  },
-  {
-    id: "production",
-    label: "Рабочие помещения производственных предприятий",
-    reference: "СП 51.13330.2011, табл. 1, поз. 1",
-    dbaLimit: 65,
-    octaveLimitsDb: [83, 74, 68, 63, 60, 57, 55, 54],
-  },
-  {
-    id: "workplaces",
-    label: "Помещения с постоянными рабочими местами",
-    reference: "СП 51.13330.2011, табл. 1, поз. 4",
-    dbaLimit: 80,
-    octaveLimitsDb: [95, 87, 82, 78, 75, 73, 71, 69],
-  },
+  preset("office", "Офисы, рабочие помещения, кабинеты", "СП 51.13330.2011, табл. 1, поз. 13", 50, [71, 61, 54, 49, 45, 42, 40, 38]),
+  preset("residential", "Жилые комнаты (день)", "СП 51.13330.2011, табл. 1, поз. 9", 40, [63, 52, 45, 39, 35, 32, 30, 28]),
+  preset("classroom", "Классные помещения, аудитории, конференц-залы", "СП 51.13330.2011, табл. 1, поз. 7", 40, [63, 52, 45, 39, 35, 32, 30, 28]),
+  preset("medical", "Кабинеты врачей, палаты", "СП 51.13330.2011, табл. 1, поз. 5–6", 35, [59, 48, 40, 34, 30, 27, 25, 23]),
+  preset("trading", "Торговые залы", "СП 51.13330.2011, табл. 1, поз. 20", 60, [79, 70, 63, 58, 55, 52, 50, 49]),
+  preset("canteen", "Залы кафе, ресторанов", "СП 51.13330.2011, табл. 1, поз. 14", 55, [75, 66, 59, 54, 50, 47, 45, 43]),
+  preset("gym", "Спортивные залы", "СП 51.13330.2011, табл. 1, поз. 19", 45, [67, 57, 49, 44, 40, 37, 35, 33]),
+  preset("production", "Рабочие помещения производственных предприятий", "СП 51.13330.2011, табл. 1, поз. 1", 65, [83, 74, 68, 63, 60, 57, 55, 54]),
+  preset("workplaces", "Помещения с постоянными рабочими местами", "СП 51.13330.2011, табл. 1, поз. 4", 80, [95, 87, 82, 78, 75, 73, 71, 69]),
 ];
 
 /** Поправка к пределам для оборудования систем вентиляции и кондиционирования (примечание 3). */

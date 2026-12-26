@@ -12,6 +12,8 @@ import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
 import { purposeLabel } from "../norms/purposes";
 import { calcNetwork } from "./ductNetwork";
 import { parseAcousticsCalc } from "./acousticsData";
+import { resolveDocForm } from "./docForm";
+import { parseHydraulicsCalc } from "./hydraulicsData";
 import { parseNaturalCalc } from "./naturalData";
 import { parsePressCalc } from "./pressurizationData";
 import type { ProjectData } from "./projectService";
@@ -88,6 +90,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     ["Расчётов подпора", data.pressCalcs.length, "шт."],
     ["Акустических расчётов", data.acousticsCalcs.length, "шт."],
     ["Проверок естественной вентиляции", data.naturalCalcs.length, "шт."],
+    ["Гидравлических расчётов", data.hydraulicsCalcs.length, "шт."],
     [],
     ["Наружный воздух", "Значение"],
     [
@@ -420,6 +423,39 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
   }
   if (naturalCount > 0) sheets.push({ name: "Естественная вентиляция", rows: naturalRows });
 
+  // 8в. Гидравлика
+  const hydRows: Cell[][] = [
+    [
+      "Система",
+      "Режим",
+      "Расход, м³/ч",
+      "Требуемый напор, м",
+      "Худшая ветвь",
+      "Потери, Па",
+      "Насос",
+      "Статус",
+    ],
+  ];
+  let hydCount = 0;
+  for (const row of data.hydraulicsCalcs) {
+    const parsed = parseHydraulicsCalc(row);
+    if (!parsed) continue;
+    hydCount++;
+    const r = parsed.result;
+    const allOk = r.checks.every((c) => c.ok);
+    hydRows.push([
+      parsed.input.systemCode || "ХС",
+      parsed.input.mode === "cooling" ? "холодоснабжение" : "теплоснабжение",
+      num(r.totalFlowM3h, 2),
+      num(r.requiredPumpHeadM, 2),
+      r.worstBranchName,
+      num(r.worstPathPa, 0),
+      parsed.selectedPump ? `${parsed.selectedPump.item.model} (${parsed.selectedPump.item.brand})` : "—",
+      allOk ? "в пределах" : "есть замечания",
+    ]);
+  }
+  if (hydCount > 0) sheets.push({ name: "Гидравлика", rows: hydRows });
+
   // 9. Спецификация и ВОР
   const spec = buildSpecification(data);
   sheets.push(...buildSpecSheets(spec));
@@ -430,21 +466,26 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
 /** Документ Word: спецификация оборудования и ведомость объёмов работ. */
 export function buildSpecDocBlocks(data: ProjectData): DocBlock[] {
   const spec = buildSpecification(data);
+  const form = resolveDocForm(data.project);
   const blocks: DocBlock[] = [];
   blocks.push({
     type: "title",
-    text: "Спецификация оборудования и ведомость объёмов работ",
-    subtitle: `${data.project.name}${data.project.city ? `, ${data.project.city}` : ""} · ОВ-Проект, ядро ${ENGINE_VERSION} · ${new Date().toLocaleDateString("ru-RU")}`,
+    text: `${form.specFormName} и ${form.vorFormName.toLowerCase()}`,
+    subtitle: `${form.objectName}${data.project.city ? `, ${data.project.city}` : ""} · ОВ-Проект, ядро ${ENGINE_VERSION} · ${new Date().toLocaleDateString("ru-RU")}`,
+  });
+  blocks.push({
+    type: "paragraph",
+    text: `Организация: ${form.organization || "—"} · Шифр: ${form.docCode || "—"} · Стадия: ${form.stage || "—"} · Лист: ${form.sheet || "—"}`,
   });
 
-  blocks.push({ type: "heading", text: "1. Спецификация оборудования" });
+  blocks.push({ type: "heading", text: `1. ${form.specFormName}` });
   if (spec.items.length === 0) {
     blocks.push({
       type: "paragraph",
       text: "Позиции не сформированы: выполните подборы оборудования и создайте сети воздуховодов.",
     });
   } else {
-    blocks.push({ type: "table", rows: specToTable(spec.items), header: true });
+    blocks.push({ type: "table", rows: specToTable(spec.items, form.specHeaders), header: true });
     const totalMass = spec.items.reduce((s, it) => s + (it.massKg ?? 0), 0);
     blocks.push({
       type: "paragraph",
@@ -453,18 +494,19 @@ export function buildSpecDocBlocks(data: ProjectData): DocBlock[] {
     });
   }
 
-  blocks.push({ type: "heading", text: "2. Ведомость объёмов работ" });
+  blocks.push({ type: "heading", text: `2. ${form.vorFormName}` });
   if (spec.vor.length === 0) {
     blocks.push({ type: "paragraph", text: "Работы не определены — нет позиций спецификации." });
   } else {
-    blocks.push({ type: "table", rows: vorToTable(spec.vor), header: true });
+    blocks.push({ type: "table", rows: vorToTable(spec.vor, form.vorHeaders), header: true });
   }
 
   blocks.push({ type: "heading", text: "3. Примечания" });
   for (const note of spec.notes) {
     blocks.push({ type: "paragraph", text: `— ${note}`, small: true });
   }
-  blocks.push({ type: "paragraph", text: "Разработал: ______________________" });
-  blocks.push({ type: "paragraph", text: "Проверил: ______________________" });
+  for (const s of form.signatories) {
+    blocks.push({ type: "paragraph", text: `${s.role}: ${s.name ? `${s.name}  ` : ""}______________________` });
+  }
   return blocks;
 }

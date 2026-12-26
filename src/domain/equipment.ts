@@ -3,8 +3,11 @@
  * преобразование позиций каталогов в кандидатов и типы сохранённых подборов.
  */
 
-import type { AhuItem, CatalogRecord, FanItem, GrilleItem, ChillerItem, CurtainItem, FanCoilItem, SilencerItem, SplitItem, VrfItem } from "../catalog/schema";
+import type { AhuItem, CatalogRecord, FanItem, GrilleItem, ChillerItem, CurtainItem, FanCoilItem, PumpItem, SilencerItem, SplitItem, VrfItem } from "../catalog/schema";
+import { catalogItemsChecksum } from "../catalog/checksum";
 import type { SilencerCandidate } from "../core/acoustics";
+import type { CatalogRef } from "../core/catalogRef";
+import type { PumpCandidate } from "../core/hydraulics";
 import type {
   AhuCandidate,
   AhuCandidateResult,
@@ -22,13 +25,26 @@ import type {
 } from "../core/hvac";
 import type { SelectionRow } from "../db/db";
 
+/** Ссылка на каталог и версию для сохранения вместе с подбором. */
+export function catalogRefOf(cat: CatalogRecord): CatalogRef {
+  return {
+    id: cat.id,
+    name: cat.name,
+    version: cat.version,
+    date: cat.date,
+    source: cat.source,
+    checksum: cat.checksum ?? catalogItemsChecksum(cat.items),
+    demo: cat.demo,
+  };
+}
+
 export function splitCandidatesFromCatalogs(catalogs: CatalogRecord[]): SplitCandidate[] {
   const out: SplitCandidate[] = [];
   for (const cat of catalogs) {
     if (cat.kind !== "splits") continue;
     for (const raw of cat.items) {
       if (raw.kind !== "split") continue;
-      out.push({ ...(raw as SplitItem), catalogName: cat.name });
+      out.push({ ...(raw as SplitItem), catalogName: cat.name, catalogRef: catalogRefOf(cat) });
     }
   }
   return out;
@@ -40,7 +56,7 @@ export function vrfCandidatesFromCatalogs(catalogs: CatalogRecord[]): VrfCandida
     if (cat.kind !== "vrf") continue;
     for (const raw of cat.items) {
       if (raw.kind !== "vrf") continue;
-      out.push({ ...(raw as VrfItem), catalogName: cat.name });
+      out.push({ ...(raw as VrfItem), catalogName: cat.name, catalogRef: catalogRefOf(cat) });
     }
   }
   return out;
@@ -52,7 +68,7 @@ export function chillerCandidatesFromCatalogs(catalogs: CatalogRecord[]): Chille
     if (cat.kind !== "chillers") continue;
     for (const raw of cat.items) {
       if (raw.kind !== "chiller") continue;
-      out.push({ ...(raw as ChillerItem), catalogName: cat.name });
+      out.push({ ...(raw as ChillerItem), catalogName: cat.name, catalogRef: catalogRefOf(cat) });
     }
   }
   return out;
@@ -64,7 +80,7 @@ export function fanCoilCandidatesFromCatalogs(catalogs: CatalogRecord[]): FanCoi
     if (cat.kind !== "fanCoils") continue;
     for (const raw of cat.items) {
       if (raw.kind !== "fanCoil") continue;
-      out.push({ ...(raw as FanCoilItem), catalogName: cat.name });
+      out.push({ ...(raw as FanCoilItem), catalogName: cat.name, catalogRef: catalogRefOf(cat) });
     }
   }
   return out;
@@ -76,7 +92,7 @@ export function curtainCandidatesFromCatalogs(catalogs: CatalogRecord[]): Curtai
     if (cat.kind !== "curtains") continue;
     for (const raw of cat.items) {
       if (raw.kind !== "curtain") continue;
-      out.push({ ...(raw as CurtainItem), catalogName: cat.name });
+      out.push({ ...(raw as CurtainItem), catalogName: cat.name, catalogRef: catalogRefOf(cat) });
     }
   }
   return out;
@@ -102,12 +118,14 @@ export function silencerCandidatesFromCatalogs(catalogs: CatalogRecord[]): Silen
         ratedFlowM3h: s.ratedFlowM3h,
         pressureDropPa: s.pressureDropPa,
         noiseReductionDba: s.noiseReductionDba,
+        insertionLossDb: s.insertionLossDb,
         maxVelocityMs: s.maxVelocityMs,
         priceRub: s.priceRub,
         source: s.source,
         date: s.date,
         demo: s.demo,
         catalogName: cat.name,
+        catalogRef: catalogRefOf(cat),
       });
     }
   }
@@ -138,6 +156,7 @@ export function fanCandidatesFromCatalogs(catalogs: CatalogRecord[]): FanCandida
         voltageV: item.voltageV,
         currentA: item.currentA,
         noiseDba: item.noiseDba,
+        soundPowerByOctaveDb: item.soundPowerByOctaveDb,
         maxTempC: item.maxTempC,
         curve: item.curve,
         dimensions: dims.every((v) => v !== undefined) ? `${item.widthMm}×${item.heightMm}×${item.depthMm} мм` : undefined,
@@ -147,6 +166,7 @@ export function fanCandidatesFromCatalogs(catalogs: CatalogRecord[]): FanCandida
         date: item.date,
         demo: item.demo,
         catalogName: cat.name,
+        catalogRef: catalogRefOf(cat),
       });
     }
   }
@@ -184,6 +204,7 @@ export function ahuCandidatesFromCatalogs(catalogs: CatalogRecord[]): AhuCandida
         date: item.date,
         demo: item.demo,
         catalogName: cat.name,
+        catalogRef: catalogRefOf(cat),
       });
     }
   }
@@ -217,6 +238,39 @@ export function grilleCandidatesFromCatalogs(catalogs: CatalogRecord[]): GrilleC
         date: item.date,
         demo: item.demo,
         catalogName: cat.name,
+        catalogRef: catalogRefOf(cat),
+      });
+    }
+  }
+  return out;
+}
+
+export function pumpCandidatesFromCatalogs(catalogs: CatalogRecord[]): PumpCandidate[] {
+  const out: PumpCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "pumps") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "pump") continue;
+      const p = raw as PumpItem;
+      out.push({
+        id: p.id,
+        brand: p.brand,
+        model: p.model,
+        name: p.name,
+        pumpType: p.pumpType,
+        flowM3h: p.flowM3h,
+        headM: p.headM,
+        powerKw: p.powerKw,
+        efficiency: p.efficiency,
+        maxTempC: p.maxTempC,
+        curve: p.curve,
+        massKg: p.massKg,
+        priceRub: p.priceRub,
+        source: p.source,
+        date: p.date,
+        demo: p.demo,
+        catalogName: cat.name,
+        catalogRef: catalogRefOf(cat),
       });
     }
   }

@@ -5,6 +5,7 @@
 
 import type { CatalogItem, CatalogKind, CatalogRecord } from "../catalog/schema";
 import { DEMO_CATALOGS } from "../catalog/demo";
+import { catalogItemsChecksum } from "../catalog/checksum";
 import { db, type CatalogRow, type SelectionRow } from "../db/db";
 
 function rowToRecord(row: CatalogRow): CatalogRecord {
@@ -15,6 +16,7 @@ function rowToRecord(row: CatalogRow): CatalogRecord {
     source: row.source,
     date: row.date,
     version: row.version,
+    checksum: row.checksum ?? catalogItemsChecksum(row.items),
     demo: false,
     items: row.items,
     createdAt: row.createdAt,
@@ -25,12 +27,17 @@ function rowToRecord(row: CatalogRow): CatalogRecord {
 /** Все каталоги: встроенные демонстрационные + пользовательские из БД. */
 export async function loadCatalogs(): Promise<CatalogRecord[]> {
   const rows = await db.catalogs.orderBy("updatedAt").reverse().toArray();
-  return [...DEMO_CATALOGS, ...rows.map(rowToRecord)];
+  const demo = DEMO_CATALOGS.map((c) => ({
+    ...c,
+    checksum: c.checksum ?? catalogItemsChecksum(c.items),
+  }));
+  return [...demo, ...rows.map(rowToRecord)];
 }
 
 export async function saveCatalog(record: CatalogRecord): Promise<void> {
   const now = new Date().toISOString();
   const existing = await db.catalogs.get(record.id);
+  const checksum = catalogItemsChecksum(record.items);
   const row: CatalogRow = {
     id: record.id,
     name: record.name,
@@ -38,6 +45,7 @@ export async function saveCatalog(record: CatalogRecord): Promise<void> {
     source: record.source,
     date: record.date,
     version: record.version,
+    checksum,
     items: record.items as CatalogItem[],
     createdAt: existing?.createdAt ?? record.createdAt ?? now,
     updatedAt: now,

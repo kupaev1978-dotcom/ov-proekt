@@ -3,7 +3,14 @@ import type { RevisionRow } from "../db/db";
 import { formatRu } from "../core/units";
 import { buildDocx } from "../io/docx";
 import { writeXlsx } from "../io/xlsxWrite";
+import { exportSpacesIfc } from "../io/ifc";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
+import { resolveDocForm, type ProjectDocForm } from "../domain/docForm";
+import { buildReleaseCheck } from "../domain/releaseCheck";
+import { updateProject } from "../domain/projectService";
+import { parseAcousticsCalc } from "../domain/acousticsData";
+import { acousticSpectrumSvg, floorPlanSvg } from "../report/charts";
+import { svgToPng } from "../report/svgToPng";
 import {
   buildSnapshot,
   diffSnapshots,
@@ -79,9 +86,11 @@ const SUB_TABS: { id: SubTab; label: string }[] = [
 export default function ExchangeTab({
   data,
   onImported,
+  onChanged,
 }: {
   data: ProjectData;
   onImported: (projectId: string) => void;
+  onChanged: () => Promise<void>;
 }) {
   const [sub, setSub] = useState<SubTab>("export");
   return (
@@ -100,7 +109,7 @@ export default function ExchangeTab({
           ))}
         </div>
       </section>
-      {sub === "export" && <ExportPanel data={data} />}
+      {sub === "export" && <ExportPanel data={data} onChanged={onChanged} />}
       {sub === "spec" && <SpecPanel data={data} />}
       {sub === "revisions" && <RevisionsPanel data={data} />}
       {sub === "transfer" && <TransferPanel data={data} onImported={onImported} />}
@@ -109,19 +118,66 @@ export default function ExchangeTab({
   );
 }
 
-function ExportPanel({ data }: { data: ProjectData }) {
+function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Promise<void> }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const slug = fileSlug(data.project.name);
+  const [form, setForm] = useState<ProjectDocForm>(() => ({ ...resolveDocForm(data.project) }));
+  const [savedForm, setSavedForm] = useState<string | null>(null);
+  const release = useMemo(() => buildReleaseCheck(data), [data]);
 
-  const saveWord = () => {
+  useEffect(() => {
+    setForm({ ...resolveDocForm(data.project) });
+  }, [data.project]);
+
+  const saveForm = async () => {
+    setError(null);
+    try {
+      await updateProject(data.project.id, {
+        docForm: {
+          ...form,
+          organization: form.organization?.trim(),
+          docCode: form.docCode?.trim(),
+          stage: form.stage?.trim(),
+          sheet: form.sheet?.trim(),
+          totalSheets: form.totalSheets?.trim(),
+          specHeaders: form.specHeaders?.map((h) => h.trim()),
+          vorHeaders: form.vorHeaders?.map((h) => h.trim()),
+        },
+      });
+      setSavedForm("Оформление документации сохранено в проекте.");
+      await onChanged();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const saveWord = async () => {
     setError(null);
     setMessage(null);
     try {
-      const bytes = buildDocx(buildProjectDocBlocks(data));
+      const images: { png: Uint8Array; widthPx: number; heightPx: number; caption?: string }[] = [];
+      const warnings: string[] = [];
+      const addSvg = async (svg: string, caption: string) => {
+        try {
+          const png = await svgToPng(svg, 900);
+          images.push({ ...png, caption });
+        } catch (e) {
+          warnings.push(`${caption}: ${errorText(e)}`);
+        }
+      };
+      for (const row of data.acousticsCalcs) {
+        const parsed = parseAcousticsCalc(row);
+        if (parsed) await addSvg(acousticSpectrumSvg(parsed.result), `Октавный спектр — ${parsed.input.systemCode || "СП"} ${parsed.input.name || ""}`);
+      }
+      for (const f of data.floors) {
+        const rooms = data.rooms.filter((r) => r.floorId === f.id);
+        if (rooms.length > 0) await addSvg(floorPlanSvg(f, rooms), `Условная схема помещений — этаж ${f.number}`);
+      }
+      const bytes = buildDocx(buildProjectDocBlocks(data, { images }));
       const fileName = `ov-proekt-${slug}-report.docx`;
       downloadBytes(fileName, bytes, DOCX_MIME);
-      setMessage(`Документ Word сформирован: ${fileName}`);
+      setMessage(`Документ Word сформирован: ${fileName}${images.length > 0 ? ` (вставлено изображений: ${images.length})` : ""}${warnings.length > 0 ? `; замечания: ${warnings.join("; ")}` : ""}`);
     } catch (e) {
       setError(errorText(e));
     }
@@ -149,14 +205,118 @@ function ExportPanel({ data }: { data: ProjectData }) {
         спецификацию и ВОР.
       </p>
       <div className="form-row">
-        <button className="primary" onClick={saveWord}>
+        <button className="primary" onClick={() => void saveWord()}>
           Скачать отчёт Word (.docx)
         </button>
         <button className="primary" onClick={saveExcel}>
           Скачать книгу Excel (.xlsx)
         </button>
+        <button
+          onClick={() => {
+            try {
+              const ifc = exportSpacesIfc(data.project.name, data.floors, data.rooms);
+              const fileName = `ov-proekt-${slug}-spaces.ifc`;
+              downloadText(fileName, ifc, "application/x-step;charset=utf-8");
+              setMessage(`Файл IFC с помещениями сформирован: ${fileName}`);
+            } catch (e) {
+              setError(errorText(e));
+            }
+          }}
+        >
+          Скачать IFC (помещения)
+        </button>
       </div>
       {message && <p className="ok">{message}</p>}
+      {error && <p className="warn">{error}</p>}
+
+      <h3>Комплектность выпуска</h3>
+      <p className="muted small">
+        Готовность к выпуску: {release.ready ? "обязательные разделы заполнены" : "есть критические замечания"} · выполнено{" "}
+        {release.okCount}, предупреждений {release.warnCount}, ошибок {release.failCount}.
+      </p>
+      <ul className="checks">
+        {release.items.map((it) => (
+          <li key={it.id} className={it.status === "ok" ? "check-ok" : it.status === "fail" ? "check-bad" : ""}>
+            <span>{it.status === "ok" ? "✓" : it.status === "fail" ? "✗" : "!"}</span> {it.title}: {it.message}
+          </li>
+        ))}
+      </ul>
+
+      <h3>Оформление документации</h3>
+      <p className="muted small">
+        Титул, штамп, подписи и формы спецификации/ВОР сохраняются в проекте и используются в отчёте, Word и
+        спецификации. PDF/A формируется печатью браузера: в окне печати выберите формат PDF/A (если поддерживается
+        драйвером/просмотрщиком), шрифты встраиваются браузером.
+      </p>
+      <div className="form-row">
+        <label>
+          Организация
+          <input value={form.organization ?? ""} onChange={(e) => setForm((f) => ({ ...f, organization: e.target.value }))} />
+        </label>
+        <label>
+          Шифр проекта
+          <input value={form.docCode ?? ""} onChange={(e) => setForm((f) => ({ ...f, docCode: e.target.value }))} placeholder="ОВ-2026-001" />
+        </label>
+        <label>
+          Стадия
+          <input value={form.stage ?? ""} onChange={(e) => setForm((f) => ({ ...f, stage: e.target.value }))} placeholder="П / Р" />
+        </label>
+        <label>
+          Лист
+          <input value={form.sheet ?? ""} onChange={(e) => setForm((f) => ({ ...f, sheet: e.target.value }))} />
+        </label>
+        <label>
+          Листов
+          <input value={form.totalSheets ?? ""} onChange={(e) => setForm((f) => ({ ...f, totalSheets: e.target.value }))} />
+        </label>
+      </div>
+      <div className="form-row">
+        <label>
+          Название формы спецификации
+          <input value={form.specFormName ?? ""} onChange={(e) => setForm((f) => ({ ...f, specFormName: e.target.value }))} />
+        </label>
+        <label>
+          Название формы ВОР
+          <input value={form.vorFormName ?? ""} onChange={(e) => setForm((f) => ({ ...f, vorFormName: e.target.value }))} />
+        </label>
+      </div>
+      <div className="form-row">
+        <label>
+          Заголовки колонок спецификации (через ;)
+          <input
+            value={(form.specHeaders ?? []).join("; ")}
+            onChange={(e) => setForm((f) => ({ ...f, specHeaders: e.target.value.split(";").map((h) => h.trim()) }))}
+          />
+        </label>
+        <label>
+          Заголовки колонок ВОР (через ;)
+          <input
+            value={(form.vorHeaders ?? []).join("; ")}
+            onChange={(e) => setForm((f) => ({ ...f, vorHeaders: e.target.value.split(";").map((h) => h.trim()) }))}
+          />
+        </label>
+      </div>
+      <div className="form-row">
+        {(form.signatories ?? []).map((s, i) => (
+          <label key={i}>
+            {s.role}
+            <input
+              value={s.name}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  signatories: (f.signatories ?? []).map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)),
+                }))
+              }
+              placeholder="Ф. И. О."
+            />
+          </label>
+        ))}
+        <button className="primary" onClick={() => void saveForm()}>
+          Сохранить оформление
+        </button>
+      </div>
+      {savedForm && <p className="ok">{savedForm}</p>}
       {error && <p className="warn">{error}</p>}
       <h3>PDF</h3>
       <p className="muted">
@@ -404,6 +564,7 @@ function DiffView({ diff }: { diff: SnapshotDiff }) {
       <EntityChangeLists title="Расчёты подпора" changes={diff.pressCalcs} />
       <EntityChangeLists title="Акустические расчёты" changes={diff.acousticsCalcs} />
       <EntityChangeLists title="Проверки естественной вентиляции" changes={diff.naturalCalcs} />
+      <EntityChangeLists title="Гидравлические расчёты" changes={diff.hydraulicsCalcs} />
     </div>
   );
 }

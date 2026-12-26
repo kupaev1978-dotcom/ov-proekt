@@ -5,6 +5,7 @@
  */
 
 import { type CalcResult, type CalcStep, failure, success } from "./result";
+import { calcShaftLoss } from "./shaftAerodynamics";
 import { formatRu } from "./units";
 
 export type SmokeScenario = "room" | "corridor" | "atrium" | "parking" | "mgn";
@@ -47,6 +48,10 @@ export interface SmokeInput {
   shaftWallAreaM2?: number;
   shaftLeakClass?: "A" | "B";
   shaftMaxVelocityMs?: number;
+  /** Аэродинамика шахты: высота, шероховатость и местные сопротивления (факультативно). */
+  shaftHeightM?: number;
+  shaftRoughnessM?: number;
+  shaftLocalZeta?: number;
   /** Вентилятор и компенсация. */
   networkLossPa?: number;
   fanReservePercent?: number;
@@ -88,6 +93,7 @@ export interface SmokeResult {
   fanVolumeFlowM3h: number;
   shaftAreaM2: number;
   shaftVelocityMs: number;
+  shaftLossPa: number;
   compensationMassKgS: number;
   compensationM3h: number;
   compensationRatio: number;
@@ -429,10 +435,37 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
 
   const networkLossPa = Math.max(0, input.networkLossPa ?? 0);
   const fanReservePercent = Math.max(0, input.fanReservePercent ?? 15);
-  const requiredPressurePa = networkLossPa * (1 + fanReservePercent / 100);
+  const shaftHeightM = Math.max(0, input.shaftHeightM ?? 0);
+  let shaftLossPa = 0;
+  if (shaftHeightM > 0) {
+    const shaftCalc = calcShaftLoss({
+      heightM: shaftHeightM,
+      areaM2: shaftAreaM2,
+      flowM3h: fanVolumeFlowM3h,
+      tempC: fanTempC,
+      roughnessM: input.shaftRoughnessM ?? 0.00015,
+      localZeta: input.shaftLocalZeta ?? 1.5,
+    });
+    if (shaftCalc.ok && shaftCalc.value) {
+      shaftLossPa = shaftCalc.value.totalPa;
+      steps.push({
+        formula: "Δp_шахты = λ·(H/d_экв)·ρv²/2 + Σζ·ρv²/2",
+        substitution: `H = ${formatRu(shaftHeightM, 1)} м; F_ш = ${formatRu(shaftAreaM2, 3)} м²; v = ${formatRu(shaftCalc.value.velocityMs, 2)} м/с; ρ = ${formatRu(shaftCalc.value.densityKgM3, 3)} кг/м³`,
+        result: formatRu(shaftLossPa, 1),
+        unit: "Па",
+      });
+      checks.push({
+        code: "SHAFT_AERODYNAMICS",
+        title: "Аэродинамика шахты дымоудаления",
+        ok: true,
+        message: `Потери в шахте высотой ${formatRu(shaftHeightM, 1)} м: ${formatRu(shaftLossPa, 0)} Па (трение ${formatRu(shaftCalc.value.frictionPa, 0)} Па, местные ${formatRu(shaftCalc.value.localPa, 0)} Па).`,
+      });
+    }
+  }
+  const requiredPressurePa = (networkLossPa + shaftLossPa) * (1 + fanReservePercent / 100);
   steps.push({
-    formula: "p_тр = Δp_сети · (1 + запас / 100)",
-    substitution: `${formatRu(networkLossPa, 0)} Па · (1 + ${formatRu(fanReservePercent, 0)} / 100)`,
+    formula: "p_тр = (Δp_сети + Δp_шахты) · (1 + запас / 100)",
+    substitution: `(${formatRu(networkLossPa, 0)} + ${formatRu(shaftLossPa, 0)}) Па · (1 + ${formatRu(fanReservePercent, 0)} / 100)`,
     result: formatRu(requiredPressurePa, 1),
     unit: "Па",
   });
@@ -484,6 +517,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
     fanVolumeFlowM3h,
     shaftAreaM2,
     shaftVelocityMs: shaftMaxVelocity,
+    shaftLossPa,
     compensationMassKgS,
     compensationM3h,
     compensationRatio: ratio,

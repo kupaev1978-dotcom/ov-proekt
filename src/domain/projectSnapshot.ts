@@ -36,6 +36,7 @@ export interface SnapshotData {
   pressCalcs: CalculationRow[];
   acousticsCalcs: CalculationRow[];
   naturalCalcs: CalculationRow[];
+  hydraulicsCalcs: CalculationRow[];
 }
 
 export interface SnapshotMetrics {
@@ -52,6 +53,7 @@ export interface SnapshotMetrics {
   pressCalcs: number;
   acousticsCalcs: number;
   naturalCalcs: number;
+  hydraulicsCalcs: number;
 }
 
 export function buildSnapshot(data: ProjectData): SnapshotData {
@@ -66,6 +68,7 @@ export function buildSnapshot(data: ProjectData): SnapshotData {
     pressCalcs: data.pressCalcs,
     acousticsCalcs: data.acousticsCalcs,
     naturalCalcs: data.naturalCalcs,
+    hydraulicsCalcs: data.hydraulicsCalcs,
   };
 }
 
@@ -82,6 +85,7 @@ function normalizeSnapshot(raw: Partial<SnapshotData> & Pick<SnapshotData, "proj
     pressCalcs: Array.isArray(raw.pressCalcs) ? raw.pressCalcs : [],
     acousticsCalcs: Array.isArray(raw.acousticsCalcs) ? raw.acousticsCalcs : [],
     naturalCalcs: Array.isArray(raw.naturalCalcs) ? raw.naturalCalcs : [],
+    hydraulicsCalcs: Array.isArray(raw.hydraulicsCalcs) ? raw.hydraulicsCalcs : [],
   };
 }
 
@@ -100,6 +104,7 @@ export function getMetrics(data: ProjectData): SnapshotMetrics {
     pressCalcs: data.pressCalcs.length,
     acousticsCalcs: data.acousticsCalcs.length,
     naturalCalcs: data.naturalCalcs.length,
+    hydraulicsCalcs: data.hydraulicsCalcs.length,
   };
 }
 
@@ -119,6 +124,7 @@ export function computeSnapshotMetrics(snapshot: SnapshotData): SnapshotMetrics 
     pressCalcs: snapshot.pressCalcs.length,
     acousticsCalcs: snapshot.acousticsCalcs.length,
     naturalCalcs: snapshot.naturalCalcs.length,
+    hydraulicsCalcs: snapshot.hydraulicsCalcs.length,
   };
 }
 
@@ -242,6 +248,7 @@ export interface SnapshotDiff {
   pressCalcs: EntityChanges;
   acousticsCalcs: EntityChanges;
   naturalCalcs: EntityChanges;
+  hydraulicsCalcs: EntityChanges;
   hasChanges: boolean;
 }
 
@@ -259,6 +266,7 @@ const METRIC_DEFS: { key: keyof SnapshotMetrics; label: string; unit: string }[]
   { key: "pressCalcs", label: "Расчётов подпора", unit: "шт." },
   { key: "acousticsCalcs", label: "Акустических расчётов", unit: "шт." },
   { key: "naturalCalcs", label: "Проверок естественной вентиляции", unit: "шт." },
+  { key: "hydraulicsCalcs", label: "Гидравлических расчётов", unit: "шт." },
 ];
 
 function ruCompare(a: string, b: string): number {
@@ -348,7 +356,7 @@ function entityLabelOf(key: string, value: unknown): string {
     const roomId = obj?.roomId ? ` · ${String(obj.roomId).slice(0, 8)}` : "";
     return `${String(obj?.kind ?? "подбор")}${obj?.systemCode ? ` · ${String(obj.systemCode)}` : ""}${roomId}`;
   }
-  if (key === "smokeCalcs" || key === "pressCalcs" || key === "acousticsCalcs" || key === "naturalCalcs") {
+  if (key === "smokeCalcs" || key === "pressCalcs" || key === "acousticsCalcs" || key === "naturalCalcs" || key === "hydraulicsCalcs") {
     try {
       const input = JSON.parse(String(obj?.inputJson ?? "{}")) as { systemCode?: string; name?: string };
       const code = input.systemCode || "расчёт";
@@ -397,17 +405,18 @@ export function diffSnapshots(
   const pressCalcs = diffEntities(a.pressCalcs, b.pressCalcs, entityLabel("pressCalcs"));
   const acousticsCalcs = diffEntities(a.acousticsCalcs, b.acousticsCalcs, entityLabel("acousticsCalcs"));
   const naturalCalcs = diffEntities(a.naturalCalcs, b.naturalCalcs, entityLabel("naturalCalcs"));
+  const hydraulicsCalcs = diffEntities(a.hydraulicsCalcs, b.hydraulicsCalcs, entityLabel("hydraulicsCalcs"));
 
   const hasChanges =
     metrics.length > 0 ||
     rooms.added.length > 0 ||
     rooms.removed.length > 0 ||
     rooms.changed.length > 0 ||
-    [networks, selections, smokeCalcs, pressCalcs, acousticsCalcs, naturalCalcs].some(
+    [networks, selections, smokeCalcs, pressCalcs, acousticsCalcs, naturalCalcs, hydraulicsCalcs].some(
       (e) => e.added.length > 0 || e.removed.length > 0 || e.changed.length > 0,
     );
 
-  return { metrics, rooms, networks, selections, smokeCalcs, pressCalcs, acousticsCalcs, naturalCalcs, hasChanges };
+  return { metrics, rooms, networks, selections, smokeCalcs, pressCalcs, acousticsCalcs, naturalCalcs, hydraulicsCalcs, hasChanges };
 }
 
 // --- Экспорт / импорт проекта ---------------------------------------------------
@@ -676,6 +685,12 @@ export async function importSnapshot(snapshot: SnapshotData): Promise<string> {
     projectId: newProjectId,
     createdAt: now,
   }));
+  const newHydraulicsCalcs: CalculationRow[] = snapshot.hydraulicsCalcs.map((c) => ({
+    ...c,
+    id: crypto.randomUUID(),
+    projectId: newProjectId,
+    createdAt: now,
+  }));
 
   await db.transaction(
     "rw",
@@ -687,7 +702,7 @@ export async function importSnapshot(snapshot: SnapshotData): Promise<string> {
       if (newRooms.length > 0) await db.rooms.bulkAdd(newRooms);
       if (newNetworks.length > 0) await db.networks.bulkAdd(newNetworks);
       if (newSelections.length > 0) await db.selections.bulkAdd(newSelections);
-      const calcs = [...newSmokeCalcs, ...newPressCalcs, ...newAcousticsCalcs, ...newNaturalCalcs];
+      const calcs = [...newSmokeCalcs, ...newPressCalcs, ...newAcousticsCalcs, ...newNaturalCalcs, ...newHydraulicsCalcs];
       if (calcs.length > 0) await db.calculations.bulkAdd(calcs);
     },
   );

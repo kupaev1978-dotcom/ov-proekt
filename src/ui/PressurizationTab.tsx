@@ -126,7 +126,7 @@ export default function PressurizationTab({
     return selectFans(eligible, {
       requiredFlowM3h: v.requiredFlowM3h,
       requiredPressurePa: v.requiredPressurePa,
-      systemPressurePa: v.targetPressurePa + v.networkLossPa,
+      systemPressurePa: v.targetPressurePa + v.networkLossPa + v.shaftLossPa,
       motorReserve: 1.15,
       minEfficiency: 0.25,
       allowedExecutions: ["normal"],
@@ -288,6 +288,16 @@ export default function PressurizationTab({
             <NumInput label="Потери сети подпора, Па" value={input.networkLossPa} onChange={(n) => update("networkLossPa", n)} />
             <NumInput label="Запас, %" value={input.reservePercent} onChange={(n) => update("reservePercent", n)} />
             <NumInput
+              label="Высота шахты для аэродинамики, м (0 — без расчёта)"
+              value={input.shaftHeightM ?? 0}
+              onChange={(n) => update("shaftHeightM", Math.max(0, n))}
+            />
+            <NumInput
+              label="Площадь сечения шахты, м²"
+              value={input.shaftAreaM2 ?? 0}
+              onChange={(n) => update("shaftAreaM2", Math.max(0, n))}
+            />
+            <NumInput
               label="Производительность КИД, м³/ч"
               value={input.reliefValveCapacityM3h}
               onChange={(n) => update("reliefValveCapacityM3h", n)}
@@ -342,7 +352,7 @@ export default function PressurizationTab({
           <p>
             Вентилятор подпора: <strong>{formatRu(v.requiredFlowM3h, 0)} м³/ч</strong> при напоре{" "}
             <strong>{formatRu(v.requiredPressurePa, 0)} Па</strong> (ΔP {formatRu(v.targetPressurePa, 0)} Па + сеть{" "}
-            {formatRu(v.networkLossPa, 0)} Па, запас {formatRu(v.reservePercent, 0)} %)
+            {formatRu(v.networkLossPa, 0)} Па + шахта {formatRu(v.shaftLossPa, 0)} Па, запас {formatRu(v.reservePercent, 0)} %)
           </p>
           <p>
             Тепловой напор: {formatRu(v.stackEffectPa, 1)} Па · перепад в верхней зоне:{" "}
@@ -474,7 +484,7 @@ export default function PressurizationTab({
                     result={selectedFan}
                     requiredFlowM3h={v.requiredFlowM3h}
                     requiredPressurePa={v.requiredPressurePa}
-                    systemPressurePa={v.targetPressurePa + v.networkLossPa}
+                    systemPressurePa={v.targetPressurePa + v.networkLossPa + v.shaftLossPa}
                   />
                 </>
               )}

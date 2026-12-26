@@ -18,6 +18,7 @@ import type {
   FanType,
   FilterItem,
   GrilleItem,
+  PumpItem,
   SilencerItem,
   SplitItem,
   ValveItem,
@@ -1054,19 +1055,87 @@ function buildCurtains(): CurtainItem[] {
 
 const CREATED = "2026-12-26T00:00:00.000Z";
 
-export function buildDemoCatalogs(): CatalogRecord[] {
-  const mk = (id: string, name: string, kind: CatalogRecord["kind"], items: CatalogRecord["items"], version: string): CatalogRecord => ({
-    id,
-    name,
-    kind,
+const DEMO_FAN_SPECTRUM_SHAPE = [-9, -6, -4, -3, -3, -5, -8, -12];
+const DEMO_SILENCER_SHAPE = [0.45, 0.6, 0.8, 0.95, 1, 1.05, 1, 0.9];
+
+function buildPumps(): PumpItem[] {
+  const specs: { model: string; flow: number; head: number; power: number; eff: number; maxTemp: number }[] = [
+    { model: "ДЕМО-Н-25/15", flow: 8, head: 15, power: 0.75, eff: 0.45, maxTemp: 110 },
+    { model: "ДЕМО-Н-32/20", flow: 12, head: 20, power: 1.1, eff: 0.5, maxTemp: 110 },
+    { model: "ДЕМО-Н-40/25", flow: 20, head: 25, power: 2.2, eff: 0.55, maxTemp: 110 },
+    { model: "ДЕМО-Н-50/30", flow: 32, head: 30, power: 3.0, eff: 0.6, maxTemp: 110 },
+    { model: "ДЕМО-Н-65/35", flow: 45, head: 35, power: 5.5, eff: 0.62, maxTemp: 110 },
+    { model: "ДЕМО-Н-80/40", flow: 60, head: 40, power: 7.5, eff: 0.65, maxTemp: 110 },
+  ];
+  return specs.map((s, i) => ({
+    id: `demo-pump-${i + 1}`,
+    kind: "pump",
+    brand: BRAND,
+    model: s.model,
+    name: `Насос циркуляционный ${s.model}`,
     source: DEMO_SOURCE,
     date: DEMO_DATE,
-    version,
     demo: true,
-    items,
-    createdAt: CREATED,
-    updatedAt: CREATED,
+    pumpType: "circulation",
+    flowM3h: s.flow,
+    headM: s.head,
+    powerKw: s.power,
+    efficiency: s.eff,
+    maxTempC: s.maxTemp,
+    curve: [
+      { qM3h: 0, hM: krub(s.head * 1.2, 1) },
+      { qM3h: krub(s.flow * 0.5, 1), hM: krub(s.head * 1.12, 1) },
+      { qM3h: s.flow, hM: s.head },
+      { qM3h: krub(s.flow * 1.3, 1), hM: krub(s.head * 0.75, 1) },
+    ],
+    massKg: Math.round(12 + s.power * 6),
+    widthMm: 240 + i * 20,
+    heightMm: 280 + i * 25,
+    depthMm: 420 + i * 30,
+    priceRub: Math.round(28000 + s.power * 9000),
+    notes: "Демонстрационная позиция (синтетическая характеристика).",
+  }));
+}
+
+function enrichDemoCatalog(cat: CatalogRecord): CatalogRecord {
+  const items = cat.items.map((item) => {
+    if (item.kind === "fan" && !item.soundPowerByOctaveDb) {
+      return {
+        ...item,
+        soundPowerByOctaveDb: DEMO_FAN_SPECTRUM_SHAPE.map((v) => krub(item.noiseDba + v - 1.7, 1)),
+      };
+    }
+    if (item.kind === "silencer" && !item.insertionLossDb && item.noiseReductionDba !== undefined) {
+      return {
+        ...item,
+        insertionLossDb: DEMO_SILENCER_SHAPE.map((k) => krub(item.noiseReductionDba! * k, 1)),
+      };
+    }
+    if (item.kind === "valve" && item.kvM3h === undefined && item.diameterMm) {
+      return { ...item, kvM3h: krub(item.diameterMm * 1.5, 1) };
+    }
+    if (item.kind === "chiller" && item.waterPressureDropKPa === undefined) {
+      return { ...item, waterPressureDropKPa: Math.round(25 + item.coolingKw * 0.3) };
+    }
+    return item;
   });
+  return { ...cat, items };
+}
+
+export function buildDemoCatalogs(): CatalogRecord[] {
+  const mk = (id: string, name: string, kind: CatalogRecord["kind"], items: CatalogRecord["items"], version: string): CatalogRecord =>
+    enrichDemoCatalog({
+      id,
+      name,
+      kind,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      version,
+      demo: true,
+      items,
+      createdAt: CREATED,
+      updatedAt: CREATED,
+    });
 
   return [
     mk("demo-fans", "Демонстрационный каталог вентиляторов", "fans", buildFans(), "1.0"),
@@ -1075,6 +1144,7 @@ export function buildDemoCatalogs(): CatalogRecord[] {
     mk("demo-valves", "Демонстрационный каталог клапанов и арматуры", "valves", buildValves(), "1.0"),
     mk("demo-filters", "Демонстрационный каталог фильтров", "filters", buildFilters(), "1.0"),
     mk("demo-silencers", "Демонстрационный каталог шумоглушителей", "silencers", buildSilencers(), "1.0"),
+    mk("demo-pumps", "Демонстрационный каталог насосов", "pumps", buildPumps(), "1.0"),
     mk("demo-splits", "Демонстрационный каталог кондиционеров", "splits", buildSplits(), "1.0"),
     mk("demo-vrf", "Демонстрационный каталог VRF/VRV", "vrf", buildVrf(), "1.0"),
     mk("demo-chillers", "Демонстрационный каталог чиллеров", "chillers", buildChillers(), "1.0"),
