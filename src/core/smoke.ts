@@ -1,6 +1,9 @@
 /**
  * Расчёт дымоудаления (фаза 6): помещение, коридор, атриум, паркинг, зона МГН.
- * Методики — МР к СП 7.13130.2013; коэффициенты и допущения требуют сверки.
+ * Методики — МР к СП 7.13130.2013 (МД 137-13, 2013): формулы (3), (7), (8), (17),
+ * высота факела и коэффициент теплоотдачи проверены; температура дымового слоя —
+ * упрощённый стационарный баланс, формулы (9), (16), (18) не реализованы;
+ * коэффициенты η, r, F_очага и подсосы через шахту — принятые допущения.
  * СИ: кг/с, °C, K, м, Па, м³/ч.
  */
 
@@ -117,13 +120,17 @@ function clamp(x: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, x));
 }
 
-/** Высота факела, м (формула методики: z_l = 0,166·Q_к^(2/5)). */
+/** Высота факела, м (МР к СП 7.13130.2013, п. 3.1.2: z_l = 0,166·(r·Q_f)^(2/5); r·Q_f — конвективная мощность Q_к). */
 export function flameHeightM(convectiveKw: number): number {
   if (!(convectiveKw > 0)) return 0;
   return 0.166 * Math.pow(convectiveKw, 2 / 5);
 }
 
-/** Массовый расход дыма в конвективной колонке по высоте незадымляемой зоны, кг/с. */
+/**
+ * Массовый расход дыма в конвективной колонке по высоте незадымляемой зоны, кг/с.
+ * Формула (7) МР — при уровне дымового слоя выше факела (z_l < z),
+ * формула (8) МР — при заходе факела в дымовой слой (z_l > z).
+ */
 export function plumeMassFlow(convectiveKw: number, yM: number): { g: number; flameHeight: number; branch: "plume" | "flame-zone" } {
   const zl = flameHeightM(convectiveKw);
   if (!(convectiveKw > 0) || !(yM > 0)) return { g: 0, flameHeight: zl, branch: "plume" };
@@ -138,8 +145,10 @@ export function plumeMassFlow(convectiveKw: number, yM: number): { g: number; fl
 }
 
 /**
- * Температура дымового слоя из теплового баланса:
- * Q_к = (G·c_p + α(T)·F)·(T − T_в), α(T) = 0,01163·exp(0,0023·T) кВт/(м²·К).
+ * Температура дымового слоя из упрощённого стационарного теплового баланса:
+ * Q_к = (G·c_p + α(T)·F)·(T − T_в), α(T) = 0,01163·exp(0,0023·T) кВт/(м²·К) —
+ * коэффициент теплоотдачи по МР к СП 7.13130.2013 (п. 3.1, формула (4));
+ * полная формула (4) с периметром дымового слоя и экспоненциальным членом не реализована.
  */
 export function solveSmokeTemperature(
   convectiveKw: number,
@@ -181,13 +190,13 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
 
   if (fireHeatKw > 0) {
     steps.push({
-      formula: "Q_пож = η · Q_н · ψ_уд · F_очага",
+      formula: "Q_пож = η · Q_н · ψ_уд · F_очага (МР к СП 7.13130.2013, ф. (3))",
       substitution: `${formatRu(input.combustionEfficiency, 2)} · ${formatRu(input.heatOfCombustionKJkg, 0)} кДж/кг · ${formatRu(input.burnRateKgM2s, 4)} кг/(м²·с) · ${formatRu(input.fireAreaM2, 2)} м²`,
       result: formatRu(fireHeatKw / 1000, 2),
       unit: "МВт",
     });
     steps.push({
-      formula: "Q_к = α_к · Q_пож",
+      formula: "Q_к = r · Q_пож",
       substitution: `${formatRu(input.convectiveShare, 2)} · ${formatRu(fireHeatKw / 1000, 2)} МВт`,
       result: formatRu(convectiveKw, 1),
       unit: "кВт",
@@ -227,7 +236,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
     smokeTempC = solveSmokeTemperature(convectiveKw, massFlowKgS, input.smokeZoneAreaM2, tAmb);
     recommendedInlets = Math.max(1, Math.ceil(input.roomAreaM2 / SMOKE_AREA_PER_INLET_M2));
     steps.push({
-      formula: "z_ф = 0,166 · Q_к^(2/5)",
+      formula: "z_ф = 0,166 · Q_к^(2/5) (МР, п. 3.1.2)",
       substitution: `Q_к = ${formatRu(convectiveKw, 1)} кВт`,
       result: formatRu(plume.flameHeight, 2),
       unit: "м",
@@ -235,8 +244,8 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
     steps.push({
       formula:
         plume.branch === "flame-zone"
-          ? "G_к = 0,032 · Q_к^(3/5) · y"
-          : "G_к = 0,071 · Q_к^(1/3) · y^(5/3) + 0,0018 · Q_к",
+          ? "G_к = 0,032 · Q_к^(3/5) · y (МР, ф. (8))"
+          : "G_к = 0,071 · Q_к^(1/3) · y^(5/3) + 0,0018 · Q_к (МР, ф. (7))",
       substitution: `Q_к = ${formatRu(convectiveKw, 1)} кВт; y = ${formatRu(y, 2)} м`,
       result: formatRu(massFlowKgS, 3),
       unit: "кг/с",
@@ -256,7 +265,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
     recommendedInlets = Math.max(1, Math.ceil(len / segment));
     plumeBranch = "corridor";
     steps.push({
-      formula: "G_см = k · A_д · √H_д",
+      formula: "G_см = k · A_д · √H_д (МР, ф. (17))",
       substitution: `k = ${formatRu(k, 1)}; A_д = ${formatRu(aDoor, 2)} м²; H_д = ${formatRu(hDoor, 2)} м`,
       result: formatRu(massFlowKgS, 3),
       unit: "кг/с",
@@ -290,7 +299,7 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
   const volumeFlowM3h = (massFlowKgS * 3600) / densityKgM3;
 
   steps.push({
-    formula: "T_дыма: Q_к = (G·c_p + α(T)·F)·(T − T_в); α(T) = 0,01163·exp(0,0023·T)",
+    formula: "T_дыма: Q_к = (G·c_p + α(T)·F)·(T − T_в); α(T) = 0,01163·exp(0,0023·T) (упрощённый баланс, α — МР ф. (4))",
     substitution: `Q_к = ${formatRu(convectiveKw, 1)} кВт; G = ${formatRu(massFlowKgS, 3)} кг/с; F = ${formatRu(input.smokeZoneAreaM2, 0)} м²`,
     result: formatRu(smokeTempC, 1),
     unit: "°C",
@@ -538,9 +547,10 @@ export function calcSmoke(input: SmokeInput): CalcResult<SmokeResult> {
   return success(result, "кг/с", steps, {
     warnings,
     applicability: [
-      "Расчёт — проектная оценка: нормативные пределы (дымовая зона ≤ 3000 м², 500 м² на дымоприёмник, шаг 45/30/20 м, дисбаланс ≤ 30 %, перепад на дверях эвакуации ≤ 150 Па, исполнения вентиляторов) приняты по СП 7.13130.2013 (с изм. № 1–3); методики и коэффициенты МР к СП 7.13130.2013 требуют сверки.",
-      "Формула конвективной колонки применима при высоте незадымляемой зоны выше факела; при меньшей высоте используется ветвь для зоны факела.",
-      "Температура дымового слоя определяется из теплового баланса с теплоотдачей в ограждения; для ответственных объектов уточнить расчётом по методике с учётом пожарной нагрузки.",
+      "Расчёт — проектная оценка: нормативные пределы (дымовая зона ≤ 3000 м², 500 м² на дымоприёмник, шаг 45/30/20 м, дисбаланс ≤ 30 %, перепад на дверях эвакуации ≤ 150 Па, исполнения вентиляторов) приняты по СП 7.13130.2013 (с изм. № 1–3); методики сверены с МР к СП 7.13130.2013 (МД 137-13, 2013): формулы (3), (7), (8), (17), высота факела и коэффициент α(T).",
+      "Формула конвективной колонки применима при высоте незадымляемой зоны выше факела (z_l < z); при заходе факела в дымовой слой используется формула (8) МР. Формулы (9) для пожара под галереей атриума, (16) для температуры в коридоре и (18) для вестибюлей и моллов не реализованы.",
+      "Температура дымового слоя определяется по упрощённому стационарному тепловому балансу с коэффициентом теплоотдачи α(T) по МР; полная формула (4) МР (с периметром слоя и экспоненциальным членом) не реализована — для ответственных объектов уточнить расчётом по полной методике.",
+      "Коэффициенты η = 0,9, r = 0,7 и площадь очага F = 2 м² — принятые допущения (МР их не задаёт), редактируются; Q_н = 13,8 МДж/кг и ψ_уд = 0,0145 кг/(м²·с) — прил. 1 МР, «мебель + бытовые изделия».",
     ],
   });
 }

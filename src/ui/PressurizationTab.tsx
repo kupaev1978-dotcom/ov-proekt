@@ -12,6 +12,7 @@ import type { ProjectData } from "../domain/projectService";
 import { deletePressCalc, savePressCalc } from "../domain/pressurizationService";
 import {
   MGN_DEFAULTS,
+  MGN_PROJECTION_AREAS_M2,
   PRESSURE_OBJECTS,
   PRESSURE_OBJECT_LABELS,
   PRESSURIZATION_SOURCE,
@@ -205,7 +206,9 @@ export default function PressurizationTab({
         <p className="muted small">
           Расчёт подпора в лестничные клетки, шахты лифтов, тамбуры-шлюзы, зоны безопасности МГН, переходные зоны
           и лифтовые холлы: перепад давления, расход через открытые двери и неплотности, тепловой напор, усилие
-          открывания двери, КИД. Параметры справочные и требуют сверки. Сохранённые расчёты попадают в отчёт.
+          открывания двери, КИД. Нормативные пределы и скорости сверены с СП 7.13130.2013, СП 59.13330.2020,
+          СП 1.13130.2020, ГОСТ Р 57327-2016 и МР к СП 7.13130.2013; коэффициенты μ и щели — допущения. Сохранённые
+          расчёты попадают в отчёт.
         </p>
         <div className="form-row">
           <label>
@@ -304,7 +307,7 @@ export default function PressurizationTab({
             />
           </div>
           <p className="muted small">
-            Значения справочные: {PRESSURIZATION_SOURCE}. КИД подбирается на сброс избытка расхода при закрытых
+            Нормативная основа: {PRESSURIZATION_SOURCE}. КИД подбирается на сброс избытка расхода при закрытых
             дверях; при нулевой производительности выдаётся рекомендация.
           </p>
         </details>
@@ -321,9 +324,11 @@ export default function PressurizationTab({
               <NumInput label="Ширина двери в зону, м" value={mgn.doorWidthM} onChange={(n) => updateMgn({ doorWidthM: n })} />
             </div>
             <p className="muted small">
-              Принятое допущение: площадь не менее {MGN_DEFAULTS.areaPerPlaceM2} м² на одно место для инвалида на кресле-коляске
-              и минимальные размеры {MGN_DEFAULTS.minWidthM} × {MGN_DEFAULTS.minWidthM} м. По СП 59.13330.2020 п. 6.2.26 площадь
-              определяется по таблице Б.2 и методике [5]; ширина двери ≥ 0,9 м — п. 6.1.5 (проверено).
+              Площадь по СП 1.13130.2020 п. 9.2.5 определяется по максимальному количеству МГН и площадям горизонтальных
+              проекций по методике [2] (приказ МЧС России от 14.11.2022 № 1140: М4 — {formatRu(MGN_PROJECTION_AREAS_M2.wheelchair, 2)} м²/чел.)
+              с учётом маневрирования; в расчёте принято консервативное допущение {MGN_DEFAULTS.areaPerPlaceM2} м² на место и
+              минимальные размеры {MGN_DEFAULTS.minWidthM} × {MGN_DEFAULTS.minWidthM} м. Ширина двери ≥ 0,9 м —
+              СП 59.13330.2020 п. 6.1.5 (проверено).
             </p>
             <div className="form-row">
               <Check label="У эвакуационного выхода / в лифтовом холле" checked={mgn.nearEvacuationExit} onChange={(b) => updateMgn({ nearEvacuationExit: b })} />

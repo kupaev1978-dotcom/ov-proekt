@@ -173,9 +173,9 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
       <section className="card">
         <h2>Дымоудаление</h2>
         <p className="muted small">
-          Расчёт по сценариям: помещение, коридор, атриум, паркинг, зона МГН. Методика — формулы конвективной
-          колонки, коридорная формула и кратность; параметры справочные и требуют сверки. Сохранённые расчёты
-          попадают в отчёт.
+          Расчёт по сценариям: помещение, коридор, атриум, паркинг, зона МГН. Методика сверена с МР к СП 7.13130.2013
+          (формулы (3), (7), (8), (17), высота факела и α(T)); коэффициенты η, r, площадь очага и подсосы через шахту —
+          принятые допущения. Сохранённые расчёты попадают в отчёт.
         </p>
         <div className="form-row">
           <label>
@@ -313,7 +313,7 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
           <NumInput label="Доля конвективной теплоты α_к" value={input.convectiveShare} onChange={(n) => update("convectiveShare", n)} />
           <NumInput label="Температура внутреннего воздуха, °C" value={input.ambientTempC} onChange={(n) => update("ambientTempC", n)} />
         </div>
-        <p className="muted small">Справочно: {SMOKE_SOURCE}. Значения по умолчанию — для проверки сценария, не норматив.</p>
+        <p className="muted small">Нормативная и методическая основа: {SMOKE_SOURCE}. Значения по умолчанию — для проверки сценария, редактируются.</p>
 
         <h3>Дымовые клапаны / дымоприёмники</h3>
         <div className="form-row">

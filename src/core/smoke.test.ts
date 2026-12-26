@@ -73,16 +73,21 @@ describe("дымоудаление из помещения", () => {
     const r = calcSmoke(baseInput());
     expect(r.ok).toBe(true);
     const v = r.value!;
-    expect(v.fireHeatKw).toBeCloseTo(435.87, 1);
-    expect(v.convectiveKw).toBeCloseTo(305.11, 1);
-    expect(v.massFlowKgS).toBeCloseTo(2.75, 1);
-    expect(v.smokeTempC).toBeGreaterThan(95);
-    expect(v.smokeTempC).toBeLessThan(115);
+    expect(v.fireHeatKw).toBeCloseTo(360.18, 1);
+    expect(v.convectiveKw).toBeCloseTo(252.13, 1);
+    expect(v.massFlowKgS).toBeCloseTo(2.52, 1);
+    expect(v.smokeTempC).toBeGreaterThan(85);
+    expect(v.smokeTempC).toBeLessThan(110);
     expect(v.densityKgM3).toBeCloseTo(353 / v.smokeTempK, 6);
     expect(v.volumeFlowM3h).toBeCloseTo((v.massFlowKgS * 3600) / v.densityKgM3, 3);
     expect(v.volumeFlowM3h).toBeGreaterThan(9000);
     expect(v.recommendedInlets).toBe(1);
     expect(v.plumeBranch).toBe("plume");
+  });
+
+  it("значения по умолчанию соответствуют приложению 1 МР («мебель + бытовые изделия»)", () => {
+    expect(SMOKE_DEFAULTS.heatOfCombustionKJkg).toBe(13800);
+    expect(SMOKE_DEFAULTS.burnRateKgM2s).toBe(0.0145);
   });
 
   it("подсосы увеличивают расход вентилятора и снижают его температуру", () => {

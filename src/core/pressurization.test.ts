@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { calcPressurization, type PressurizationInput } from "./pressurization";
-import { PRESSURIZATION_DEFAULTS, MGN_DEFAULTS } from "../norms/pressurization";
+import { PRESSURIZATION_DEFAULTS, MGN_DEFAULTS, MGN_PROJECTION_AREAS_M2 } from "../norms/pressurization";
 
 const baseInput = (over: Partial<PressurizationInput> = {}): PressurizationInput => ({
   objectType: "stairwell",
@@ -166,5 +166,17 @@ describe("чек-лист зоны безопасности МГН", () => {
     const v = calcPressurization(baseInput({ objectType: "mgnSafety", targetPressurePa: 60, mgn })).value!;
     // F = 60·2,52/2 + 20 = 95,6 Н > 50 Н
     expect(v.mgnChecklist.find((i) => i.code === "MGN_DOOR_FORCE")!.status).toBe("fail");
+  });
+
+  it("площади проекций МГН соответствуют методике № 1140 (прил. 2, п. 10, табл. П2.5)", () => {
+    expect(MGN_PROJECTION_AREAS_M2.wheelchair).toBe(0.96);
+    expect(MGN_PROJECTION_AREAS_M2.blindWithCane).toBe(0.4);
+    expect(MGN_PROJECTION_AREAS_M2.m3OneSupport).toBe(0.2);
+    expect(MGN_PROJECTION_AREAS_M2.m3TwoSupports).toBe(0.3);
+    expect(MGN_PROJECTION_AREAS_M2.elderlyFrail).toBe(0.2);
+    expect(MGN_PROJECTION_AREAS_M2.carriedOnStretcher).toBe(1.05);
+    expect(MGN_PROJECTION_AREAS_M2.carriedOnGurney).toBe(1.58);
+    const v = calcPressurization(baseInput({ objectType: "mgnSafety", targetPressurePa: 20, mgn })).value!;
+    expect(v.mgnChecklist.find((i) => i.code === "MGN_AREA")!.ref).toContain("9.2");
   });
 });

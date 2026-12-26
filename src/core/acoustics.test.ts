@@ -72,6 +72,19 @@ describe("акустика: октавный расчёт", () => {
     expect(ductAttenuationPerM(200, 4)).toBeGreaterThan(ductAttenuationPerM(1000, 4));
   });
 
+  it("затухание в воздуховодах соответствует таблице 7.1 СП 271 (круглое сечение)", () => {
+    // Полосы 63…8000 Гц; строки 75–200, 210–400, 410–800, 810–1600 мм.
+    expect(ductAttenuationPerM(200, 4)).toBeCloseTo(0.3, 6);
+    expect(ductAttenuationPerM(315, 0)).toBeCloseTo(0.06, 6);
+    expect(ductAttenuationPerM(315, 1)).toBeCloseTo(0.1, 6);
+    expect(ductAttenuationPerM(315, 4)).toBeCloseTo(0.2, 6);
+    expect(ductAttenuationPerM(500, 6)).toBeCloseTo(0.15, 6);
+    expect(ductAttenuationPerM(1000, 4)).toBeCloseTo(0.06, 6);
+    expect(ductAttenuationPerM(1600, 0)).toBeCloseTo(0.03, 6);
+    // Для диаметров свыше 1600 мм принята строка 810–1600 мм (допущение).
+    expect(ductAttenuationPerM(2000, 4)).toBeCloseTo(0.06, 6);
+  });
+
   it("без глушителя уровень выше предела, с глушителем — в пределах", () => {
     const noSilencer = calcSystemAcoustics(baseInput());
     expect(noSilencer.ok).toBe(true);
