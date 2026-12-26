@@ -633,3 +633,103 @@ button:disabled { opacity: 0.45; cursor: default; }
   .project-shell { display: block !important; }
   .app { padding-bottom: 0 !important; }
 }
+
+/* Акты сдачи инженерных сетей */
+.act-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.act-form-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  padding: 10px;
+  border-radius: 10px;
+}
+.act-form-card.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.act-form-title { font-weight: 600; font-size: 14px; }
+.act-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.act-notes { margin-top: 8px; font-size: 13px; }
+.act-notes summary { cursor: pointer; color: var(--muted); }
+.act-saved-list { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.act-saved-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.act-saved-list li.active { border-color: var(--accent); }
+.act-saved-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.act-saved-actions { display: flex; gap: 6px; }
+.act-title-field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: 14px; }
+.act-title-field input { max-width: 720px; }
+.act-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.act-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin: 10px 0; }
+.act-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-width: 0; }
+.act-field-wide { grid-column: 1 / -1; }
+.act-field-label { color: var(--muted); }
+.act-field-paragraph { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; font-size: 14px; }
+.act-field-paragraph input { flex: 1 1 200px; min-width: 120px; }
+.act-text { margin: 8px 0; font-size: 14px; }
+.act-text-bold { font-weight: 600; }
+.act-heading { margin: 16px 0 6px; font-size: 15px; }
+.act-table-block { margin: 12px 0; }
+.act-table td { white-space: normal; padding: 4px; vertical-align: middle; }
+.act-table input { width: 100%; min-width: 90px; padding: 5px 6px; font-size: 13px; }
+.act-table th { white-space: normal; vertical-align: bottom; font-size: 12px; min-width: 90px; }
+.act-table .act-role { min-width: 200px; white-space: normal; font-size: 12px; }
+.act-table .actions button { padding: 3px 7px; }
+
+.act-print-document { display: none; }
+@media print {
+  @page { size: A4; margin: 15mm; }
+  body.acts-print .app-header,
+  body.acts-print .side-nav,
+  body.acts-print .bottom-nav,
+  body.acts-print .project-head,
+  body.acts-print .stage-bar,
+  body.acts-print .back,
+  body.acts-print .no-print { display: none !important; }
+  body.acts-print .project-shell { display: block !important; }
+  body.acts-print .project-main { display: block !important; }
+  body.acts-print .app { padding: 0 !important; max-width: none !important; }
+  body.acts-print .act-print-document { display: block !important; }
+  .act-print-document { font-size: 10pt; color: #000; }
+  .act-print-document h1.act-doc-title {
+    font-size: 14pt;
+    text-align: center;
+    text-transform: uppercase;
+    margin: 0 0 6pt;
+  }
+  .act-doc-meta { font-size: 8pt; margin: 2pt 0; }
+  .act-print-document h3 { font-size: 10.5pt; margin: 10pt 0 4pt; page-break-after: avoid; }
+  .act-print-document p { margin: 3pt 0; }
+  .act-doc-fields { margin: 4pt 0; }
+  .act-doc-field { margin: 3pt 0; }
+  .act-doc-label { font-weight: 600; }
+  .act-doc-value { white-space: pre-wrap; }
+  .act-doc-note { font-size: 8pt; color: #333; }
+  .act-doc-table-block { margin: 6pt 0; }
+  .act-doc-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8pt; margin: 4pt 0; }
+  .act-doc-table th,
+  .act-doc-table td {
+    border: 1px solid #000;
+    padding: 3pt 4pt;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .act-doc-table th { background: #eee; font-weight: 600; }
+  .act-doc-table tr { page-break-inside: avoid; }
+}

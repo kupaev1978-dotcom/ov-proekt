@@ -21,6 +21,7 @@ import { ENGINE_VERSION } from "../core/result";
 import { DEMO_ROOMS } from "../demo/demoProject";
 import { createFullDemoProject } from "../demo/fullDemo";
 import AirTreatmentTab from "./AirTreatmentTab";
+import ActsTab from "./ActsTab";
 import AcousticsTab from "./AcousticsTab";
 import CatalogsTab from "./CatalogsTab";
 import Dashboard from "./Dashboard";
@@ -385,6 +386,7 @@ function ProjectView({
         {screen === "systems" && <SystemsTab data={data} />}
         {screen === "report" && <ReportView data={data} onOpenJournal={() => setScreen("journal")} />}
         {screen === "journal" && <JournalView data={data} onNavigate={(next) => setScreen(next)} />}
+        {screen === "acts" && <ActsTab data={data} onChanged={afterChange} />}
         {screen === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} onChanged={afterChange} />}
         {screen === "norms" && <NormsTab />}
 

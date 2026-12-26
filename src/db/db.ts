@@ -5,6 +5,7 @@ import type { AirScheme, HumidificationMode, RecoveryMode } from "../core/airHan
 import type { DuctSectionData } from "../core/ductNetwork";
 import type { CatalogKind, CatalogRecord } from "../catalog/schema";
 import type { ProjectDocForm } from "../domain/docForm";
+import type { SavedAct } from "../domain/acts";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
@@ -32,6 +33,8 @@ export interface ProjectRow {
   airHandling?: AirHandlingSettings;
   /** Оформление документации: титул, штамп, подписи, формы спецификации и ВОР. */
   docForm?: ProjectDocForm;
+  /** Сохранённые акты сдачи инженерных сетей. */
+  acts?: SavedAct[];
   createdAt: string;
   updatedAt: string;
   formatVersion: number;

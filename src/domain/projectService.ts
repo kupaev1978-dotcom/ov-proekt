@@ -1,4 +1,5 @@
 import { db, type AirHandlingSettings, type CalculationRow, type DuctNetworkRow, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow, type SelectionRow } from "../db/db";
+import type { SavedAct } from "./acts";
 import { summarizeBuilding, type BuildingSummary } from "./roomCalc";
 import type { RoomImportRoom } from "../io/roomImport";
 import { resolveClimate, type ClimateParams } from "../norms/climate";
@@ -51,6 +52,29 @@ export async function createProject(name: string, city?: string): Promise<string
 
 export async function updateProject(id: string, patch: Partial<ProjectRow>): Promise<void> {
   await db.projects.update(id, { ...patch, updatedAt: nowIso() });
+}
+
+/** Сохранить акт в проекте (создаёт или заменяет по id). */
+export async function saveProjectAct(projectId: string, act: SavedAct): Promise<SavedAct> {
+  const project = await db.projects.get(projectId);
+  if (!project) throw new Error("Проект не найден.");
+  const now = nowIso();
+  const saved: SavedAct = { ...act, updatedAt: now };
+  const acts = project.acts ? [...project.acts] : [];
+  const index = acts.findIndex((a) => a.id === act.id);
+  if (index >= 0) acts[index] = saved;
+  else acts.push(saved);
+  await db.projects.update(projectId, { acts, updatedAt: now });
+  return saved;
+}
+
+/** Удалить сохранённый акт из проекта. */
+export async function deleteProjectAct(projectId: string, actId: string): Promise<void> {
+  const project = await db.projects.get(projectId);
+  if (!project?.acts) return;
+  const acts = project.acts.filter((a) => a.id !== actId);
+  if (acts.length === project.acts.length) return;
+  await db.projects.update(projectId, { acts, updatedAt: nowIso() });
 }
 
 export async function updateBuilding(id: string, patch: Partial<BuildingRow>): Promise<void> {

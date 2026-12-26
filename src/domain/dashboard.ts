@@ -32,6 +32,7 @@ export type ProjectScreenId =
   | "engineering"
   | "report"
   | "journal"
+  | "acts"
   | "exchange"
   | "norms";
 
@@ -141,10 +142,11 @@ export const STAGES: StageDef[] = [
     id: "release",
     title: "Выпуск",
     shortTitle: "Выпуск",
-    hint: "Отчёт, журнал проверок, спецификация и ВОР, обмен и нормативы.",
+    hint: "Отчёт, журнал проверок, акты, спецификация и ВОР, обмен и нормативы.",
     screens: [
       { id: "report", title: "Отчёт" },
       { id: "journal", title: "Журнал проверок" },
+      { id: "acts", title: "Акты" },
       { id: "exchange", title: "Спецификация и обмен" },
       { id: "norms", title: "Нормативы" },
     ],
@@ -389,6 +391,8 @@ export function buildDashboard(data: ProjectData): DashboardModel {
           : journal.warnCount > 0
             ? `замечаний: ${journal.warnCount}`
             : "ок";
+      case "acts":
+        return data.project.acts && data.project.acts.length > 0 ? String(data.project.acts.length) : undefined;
       default:
         return undefined;
     }

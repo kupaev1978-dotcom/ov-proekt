@@ -24,6 +24,7 @@ describe("дашборд проекта и этапы", () => {
       "catalogs",
       "report",
       "journal",
+      "acts",
       "exchange",
       "norms",
     ];
@@ -45,9 +46,11 @@ describe("дашборд проекта и этапы", () => {
     expect(stageOfScreen("smoke")?.id).toBe("fire");
     expect(stageOfScreen("rooms")?.id).toBe("initial");
     expect(stageOfScreen("journal")?.id).toBe("release");
+    expect(stageOfScreen("acts")?.id).toBe("release");
     expect(stageOfScreen("dashboard")).toBeUndefined();
     expect(screenTitle("dashboard")).toBe("Дашборд");
     expect(screenTitle("journal")).toBe("Журнал проверок");
+    expect(screenTitle("acts")).toBe("Акты");
     expect(screenTitle("exchange")).toContain("обмен");
   });
 
