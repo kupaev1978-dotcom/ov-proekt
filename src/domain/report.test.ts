@@ -11,7 +11,7 @@ import { DEMO_CATALOGS } from "../catalog/demo";
 import { splitCandidatesFromCatalogs } from "./equipment";
 import { evaluateSplit } from "../core/hvac";
 import { defaultClimate } from "../norms/climate";
-import type { CalculationRow, DuctNetworkRow, FloorRow, RoomRow } from "../db/db";
+import type { CalculationRow, DuctNetworkRow, FloorRow, RoomRow, SelectionRow } from "../db/db";
 
 const floors: FloorRow[] = [
   { id: "f1", buildingId: "b1", number: 1, name: "1 этаж" },
@@ -254,7 +254,7 @@ describe("отчёт по кондиционированию", () => {
   const buildingSummary = summarizeBuilding(rooms, floors, climate);
   const candidate = splitCandidatesFromCatalogs(DEMO_CATALOGS)[0]!;
   const splitResult = evaluateSplit(candidate, { requiredCoolingKw: 2.0 });
-  const selectionRow = {
+  const selectionRow: SelectionRow = {
     id: "sel-hvac-1",
     projectId: "p1",
     kind: "split",
