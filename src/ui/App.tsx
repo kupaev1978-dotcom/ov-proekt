@@ -17,13 +17,14 @@ import { purposeLabel } from "../norms/purposes";
 import { formatRu } from "../core/units";
 import { ENGINE_VERSION } from "../core/result";
 import { DEMO_ROOMS } from "../demo/demoProject";
+import AirTreatmentTab from "./AirTreatmentTab";
 import LoadsTab from "./LoadsTab";
 import ReportView from "./ReportView";
 import RoomEdit from "./RoomEdit";
 import { PURPOSES } from "./purposes";
 
 type View = "home" | "project";
-type Tab = "rooms" | "import" | "systems" | "loads" | "report";
+type Tab = "rooms" | "import" | "systems" | "loads" | "air" | "report";
 
 export default function App() {
   const [view, setView] = useState<View>("home");
@@ -193,6 +194,7 @@ function ProjectView({
       <nav className="tabs">
         <button className={tab === "rooms" ? "active" : ""} onClick={() => setTab("rooms")}>Помещения</button>
         <button className={tab === "loads" ? "active" : ""} onClick={() => setTab("loads")}>Нагрузки</button>
+        <button className={tab === "air" ? "active" : ""} onClick={() => setTab("air")}>Воздух (i-d)</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
         <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
         <button className={tab === "report" ? "active" : ""} onClick={() => setTab("report")}>Отчёт</button>
@@ -202,6 +204,7 @@ function ProjectView({
         <RoomsTab data={data} onChanged={afterChange} />
       )}
       {tab === "loads" && <LoadsTab data={data} onChanged={afterChange} />}
+      {tab === "air" && <AirTreatmentTab data={data} onChanged={afterChange} />}
       {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
       {tab === "systems" && <SystemsTab data={data} />}
       {tab === "report" && <ReportView data={data} />}

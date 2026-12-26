@@ -1,4 +1,4 @@
-import { db, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow } from "../db/db";
+import { db, type AirHandlingSettings, type ProjectRow, type BuildingRow, type FloorRow, type RoomRow } from "../db/db";
 import { summarizeBuilding, type BuildingSummary } from "./roomCalc";
 import type { RoomImportRoom } from "../io/roomImport";
 import { resolveClimate, type ClimateParams } from "../norms/climate";
@@ -57,6 +57,11 @@ export async function updateProjectClimate(projectId: string, climate: ClimatePa
     climate,
     updatedAt: nowIso(),
   });
+}
+
+/** Сохранить настройки обработки приточного воздуха. */
+export async function updateProjectAirHandling(projectId: string, airHandling: AirHandlingSettings): Promise<void> {
+  await db.projects.update(projectId, { airHandling, updatedAt: nowIso() });
 }
 
 export async function getProjectData(projectId: string): Promise<ProjectData | null> {

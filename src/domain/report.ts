@@ -6,6 +6,15 @@ import { formatRu } from "../core/units";
 import { outsideAirPoint } from "../core/climate";
 import { DEFAULT_PRESSURE_PA } from "../core/id";
 import type { ClimateParams } from "../norms/climate";
+import type { AirHandlingSettings, RoomRow } from "../db/db";
+import type { AirPeriod } from "../core/airHandling";
+import {
+  AIR_PERIOD_LABELS,
+  AIR_SCHEME_LABELS,
+  HUMIDIFICATION_LABELS,
+  RECOVERY_MODE_LABELS,
+  calcRoomAirTreatment,
+} from "./airTreatment";
 
 export interface ReportRow {
   cells: string[];
@@ -252,6 +261,106 @@ export function buildLoadsReport(
     title: "Тепловлажностные нагрузки помещений",
     intro,
     table,
+    assumptions,
+    normatives,
+  };
+}
+
+export interface AirTreatmentReport {
+  title: string;
+  intro: string[];
+  tables: { title: string; rows: ReportRow[] }[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Отчёт по обработке приточного воздуха: холодный и тёплый периоды по помещениям. */
+export function buildAirTreatmentReport(
+  projectName: string,
+  rooms: RoomRow[],
+  climate: ClimateParams,
+  settings: AirHandlingSettings,
+): AirTreatmentReport {
+  const intro = [
+    `Объект: ${projectName}`,
+    `Схема обработки приточного воздуха: ${AIR_SCHEME_LABELS[settings.scheme]}`,
+    `Увлажнение: ${HUMIDIFICATION_LABELS[settings.humidification]}`,
+  ];
+  if (settings.scheme === "recuperation") {
+    intro.push(
+      `Рекуперация: КПД ${formatRu(settings.recoveryEfficiency * 100, 0)} %, режим — ${RECOVERY_MODE_LABELS[settings.recoveryMode]}`,
+    );
+  }
+  if (settings.scheme === "recirculation") {
+    intro.push(`Доля рециркуляции: ${formatRu(settings.recirculationShare * 100, 0)} %`);
+  }
+
+  const tables: { title: string; rows: ReportRow[] }[] = [];
+  const periods: AirPeriod[] = ["cold", "warm"];
+  for (const period of periods) {
+    const rows: ReportRow[] = [
+      {
+        cells: [
+          "№",
+          "Помещение",
+          "L, м³/ч",
+          "t_н, °C",
+          "t_пр, °C",
+          "d_пр, г/кг",
+          "Нагрев, кВт",
+          "Охлаждение, кВт",
+          "Влага, кг/ч",
+          "Рекуперация, кВт",
+        ],
+        kind: "header",
+      },
+    ];
+    for (const room of rooms) {
+      const r = calcRoomAirTreatment(room, climate, settings, period);
+      if (!r.ok || !r.value) continue;
+      const v = r.value;
+      const moistureText =
+        v.humidificationKgH > 0.005
+          ? `+${formatRu(v.humidificationKgH, 2)}`
+          : v.condensateKgH > 0.005
+            ? `−${formatRu(v.condensateKgH, 2)}`
+            : "—";
+      rows.push({
+        cells: [
+          room.number,
+          room.name,
+          formatRu(v.flowM3h, 0),
+          formatRu(v.outdoor.tC, 1),
+          formatRu(v.supply.tC, 1),
+          formatRu(v.supply.dKgKg * 1000, 2),
+          formatRu(v.heatingW / 1000, 2),
+          formatRu(v.coolingW / 1000, 2),
+          moistureText,
+          formatRu(v.recoveryW / 1000, 2),
+        ],
+        kind: "data",
+      });
+    }
+    tables.push({ title: AIR_PERIOD_LABELS[period], rows });
+  }
+
+  const assumptions = [
+    "Расчёт обработки воздуха выполнен по стационарным параметрам для холодного и тёплого периодов; переходный период — на экране приложения (принято +8 °C и φ = 70 %).",
+    "Температура приточного воздуха: холодный период — равна температуре помещения, тёплый период — ниже температуры помещения на 5 К; влагосодержание притока — из влажного баланса помещения при санитарной норме влажности.",
+    "Плотность воздуха принята 1,2 кг/м³; для нагревателей принят теплоноситель 95/70 °C, для охладителей — холодная вода 7/12 °C (справочно, проверить по проекту).",
+    "Расчёт является проектной оценкой и не заменяет подбор установки по каталогу производителя.",
+  ];
+
+  const normatives = [
+    "СП 60.13330.2020 «Отопление, вентиляция и кондиционирование воздуха» — обработка воздуха, рециркуляция, минимальная подача наружного воздуха.",
+    "СП 131.13330.2020 «Строительная климатология» — параметры наружного воздуха.",
+    "СанПиН 1.2.3685-21 — санитарные требования к параметрам микроклимата.",
+  ];
+
+  return {
+    title: "Обработка приточного воздуха",
+    intro,
+    tables,
     assumptions,
     normatives,
   };

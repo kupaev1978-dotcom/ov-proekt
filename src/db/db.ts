@@ -1,11 +1,23 @@
 import Dexie, { type Table } from "dexie";
 import type { ClimateParams } from "../norms/climate";
 import type { EnvelopeKind, Orientation } from "../core/heatLoss";
+import type { AirScheme, HumidificationMode, RecoveryMode } from "../core/airHandling";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
  * наполнение — по мере фаз дорожной карты.
  */
+
+/** Настройки обработки приточного воздуха (фаза 3), сохраняются в проекте. */
+export interface AirHandlingSettings {
+  scheme: AirScheme;
+  /** КПД рекуперации 0…1. */
+  recoveryEfficiency: number;
+  recoveryMode: RecoveryMode;
+  /** Доля рециркуляции 0…0.9. */
+  recirculationShare: number;
+  humidification: HumidificationMode;
+}
 
 export interface ProjectRow {
   id: string;
@@ -14,6 +26,7 @@ export interface ProjectRow {
   executor?: string;
   city?: string;
   climate?: ClimateParams;
+  airHandling?: AirHandlingSettings;
   createdAt: string;
   updatedAt: string;
   formatVersion: number;

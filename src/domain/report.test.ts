@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { buildAirExchangeReport, buildLoadsReport } from "./report";
+import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport } from "./report";
 import { summarizeBuilding } from "./roomCalc";
+import { DEFAULT_AIR_HANDLING } from "./airTreatment";
 import { defaultClimate } from "../norms/climate";
 import type { FloorRow, RoomRow } from "../db/db";
 
@@ -87,5 +88,35 @@ describe("отчёт по тепловлажностным нагрузкам", 
     expect(text).toContain("СП 50.13330");
     expect(text).toContain("СП 60.13330");
     expect(text).toContain("СанПиН 1.2.3685");
+  });
+});
+
+describe("отчёт по обработке приточного воздуха", () => {
+  const climate = defaultClimate();
+  const report = buildAirTreatmentReport("Тестовый объект", rooms, climate, DEFAULT_AIR_HANDLING);
+
+  it("заголовок, вводная и схема", () => {
+    expect(report.title).toBe("Обработка приточного воздуха");
+    expect(report.intro.some((s) => s.includes("Схема обработки"))).toBe(true);
+    expect(report.intro.some((s) => s.includes("Рекуперация"))).toBe(true);
+  });
+
+  it("две таблицы: холодный и тёплый периоды", () => {
+    expect(report.tables).toHaveLength(2);
+    expect(report.tables[0]!.title).toContain("Холодный");
+    expect(report.tables[1]!.title).toContain("Тёплый");
+  });
+
+  it("в таблицы попадают только помещения с приточным расходом", () => {
+    const warm = report.tables[1]!.rows;
+    expect(warm[0]!.kind).toBe("header");
+    expect(warm.some((r) => r.cells[0] === "101")).toBe(true);
+    expect(warm.some((r) => r.cells[0] === "102")).toBe(false);
+  });
+
+  it("допущения и нормативы не пусты", () => {
+    expect(report.assumptions.length).toBeGreaterThan(0);
+    expect(report.normatives.length).toBeGreaterThan(0);
+    expect(report.assumptions.some((a) => a.includes("проектной оценкой"))).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 import type { ProjectData } from "../domain/projectService";
-import { buildAirExchangeReport, buildLoadsReport, type ReportRow } from "../domain/report";
+import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport, type ReportRow } from "../domain/report";
+import { resolveAirHandling } from "../domain/airTreatment";
 import { ENGINE_VERSION } from "../core/result";
 
 function Table({ rows }: { rows: ReportRow[] }) {
@@ -25,8 +26,14 @@ function unique(list: string[]): string[] {
 export default function ReportView({ data }: { data: ProjectData }) {
   const air = buildAirExchangeReport(data.project.name, data.summary, data.floors);
   const loads = buildLoadsReport(data.project.name, data.summary, data.climate);
-  const assumptions = unique([...air.assumptions, ...loads.assumptions]);
-  const normatives = unique([...air.normatives, ...loads.normatives]);
+  const airTreatment = buildAirTreatmentReport(
+    data.project.name,
+    data.rooms,
+    data.climate,
+    resolveAirHandling(data.project),
+  );
+  const assumptions = unique([...air.assumptions, ...loads.assumptions, ...airTreatment.assumptions]);
+  const normatives = unique([...air.normatives, ...loads.normatives, ...airTreatment.normatives]);
 
   return (
     <section className="card report">
@@ -66,14 +73,27 @@ export default function ReportView({ data }: { data: ProjectData }) {
         </ul>
         <Table rows={loads.table} />
 
-        <h2>5. Принятые допущения и предупреждения</h2>
+        <h2>5. Обработка приточного воздуха</h2>
+        <ul>
+          {airTreatment.intro.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+        {airTreatment.tables.map((t) => (
+          <div key={t.title}>
+            <h3>{t.title}</h3>
+            <Table rows={t.rows} />
+          </div>
+        ))}
+
+        <h2>6. Принятые допущения и предупреждения</h2>
         <ul>
           {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>6. Нормативная база</h2>
+        <h2>7. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
             <li key={i}>{n}</li>
