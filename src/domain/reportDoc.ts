@@ -1,0 +1,162 @@
+/**
+ * Сборка структуры документа Word (.docx) «Отчёт по проекту» из готовых разделов отчёта (фаза 9).
+ */
+
+import { ENGINE_VERSION } from "../core/result";
+import type { DocBlock } from "../io/docx";
+import { resolveAirHandling } from "./airTreatment";
+import type { ProjectData } from "./projectService";
+import {
+  buildAirExchangeReport,
+  buildAirTreatmentReport,
+  buildEquipmentReport,
+  buildHvacReport,
+  buildLoadsReport,
+  buildNetworkReport,
+  buildPressurizationReport,
+  buildSmokeReport,
+  type ReportRow,
+} from "./report";
+
+function unique(list: string[]): string[] {
+  return [...new Set(list)];
+}
+
+function rowTable(rows: ReportRow[]): DocBlock {
+  return { type: "table", rows: rows.map((r) => r.cells), header: rows[0]?.kind !== "data" };
+}
+
+function pushLines(blocks: DocBlock[], lines: string[]): void {
+  for (const line of lines) blocks.push({ type: "paragraph", text: line });
+}
+
+export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
+  const blocks: DocBlock[] = [];
+
+  const air = buildAirExchangeReport(data.project.name, data.summary, data.floors);
+  const loads = buildLoadsReport(data.project.name, data.summary, data.climate);
+  const airTreatment = buildAirTreatmentReport(data.project.name, data.rooms, data.climate, resolveAirHandling(data.project));
+  const networkReport = buildNetworkReport(data.project.name, data.networks, data.rooms);
+  const equipmentReport = buildEquipmentReport(data.selections);
+  const smokeReport = buildSmokeReport(data.smokeCalcs);
+  const pressReport = buildPressurizationReport(data.pressCalcs);
+  const hvacReport = buildHvacReport(data.selections, data.summary);
+
+  blocks.push({
+    type: "title",
+    text: "Отчёт по проекту",
+    subtitle: `${data.project.name}${data.project.city ? `, ${data.project.city}` : ""} · ОВ-Проект, ядро ${ENGINE_VERSION} · ${new Date().toLocaleDateString("ru-RU")}`,
+  });
+
+  blocks.push({ type: "heading", text: "1. Общие сведения" });
+  pushLines(blocks, air.intro);
+
+  blocks.push({ type: "heading", text: "2. Расчётные расходы по помещениям" });
+  blocks.push(rowTable(air.table));
+
+  blocks.push({ type: "heading", text: "3. Сводка по системам" });
+  blocks.push(rowTable(air.systemTable));
+
+  blocks.push({ type: "heading", text: "4. Тепловлажностные нагрузки" });
+  pushLines(blocks, loads.intro);
+  blocks.push(rowTable(loads.table));
+
+  blocks.push({ type: "heading", text: "5. Обработка приточного воздуха" });
+  pushLines(blocks, airTreatment.intro);
+  for (const t of airTreatment.tables) {
+    blocks.push({ type: "heading", text: t.title, level: 2 });
+    blocks.push(rowTable(t.rows));
+  }
+
+  blocks.push({ type: "heading", text: "6. Аэродинамический расчёт сети воздуховодов" });
+  if (networkReport.entries.length === 0) {
+    blocks.push({ type: "paragraph", text: "Сети воздуховодов для систем не созданы." });
+  } else {
+    for (const entry of networkReport.entries) {
+      blocks.push({ type: "heading", text: entry.title, level: 2 });
+      pushLines(blocks, entry.intro.slice(1));
+      blocks.push(rowTable(entry.sectionRows));
+      blocks.push({ type: "heading", text: `Увязка ветвей — ${entry.title}`, level: 2 });
+      blocks.push(rowTable(entry.mismatchRows));
+    }
+  }
+
+  blocks.push({ type: "heading", text: "7. Дымоудаление" });
+  if (smokeReport.entries.length === 0) {
+    blocks.push({ type: "paragraph", text: "Расчёты дымоудаления не выполнялись." });
+  } else {
+    for (const entry of smokeReport.entries) {
+      blocks.push({ type: "heading", text: entry.title, level: 2 });
+      pushLines(blocks, entry.intro);
+      blocks.push(rowTable(entry.paramsRows));
+      blocks.push({ type: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push(rowTable(entry.checksRows));
+    }
+  }
+
+  blocks.push({ type: "heading", text: "8. Подпор воздуха и зоны МГН" });
+  if (pressReport.entries.length === 0) {
+    blocks.push({ type: "paragraph", text: "Расчёты подпора воздуха не выполнялись." });
+  } else {
+    for (const entry of pressReport.entries) {
+      blocks.push({ type: "heading", text: entry.title, level: 2 });
+      pushLines(blocks, entry.intro);
+      blocks.push(rowTable(entry.paramsRows));
+      blocks.push({ type: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push(rowTable(entry.checksRows));
+      if (entry.mgnRows.length > 1) {
+        blocks.push({ type: "heading", text: `Чек-лист зоны безопасности МГН — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.mgnRows));
+      }
+    }
+  }
+
+  blocks.push({ type: "heading", text: "9. Кондиционирование и холодоснабжение" });
+  pushLines(blocks, hvacReport.intro);
+  for (const t of hvacReport.tables) {
+    blocks.push({ type: "heading", text: t.title, level: 2 });
+    blocks.push(rowTable(t.rows));
+  }
+
+  blocks.push({ type: "heading", text: "10. Подбор оборудования" });
+  if (equipmentReport.tables.length === 0) {
+    blocks.push({ type: "paragraph", text: "Подбор оборудования не выполнялся." });
+  } else {
+    pushLines(blocks, equipmentReport.intro);
+    for (const t of equipmentReport.tables) {
+      blocks.push({ type: "heading", text: t.title, level: 2 });
+      blocks.push(rowTable(t.rows));
+    }
+  }
+
+  const assumptions = unique([
+    ...air.assumptions,
+    ...loads.assumptions,
+    ...airTreatment.assumptions,
+    ...networkReport.assumptions,
+    ...equipmentReport.assumptions,
+    ...smokeReport.assumptions,
+    ...pressReport.assumptions,
+    ...hvacReport.assumptions,
+  ]);
+  blocks.push({ type: "heading", text: "11. Принятые допущения и предупреждения" });
+  for (const a of assumptions) blocks.push({ type: "paragraph", text: `— ${a}`, small: true });
+
+  const normatives = unique([
+    ...air.normatives,
+    ...loads.normatives,
+    ...airTreatment.normatives,
+    ...networkReport.normatives,
+    ...equipmentReport.normatives,
+    ...smokeReport.normatives,
+    ...pressReport.normatives,
+    ...hvacReport.normatives,
+  ]);
+  blocks.push({ type: "heading", text: "12. Нормативная база" });
+  for (const n of normatives) blocks.push({ type: "paragraph", text: `— ${n}`, small: true });
+
+  blocks.push({ type: "paragraph", text: "Разработал: ______________________", bold: false });
+  blocks.push({ type: "paragraph", text: "Проверил: ______________________" });
+
+  return blocks;
+}

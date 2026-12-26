@@ -1,0 +1,764 @@
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import type { RevisionRow } from "../db/db";
+import { formatRu } from "../core/units";
+import { buildDocx } from "../io/docx";
+import { writeXlsx } from "../io/xlsxWrite";
+import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
+import {
+  buildSnapshot,
+  diffSnapshots,
+  exportProjectJson,
+  exportProjectZip,
+  getMetrics,
+  importSnapshot,
+  listRevisions,
+  parseProjectJson,
+  parseProjectZip,
+  parseRevisionContent,
+  saveRevision,
+  type EntityChanges,
+  type RevisionContent,
+  type SnapshotDiff,
+} from "../domain/projectSnapshot";
+import type { ProjectData } from "../domain/projectService";
+import { buildProjectDocBlocks } from "../domain/reportDoc";
+import { runSensitivity, type SensitivityRow } from "../domain/sensitivity";
+import { buildSpecification, specToTable, vorToTable } from "../domain/specification";
+
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const ZIP_MIME = "application/zip";
+
+function fileSlug(name: string): string {
+  const base = name
+    .trim()
+    .replace(/[\\/:*?"<>|\s]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return base || "project";
+}
+
+function downloadBytes(fileName: string, bytes: Uint8Array, mime: string): void {
+  const blob = new Blob([bytes as unknown as BlobPart], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function downloadText(fileName: string, text: string, mime: string): void {
+  downloadBytes(fileName, new TextEncoder().encode(text), mime);
+}
+
+function digitsForUnit(unit: string): number {
+  if (unit === "кг/с") return 3;
+  if (unit === "Па") return 1;
+  if (unit === "кВт") return 2;
+  if (unit === "шт.") return 0;
+  return 0;
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+type SubTab = "export" | "spec" | "revisions" | "transfer" | "sensitivity";
+
+const SUB_TABS: { id: SubTab; label: string }[] = [
+  { id: "export", label: "Экспорт" },
+  { id: "spec", label: "Спецификация и ВОР" },
+  { id: "revisions", label: "Ревизии" },
+  { id: "transfer", label: "Обмен проектом" },
+  { id: "sensitivity", label: "Чувствительность" },
+];
+
+export default function ExchangeTab({
+  data,
+  onImported,
+}: {
+  data: ProjectData;
+  onImported: (projectId: string) => void;
+}) {
+  const [sub, setSub] = useState<SubTab>("export");
+  return (
+    <>
+      <section className="card">
+        <h2>Отчётность, спецификация и обмен</h2>
+        <p className="muted small">
+          Документы Word (.docx) и книги Excel (.xlsx) формируются прямо в браузере без внешних библиотек. PDF — через
+          системное окно печати на вкладке «Отчёт» (A4).
+        </p>
+        <div className="tabs">
+          {SUB_TABS.map((t) => (
+            <button key={t.id} className={sub === t.id ? "active" : ""} onClick={() => setSub(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </section>
+      {sub === "export" && <ExportPanel data={data} />}
+      {sub === "spec" && <SpecPanel data={data} />}
+      {sub === "revisions" && <RevisionsPanel data={data} />}
+      {sub === "transfer" && <TransferPanel data={data} onImported={onImported} />}
+      {sub === "sensitivity" && <SensitivityPanel data={data} />}
+    </>
+  );
+}
+
+function ExportPanel({ data }: { data: ProjectData }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const slug = fileSlug(data.project.name);
+
+  const saveWord = () => {
+    setError(null);
+    setMessage(null);
+    try {
+      const bytes = buildDocx(buildProjectDocBlocks(data));
+      const fileName = `ov-proekt-${slug}-report.docx`;
+      downloadBytes(fileName, bytes, DOCX_MIME);
+      setMessage(`Документ Word сформирован: ${fileName}`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const saveExcel = () => {
+    setError(null);
+    setMessage(null);
+    try {
+      const bytes = writeXlsx(buildWorkbookSheets(data));
+      const fileName = `ov-proekt-${slug}-report.xlsx`;
+      downloadBytes(fileName, bytes, XLSX_MIME);
+      setMessage(`Книга Excel сформирована: ${fileName}`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <section className="card">
+      <h2>Экспорт отчёта</h2>
+      <p className="muted small">
+        Word содержит полный отчёт по разделам (воздухообмен, нагрузки, обработка воздуха, сети, дымоудаление, подпор,
+        кондиционирование, подбор оборудования, допущения, нормативы). Excel — книгу с листами по разделам, включая
+        спецификацию и ВОР.
+      </p>
+      <div className="form-row">
+        <button className="primary" onClick={saveWord}>
+          Скачать отчёт Word (.docx)
+        </button>
+        <button className="primary" onClick={saveExcel}>
+          Скачать книгу Excel (.xlsx)
+        </button>
+      </div>
+      {message && <p className="ok">{message}</p>}
+      {error && <p className="warn">{error}</p>}
+      <h3>PDF</h3>
+      <p className="muted">
+        PDF формируется через печать браузера: откройте вкладку «Отчёт» и нажмите «Печать / PDF (A4)», затем выберите
+        «Сохранить в PDF». Для полного документа используйте «Сохранить в файл» в системном окне печати.
+      </p>
+    </section>
+  );
+}
+
+function SpecPanel({ data }: { data: ProjectData }) {
+  const spec = useMemo(() => buildSpecification(data), [data]);
+  const specTable = useMemo(() => specToTable(spec.items), [spec]);
+  const vorTable = useMemo(() => vorToTable(spec.vor), [spec]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const slug = fileSlug(data.project.name);
+
+  const saveWord = () => {
+    setError(null);
+    setMessage(null);
+    try {
+      const bytes = buildDocx(buildSpecDocBlocks(data));
+      const fileName = `ov-proekt-${slug}-spec.docx`;
+      downloadBytes(fileName, bytes, DOCX_MIME);
+      setMessage(`Документ Word сформирован: ${fileName}`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const saveExcel = () => {
+    setError(null);
+    setMessage(null);
+    try {
+      const bytes = writeXlsx(buildSpecSheets(spec));
+      const fileName = `ov-proekt-${slug}-spec.xlsx`;
+      downloadBytes(fileName, bytes, XLSX_MIME);
+      setMessage(`Книга Excel сформирована: ${fileName}`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <>
+      <section className="card">
+        <h2>Спецификация оборудования и ведомость объёмов работ</h2>
+        <p className="muted small">
+          Спецификация собирается из сохранённых подборов оборудования, расчётов дымоудаления и подпора, а также из сетей
+          воздуховодов проекта. Позиции из демонстрационного каталога помечены «демо».
+        </p>
+        <div className="form-row">
+          <button className="primary" onClick={saveWord}>
+            Скачать Word (.docx)
+          </button>
+          <button className="primary" onClick={saveExcel}>
+            Скачать Excel (.xlsx)
+          </button>
+        </div>
+        {message && <p className="ok">{message}</p>}
+        {error && <p className="warn">{error}</p>}
+        <ul className="issues">
+          {spec.notes.map((n, i) => (
+            <li key={i}>{n}</li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="card">
+        <h3>Спецификация оборудования</h3>
+        {spec.items.length === 0 ? (
+          <p className="muted">
+            Позиции не сформированы: выполните подборы оборудования и создайте сети воздуховодов.
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  {(specTable[0] ?? []).map((h, i) => (
+                    <th key={i}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {specTable.slice(1).map((row, ri) => (
+                  <tr key={ri}>
+                    {row.map((c, ci) => (
+                      <td key={ci} className={ci === 1 || ci === 6 ? "basis" : ""}>
+                        {c}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h3>Ведомость объёмов работ</h3>
+        {spec.vor.length === 0 ? (
+          <p className="muted">Работы не определены — нет позиций спецификации.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  {(vorTable[0] ?? []).map((h, i) => (
+                    <th key={i}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {vorTable.slice(1).map((row, ri) => (
+                  <tr key={ri}>
+                    {row.map((c, ci) => (
+                      <td key={ci} className={ci === 0 ? "basis" : ""}>
+                        {c}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function EntityChangeLists({ title, changes }: { title: string; changes: EntityChanges }) {
+  const total = changes.added.length + changes.removed.length + changes.changed.length;
+  if (total === 0) return null;
+  return (
+    <div>
+      <h3>{title}</h3>
+      {changes.added.length > 0 && (
+        <>
+          <p className="ok">Добавлено ({changes.added.length}):</p>
+          <ul className="issues">
+            {changes.added.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {changes.removed.length > 0 && (
+        <>
+          <p className="warn">Удалено ({changes.removed.length}):</p>
+          <ul className="issues">
+            {changes.removed.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {changes.changed.length > 0 && (
+        <>
+          <p className="muted">Изменено ({changes.changed.length}):</p>
+          <ul className="issues">
+            {changes.changed.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function DiffView({ diff }: { diff: SnapshotDiff }) {
+  if (!diff.hasChanges) {
+    return <p className="ok">Изменений между выбранными состояниями не найдено.</p>;
+  }
+  return (
+    <div>
+      {diff.metrics.length > 0 && (
+        <>
+          <h3>Изменение сводных показателей</h3>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Показатель</th>
+                  <th>Было</th>
+                  <th>Стало</th>
+                  <th>Изменение</th>
+                  <th>Δ, %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {diff.metrics.map((m) => {
+                  const digits = digitsForUnit(m.unit);
+                  return (
+                    <tr key={m.key}>
+                      <td>{m.label}</td>
+                      <td>
+                        {formatRu(m.before, digits)} {m.unit}
+                      </td>
+                      <td>
+                        {formatRu(m.after, digits)} {m.unit}
+                      </td>
+                      <td>
+                        {m.delta > 0 ? "+" : ""}
+                        {formatRu(m.delta, digits)} {m.unit}
+                      </td>
+                      <td>{m.deltaPct === null ? "—" : `${m.deltaPct > 0 ? "+" : ""}${formatRu(m.deltaPct, 1)} %`}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <EntityChangeLists
+        title="Помещения"
+        changes={{ added: diff.rooms.added, removed: diff.rooms.removed, changed: diff.rooms.changed }}
+      />
+      {diff.rooms.details.length > 0 && (
+        <div>
+          <h3>Изменения по помещениям</h3>
+          {diff.rooms.details.map((d) => (
+            <div key={d.roomId}>
+              <p>
+                <strong>{d.label}</strong>
+              </p>
+              <ul className="issues">
+                {d.changes.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+      <EntityChangeLists title="Сети воздуховодов" changes={diff.networks} />
+      <EntityChangeLists title="Сохранённые подборы" changes={diff.selections} />
+      <EntityChangeLists title="Расчёты дымоудаления" changes={diff.smokeCalcs} />
+      <EntityChangeLists title="Расчёты подпора" changes={diff.pressCalcs} />
+    </div>
+  );
+}
+
+function RevisionsPanel({ data }: { data: ProjectData }) {
+  const [revisions, setRevisions] = useState<RevisionRow[]>([]);
+  const [comment, setComment] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [compareA, setCompareA] = useState("current");
+  const [compareB, setCompareB] = useState("current");
+  const [diff, setDiff] = useState<SnapshotDiff | null>(null);
+  const [compareNote, setCompareNote] = useState<string | null>(null);
+
+  const projectId = data.project.id;
+  const refresh = useCallback(async () => {
+    const list = await listRevisions(projectId);
+    setRevisions(list);
+    return list;
+  }, [projectId]);
+
+  useEffect(() => {
+    let alive = true;
+    void listRevisions(projectId).then((list) => {
+      if (!alive) return;
+      setRevisions(list);
+      const first = list[0];
+      setCompareA((prev) => (prev === "current" && first ? first.id : prev));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [projectId]);
+
+  const save = async () => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const row = await saveRevision(projectId, data, comment);
+      await refresh();
+      setComment("");
+      setMessage(`Ревизия №${row.number} сохранена. SHA-256: ${row.inputHash}`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sideLabel = (value: string): string => {
+    if (value === "current") return "текущее состояние";
+    const row = revisions.find((r) => r.id === value);
+    return row ? `ревизия №${row.number}` : "—";
+  };
+
+  const resolveSide = (value: string): RevisionContent | null => {
+    if (value === "current") return { snapshot: buildSnapshot(data), metrics: getMetrics(data) };
+    const row = revisions.find((r) => r.id === value);
+    return row ? parseRevisionContent(row) : null;
+  };
+
+  const compare = () => {
+    setError(null);
+    setDiff(null);
+    setCompareNote(null);
+    if (compareA === compareB) {
+      setError("Выберите два разных состояния для сравнения.");
+      return;
+    }
+    const a = resolveSide(compareA);
+    const b = resolveSide(compareB);
+    if (!a || !b) {
+      setError("Не удалось прочитать выбранную ревизию.");
+      return;
+    }
+    setDiff(diffSnapshots(a.snapshot, b.snapshot, a.metrics, b.metrics));
+    setCompareNote(`Сравнение: A — ${sideLabel(compareA)}; B — ${sideLabel(compareB)}.`);
+  };
+
+  const options = (value: string) => (
+    <>
+      <option value="current">Текущее состояние</option>
+      {revisions.map((r) => (
+        <option key={r.id} value={r.id}>
+          Ревизия №{r.number} от {new Date(r.createdAt).toLocaleString("ru-RU")}
+        </option>
+      ))}
+      {revisions.every((r) => r.id !== value) && value !== "current" && <option value={value}>Ревизия</option>}
+    </>
+  );
+
+  return (
+    <>
+      <section className="card">
+        <h2>Ревизии проекта</h2>
+        <p className="muted small">
+          Ревизия — снимок проекта с контрольной суммой SHA-256 канонического JSON. По ревизиям можно сравнить
+          показатели и состав помещений, сетей, подборов и расчётов.
+        </p>
+        <div className="form-row">
+          <label>
+            Комментарий к ревизии
+            <input
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Например: после изменения теплоизоляции"
+            />
+          </label>
+          <button className="primary" disabled={busy} onClick={() => void save()}>
+            Сохранить ревизию
+          </button>
+        </div>
+        {message && <p className="ok">{message}</p>}
+        {error && <p className="warn">{error}</p>}
+        {revisions.length === 0 ? (
+          <p className="muted">Ревизий пока нет — сохраните первую.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>№</th>
+                  <th>Дата</th>
+                  <th>Комментарий</th>
+                  <th>SHA-256</th>
+                  <th>Сравнить</th>
+                </tr>
+              </thead>
+              <tbody>
+                {revisions.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.number}</td>
+                    <td>{new Date(r.createdAt).toLocaleString("ru-RU")}</td>
+                    <td className="basis">{r.comment ?? "—"}</td>
+                    <td>
+                      <code title={r.inputHash}>{r.inputHash.slice(0, 12)}…</code>
+                    </td>
+                    <td className="actions">
+                      <button
+                        title="Выбрать как A"
+                        className={compareA === r.id ? "active" : ""}
+                        onClick={() => setCompareA(r.id)}
+                      >
+                        A
+                      </button>
+                      <button
+                        title="Выбрать как B"
+                        className={compareB === r.id ? "active" : ""}
+                        onClick={() => setCompareB(r.id)}
+                      >
+                        B
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h3>Сравнение ревизий</h3>
+        <div className="form-row">
+          <label>
+            Состояние A
+            <select value={compareA} onChange={(e) => setCompareA(e.target.value)}>
+              {options(compareA)}
+            </select>
+          </label>
+          <label>
+            Состояние B
+            <select value={compareB} onChange={(e) => setCompareB(e.target.value)}>
+              {options(compareB)}
+            </select>
+          </label>
+          <button className="primary" onClick={compare}>
+            Сравнить
+          </button>
+        </div>
+        {compareNote && <p className="muted small">{compareNote}</p>}
+        {diff && <DiffView diff={diff} />}
+      </section>
+    </>
+  );
+}
+
+function TransferPanel({ data, onImported }: { data: ProjectData; onImported: (projectId: string) => void }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const saveZip = async () => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const res = await exportProjectZip(data);
+      downloadBytes(res.fileName, res.bytes, ZIP_MIME);
+      setMessage(
+        `Архив проекта сформирован: ${res.fileName} (SHA-256 данных: ${res.checksum.slice(0, 16)}…).`,
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveJson = async () => {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const res = await exportProjectJson(data);
+      downloadText(res.fileName, res.content, "application/json");
+      setMessage(`Файл проекта сформирован: ${res.fileName} (SHA-256 данных: ${res.checksum.slice(0, 16)}…).`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+      const isZip =
+        file.name.toLowerCase().endsWith(".zip") ||
+        (head.length === 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04);
+      const parsed = isZip ? await parseProjectZip(buf) : await parseProjectJson(new TextDecoder().decode(buf));
+      const newProjectId = await importSnapshot(parsed.snapshot);
+      setBusy(false);
+      setMessage(
+        `Проект «${parsed.snapshot.project.name}» импортирован как новый проект (помещений: ${parsed.snapshot.rooms.length}).`,
+      );
+      onImported(newProjectId);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    } finally {
+      input.value = "";
+    }
+  };
+
+  return (
+    <>
+      <section className="card">
+        <h2>Экспорт проекта</h2>
+        <p className="muted small">
+          ZIP-архив содержит manifest.json с контрольными суммами SHA-256 и project.json — полный снимок проекта (проект,
+          корпус, этажи, помещения, сети, подборы, расчёты дымоудаления и подпора). JSON — тот же снимок одним файлом.
+        </p>
+        <div className="form-row">
+          <button className="primary" disabled={busy} onClick={() => void saveZip()}>
+            Скачать проект ZIP (.zip)
+          </button>
+          <button disabled={busy} onClick={() => void saveJson()}>
+            Скачать проект JSON (.json)
+          </button>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Импорт проекта</h2>
+        <p className="muted small">
+          Импорт проверяет формат, контрольную сумму SHA-256 снимка и целостность файлов архива по manifest.json. Проект
+          создаётся как новый (текущий проект не изменяется) и сразу открывается.
+        </p>
+        <label>
+          Файл проекта (.zip или .json)
+          <input
+            type="file"
+            accept=".zip,.json,application/zip,application/json"
+            disabled={busy}
+            onChange={(e) => void handleFile(e)}
+          />
+        </label>
+        {busy && <p className="muted">Обработка файла…</p>}
+        {message && <p className="ok">{message}</p>}
+        {error && <p className="warn">{error}</p>}
+      </section>
+    </>
+  );
+}
+
+function SensitivityPanel({ data }: { data: ProjectData }) {
+  const [rows, setRows] = useState<SensitivityRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = () => {
+    setError(null);
+    try {
+      setRows(runSensitivity(data));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <section className="card">
+      <h2>Анализ чувствительности</h2>
+      <p className="muted small">
+        Односторонняя оценка «что если»: исходные данные отклоняются на заданный процент при прочих равных. Результат —
+        ориентир для выбора запасов, он не заменяет пересчёт и не является нормативным требованием.
+      </p>
+      <button className="primary" onClick={run}>
+        Выполнить расчёт
+      </button>
+      {error && <p className="warn">{error}</p>}
+      {rows !== null && rows.length === 0 && (
+        <p className="muted">Нет данных для анализа: добавьте помещения с расходами, сети, расчёты дымоудаления или подпора.</p>
+      )}
+      {rows !== null && rows.length > 0 && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Группа</th>
+                <th>Фактор</th>
+                <th>Показатель</th>
+                <th>Было</th>
+                <th>Стало</th>
+                <th>Δ, %</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => {
+                const digits = digitsForUnit(r.unit);
+                return (
+                  <tr key={i}>
+                    <td>{r.group}</td>
+                    <td className="basis">{r.factor}</td>
+                    <td>{r.metric}</td>
+                    <td>
+                      {formatRu(r.before, digits)} {r.unit}
+                    </td>
+                    <td>
+                      {formatRu(r.after, digits)} {r.unit}
+                    </td>
+                    <td>{r.deltaPct === null ? "—" : `${r.deltaPct > 0 ? "+" : ""}${formatRu(r.deltaPct, 1)} %`}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

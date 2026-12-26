@@ -1,0 +1,53 @@
+import { describe, it, expect } from "vitest";
+import { parseXlsxRows } from "../io/xlsx";
+import { writeXlsx } from "../io/xlsxWrite";
+import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "./projectExport";
+import { buildProjectDocBlocks } from "./reportDoc";
+import { buildSpecification } from "./specification";
+import { makeArrayBuffer, makeTestProjectData } from "./testFixture";
+
+describe("документы отчётности", () => {
+  it("Word-отчёт содержит титул, разделы, таблицы и допущения", () => {
+    const data = makeTestProjectData();
+    const blocks = buildProjectDocBlocks(data);
+    expect(blocks[0]).toMatchObject({ type: "title", text: "Отчёт по проекту" });
+    const headings = blocks.filter((b) => b.type === "heading").map((b) => (b.type === "heading" ? b.text : ""));
+    expect(headings).toContain("1. Общие сведения");
+    expect(headings).toContain("11. Принятые допущения и предупреждения");
+    expect(headings).toContain("12. Нормативная база");
+    expect(blocks.some((b) => b.type === "table")).toBe(true);
+    expect(blocks.some((b) => b.type === "paragraph" && b.text.includes("требует сверки"))).toBe(true);
+  });
+
+  it("Word-спецификация содержит таблицу спецификации и ВОР", () => {
+    const data = makeTestProjectData();
+    const blocks = buildSpecDocBlocks(data);
+    expect(blocks[0]).toMatchObject({ type: "title" });
+    const headings = blocks.filter((b) => b.type === "heading").map((b) => (b.type === "heading" ? b.text : ""));
+    expect(headings).toContain("1. Спецификация оборудования");
+    expect(headings).toContain("2. Ведомость объёмов работ");
+  });
+
+  it("книга Excel содержит листы разделов и открывается парсером", async () => {
+    const data = makeTestProjectData();
+    const sheets = buildWorkbookSheets(data);
+    const names = sheets.map((s) => s.name);
+    expect(names).toContain("Сводка");
+    expect(names).toContain("Помещения");
+    expect(names).toContain("Нагрузки");
+    expect(names).toContain("Спецификация");
+    expect(names).toContain("ВОР");
+    const roomsSheet = sheets.find((s) => s.name === "Помещения");
+    expect(roomsSheet?.rows).toHaveLength(3); // шапка + 2 помещения
+
+    const bytes = writeXlsx(sheets);
+    const parsed = await parseXlsxRows(makeArrayBuffer(bytes));
+    expect(parsed[0]?.[0]).toContain("сводка");
+  });
+
+  it("листы спецификации формируются для пустого и заполненного проекта", () => {
+    const empty = buildSpecSheets(buildSpecification({ networks: [], selections: [], smokeCalcs: [], pressCalcs: [] }));
+    expect(empty.map((s) => s.name)).toEqual(["Спецификация", "ВОР"]);
+    expect(empty[0]?.rows.length).toBeGreaterThan(1);
+  });
+});

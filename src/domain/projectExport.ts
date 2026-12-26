@@ -1,0 +1,403 @@
+/**
+ * Экспорт проекта в Word и Excel (фаза 9): книга Excel по разделам проекта
+ * и документ Word со спецификацией и ВОР. Без внешних библиотек.
+ */
+
+import { ENGINE_VERSION } from "../core/result";
+import { formatRu } from "../core/units";
+import type { DocBlock } from "../io/docx";
+import type { XlsxSheet } from "../io/xlsxWrite";
+import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
+import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
+import { purposeLabel } from "../norms/purposes";
+import { calcNetwork } from "./ductNetwork";
+import { parsePressCalc } from "./pressurizationData";
+import type { ProjectData } from "./projectService";
+import { roomVolumeM3 } from "./roomCalc";
+import { buildAirExchangeReport } from "./report";
+import { parseSmokeCalc } from "./smokeData";
+import {
+  buildSpecification,
+  specToSheetRows,
+  specToTable,
+  vorToSheetRows,
+  vorToTable,
+  type ProjectSpecification,
+} from "./specification";
+
+type Cell = string | number | null | undefined;
+
+function num(value: number, digits: number): number {
+  return Number.isFinite(value) ? Number(value.toFixed(digits)) : 0;
+}
+
+function reportRowsToSheet(rows: { cells: string[] }[]): Cell[][] {
+  return rows.map((r) => [...r.cells]);
+}
+
+/** Листы книги Excel со спецификацией и ВОР (используются также кнопкой экспорта спецификации). */
+export function buildSpecSheets(spec: ProjectSpecification): XlsxSheet[] {
+  const specRows = specToSheetRows(spec.items);
+  if (spec.items.length === 0) {
+    specRows.push(["", "Позиции не сформированы — выполните подборы оборудования и создайте сети воздуховодов.", "", "", "", "", ""]);
+  }
+  const vorRows = vorToSheetRows(spec.vor);
+  if (spec.vor.length === 0) {
+    vorRows.push(["Работы не определены — нет позиций спецификации.", "", "", ""]);
+  }
+  return [
+    { name: "Спецификация", rows: specRows },
+    { name: "ВОР", rows: vorRows },
+  ];
+}
+
+/** Книга Excel по проекту: сводка, помещения, воздухообмен, нагрузки, сети, спецификация, ВОР. */
+export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
+  const { project, building, floors, rooms, summary, climate, networks } = data;
+  const sheets: XlsxSheet[] = [];
+  const today = new Date().toLocaleDateString("ru-RU");
+
+  // 1. Сводка
+  const overview: Cell[][] = [
+    ["ОВ-Проект — сводка по проекту", ""],
+    ["Проект", project.name],
+    ["Город", climate.city],
+    ["Корпус", building.name],
+    ["Заказчик", project.customer ?? ""],
+    ["Исполнитель", project.executor ?? ""],
+    ["Дата выгрузки", today],
+    ["Версия ядра", ENGINE_VERSION],
+    [],
+    ["Показатель", "Значение", "Ед. изм."],
+    ["Этажей", floors.length, "шт."],
+    ["Помещений", rooms.length, "шт."],
+    ["Приток по зданию", num(summary.totalSupplyM3h, 0), "м³/ч"],
+    ["Вытяжка по зданию", num(summary.totalExhaustM3h, 0), "м³/ч"],
+    ["Дисбаланс", num(summary.imbalanceM3h, 0), "м³/ч"],
+    ["Теплопотери", num(summary.totalHeatLossW / 1000, 2), "кВт"],
+    ["Теплоизбытки явные", num(summary.totalGainSensibleW / 1000, 2), "кВт"],
+    ["Теплоизбытки полные", num(summary.totalGainTotalW / 1000, 2), "кВт"],
+    ["Влагопоступления", num(summary.totalMoistureKgS * 3600, 1), "кг/ч"],
+    ["Ошибок расчёта", summary.errorCount, "шт."],
+    ["Предупреждений", summary.warningCount, "шт."],
+    ["Сетей воздуховодов", networks.length, "шт."],
+    ["Сохранённых подборов", data.selections.length, "шт."],
+    ["Расчётов дымоудаления", data.smokeCalcs.length, "шт."],
+    ["Расчётов подпора", data.pressCalcs.length, "шт."],
+    [],
+    ["Наружный воздух", "Значение"],
+    [
+      "Холодный период (Б)",
+      `t_н = ${formatRu(climate.cold.tC, 1)} °C; h_н = ${formatRu(climate.cold.hKJkg, 1)} кДж/кг`,
+    ],
+    [
+      "Тёплый период (А)",
+      `t_н = ${formatRu(climate.warm.tC, 1)} °C; h_н = ${formatRu(climate.warm.hKJkg, 1)} кДж/кг`,
+    ],
+    ["Параметры климата", "справочно, требуют сверки с СП 131.13330.2020"],
+  ];
+  sheets.push({ name: "Сводка", rows: overview });
+
+  // 2. Помещения
+  const roomsRows: Cell[][] = [
+    [
+      "Этаж",
+      "№",
+      "Наименование",
+      "Назначение",
+      "Площадь, м²",
+      "Высота, м",
+      "Объём, м³",
+      "Люди",
+      "Приток, м³/ч",
+      "Вытяжка, м³/ч",
+      "Система притока",
+      "Система вытяжки",
+      "Статус",
+      "Примечание",
+    ],
+  ];
+  for (const { room, floor, result } of summary.rooms) {
+    roomsRows.push([
+      floor?.number ?? "",
+      room.number,
+      room.name,
+      purposeLabel(room.purpose),
+      num(room.areaM2, 2),
+      num(room.heightM, 2),
+      num(roomVolumeM3(room), 2),
+      room.people ?? "",
+      result.ok && result.value ? num(result.value.supplyM3h, 0) : "ошибка",
+      result.ok && result.value ? num(result.value.exhaustM3h, 0) : "ошибка",
+      room.supplySystem ?? "",
+      room.exhaustSystem ?? "",
+      result.ok ? "рассчитано" : (result.errors[0]?.message ?? "ошибка"),
+      room.notes ?? "",
+    ]);
+  }
+  sheets.push({ name: "Помещения", rows: roomsRows });
+
+  // 3. Воздухообмен (с обоснованием)
+  sheets.push({
+    name: "Воздухообмен",
+    rows: reportRowsToSheet(buildAirExchangeReport(project.name, summary, floors).table),
+  });
+
+  // 4. Системы
+  const systemsRows: Cell[][] = [["Код", "Тип", "Расход, м³/ч", "Помещений"]];
+  for (const sys of summary.systems) {
+    systemsRows.push([sys.code, sys.kind === "supply" ? "приточная" : "вытяжная", num(sys.flowM3h, 0), sys.roomIds.length]);
+  }
+  sheets.push({ name: "Системы", rows: systemsRows });
+
+  // 5. Нагрузки
+  const loadsRows: Cell[][] = [
+    [
+      "Этаж",
+      "№",
+      "Помещение",
+      "t_в хол., °C",
+      "t_в теп., °C",
+      "Теплопотери, Вт",
+      "Явные теплоизбытки, Вт",
+      "Полные теплоизбытки, Вт",
+      "Влага, г/ч",
+      "Воздух по теплоизбыткам, м³/ч",
+    ],
+  ];
+  for (const { room, floor, loads, result } of summary.rooms) {
+    if (!loads?.ok || !loads.value) {
+      loadsRows.push([floor?.number ?? "", room.number, room.name, "—", "—", "ошибка", "ошибка", "ошибка", "ошибка", "—"]);
+      continue;
+    }
+    const l = loads.value;
+    const byHeat =
+      result.ok && result.value
+        ? result.value.bases.find((b) => b.kind === "sensibleHeat")?.flowM3h
+        : undefined;
+    loadsRows.push([
+      floor?.number ?? "",
+      room.number,
+      room.name,
+      num(l.tInternalColdC, 1),
+      num(l.tInternalWarmC, 1),
+      num(l.heatLossW, 0),
+      num(l.gainSensibleW, 0),
+      num(l.gainTotalW, 0),
+      num(l.moistureGPerH, 0),
+      byHeat !== undefined ? num(byHeat, 0) : "—",
+    ]);
+  }
+  loadsRows.push([
+    "",
+    "",
+    "Итого",
+    "",
+    "",
+    num(summary.totalHeatLossW, 0),
+    num(summary.totalGainSensibleW, 0),
+    num(summary.totalGainTotalW, 0),
+    num(summary.totalMoistureKgS * 3600, 0),
+    "",
+  ]);
+  sheets.push({ name: "Нагрузки", rows: loadsRows });
+
+  // 6. Сети воздуховодов
+  const networkSummaryRows: Cell[][] = [
+    [
+      "Система",
+      "Тип",
+      "Участков",
+      "Расход, м³/ч",
+      "Потери сети, Па",
+      "Потери в оборудовании, Па",
+      "Запас, %",
+      "Требуемый напор, Па",
+      "Требуемый расход, м³/ч",
+      "Предупреждений по скорости",
+    ],
+  ];
+  const sectionRows: Cell[][] = [
+    [
+      "Система",
+      "Участок",
+      "L, м³/ч",
+      "l, м",
+      "Сечение",
+      "v, м/с",
+      "Σζ",
+      "Δp тр, Па",
+      "Δp м, Па",
+      "Δp уч., Па",
+      "Δp по пути, Па",
+    ],
+  ];
+  const mismatchRows: Cell[][] = [
+    ["Система", "Ветвь", "Потери по пути, Па", "Невязка, %", "Требуемая диафрагма, Па", "Статус"],
+  ];
+  for (const network of networks) {
+    if (network.sections.length === 0) continue;
+    const res = calcNetwork(network);
+    networkSummaryRows.push([
+      network.systemCode,
+      network.systemKind === "supply" ? "приточная" : "вытяжная",
+      res.sections.length,
+      num(res.totalFlowM3h, 0),
+      num(res.networkLossPa, 1),
+      num(res.equipmentLossPa, 1),
+      num(res.reservePercent, 0),
+      num(res.requiredPressurePa, 1),
+      num(res.requiredFlowM3h, 0),
+      res.velocityWarnings,
+    ]);
+    const sectionById = new Map(network.sections.map((s) => [s.id, s]));
+    for (const r of res.sections) {
+      sectionRows.push([
+        network.systemCode,
+        r.section.name,
+        num(r.section.flowM3h, 0),
+        num(r.section.lengthM, 1),
+        r.sizeLabel,
+        num(r.velocityMs, 2),
+        num(r.zetaTotal, 2),
+        num(r.frictionPa, 1),
+        num(r.localPa, 1),
+        num(r.totalPa, 1),
+        num(r.pathLossPa, 1),
+      ]);
+    }
+    for (const m of res.mismatches) {
+      const sec = sectionById.get(m.sectionId);
+      mismatchRows.push([
+        network.systemCode,
+        sec?.name ?? m.name,
+        num(m.pathLossPa, 1),
+        num(m.mismatchPercent, 1),
+        m.ok ? "—" : num(m.requiredDampingPa, 0),
+        m.ok ? "в допуске" : m.recommendation,
+      ]);
+    }
+  }
+  const netRows = sectionRows.length > 1 ? sectionRows : [["Сети воздуховодов не созданы."]];
+  sheets.push({ name: "Сети — участки", rows: netRows });
+  if (networkSummaryRows.length > 1) sheets.push({ name: "Сети — сводка", rows: networkSummaryRows });
+  if (mismatchRows.length > 1) sheets.push({ name: "Сети — увязка", rows: mismatchRows });
+
+  // 7. Дымоудаление
+  const smokeRows: Cell[][] = [
+    [
+      "Система",
+      "Сценарий",
+      "Расход дыма, кг/с",
+      "Температура дыма, °C",
+      "Расход вентилятора, м³/ч",
+      "Требуемый напор, Па",
+      "Компенсация, м³/ч",
+      "Подобранный вентилятор",
+    ],
+  ];
+  let smokeCount = 0;
+  for (const row of data.smokeCalcs) {
+    const parsed = parseSmokeCalc(row);
+    if (!parsed) continue;
+    smokeCount++;
+    const fan = parsed.selectedFan
+      ? `${parsed.selectedFan.fan.model} (${parsed.selectedFan.fan.brand})`
+      : "—";
+    smokeRows.push([
+      parsed.input.systemCode || "ДУ",
+      SMOKE_SCENARIO_LABELS[parsed.input.scenario] ?? parsed.input.scenario,
+      num(parsed.result.massFlowKgS, 3),
+      num(parsed.result.smokeTempC, 1),
+      num(parsed.result.fanVolumeFlowM3h, 0),
+      num(parsed.result.requiredPressurePa, 0),
+      num(parsed.result.compensationM3h, 0),
+      fan,
+    ]);
+  }
+  if (smokeCount > 0) sheets.push({ name: "Дымоудаление", rows: smokeRows });
+
+  // 8. Подпор
+  const pressRows: Cell[][] = [
+    [
+      "Система",
+      "Объект подпора",
+      "Перепад, Па",
+      "Расход через двери, м³/ч",
+      "Подсосы, м³/ч",
+      "Расход вентилятора, м³/ч",
+      "Требуемый напор, Па",
+      "Усилие двери, Н",
+      "Подобранный вентилятор",
+    ],
+  ];
+  let pressCount = 0;
+  for (const row of data.pressCalcs) {
+    const parsed = parsePressCalc(row);
+    if (!parsed) continue;
+    pressCount++;
+    const fan = parsed.selectedFan
+      ? `${parsed.selectedFan.fan.model} (${parsed.selectedFan.fan.brand})`
+      : "—";
+    pressRows.push([
+      parsed.input.systemCode || "ПД",
+      PRESSURE_OBJECT_LABELS[parsed.input.objectType] ?? parsed.input.objectType,
+      num(parsed.result.targetPressurePa, 0),
+      num(parsed.result.openDoorFlowM3h, 0),
+      num(parsed.result.leakageFlowM3h, 0),
+      num(parsed.result.requiredFlowM3h, 0),
+      num(parsed.result.requiredPressurePa, 0),
+      num(parsed.result.doorForceN, 1),
+      fan,
+    ]);
+  }
+  if (pressCount > 0) sheets.push({ name: "Подпор", rows: pressRows });
+
+  // 9. Спецификация и ВОР
+  const spec = buildSpecification(data);
+  sheets.push(...buildSpecSheets(spec));
+
+  return sheets;
+}
+
+/** Документ Word: спецификация оборудования и ведомость объёмов работ. */
+export function buildSpecDocBlocks(data: ProjectData): DocBlock[] {
+  const spec = buildSpecification(data);
+  const blocks: DocBlock[] = [];
+  blocks.push({
+    type: "title",
+    text: "Спецификация оборудования и ведомость объёмов работ",
+    subtitle: `${data.project.name}${data.project.city ? `, ${data.project.city}` : ""} · ОВ-Проект, ядро ${ENGINE_VERSION} · ${new Date().toLocaleDateString("ru-RU")}`,
+  });
+
+  blocks.push({ type: "heading", text: "1. Спецификация оборудования" });
+  if (spec.items.length === 0) {
+    blocks.push({
+      type: "paragraph",
+      text: "Позиции не сформированы: выполните подборы оборудования и создайте сети воздуховодов.",
+    });
+  } else {
+    blocks.push({ type: "table", rows: specToTable(spec.items), header: true });
+    const totalMass = spec.items.reduce((s, it) => s + (it.massKg ?? 0), 0);
+    blocks.push({
+      type: "paragraph",
+      text: `Позиций: ${spec.items.length}; суммарная масса по позициям с известной массой: ${formatRu(totalMass, 1)} кг.`,
+      small: true,
+    });
+  }
+
+  blocks.push({ type: "heading", text: "2. Ведомость объёмов работ" });
+  if (spec.vor.length === 0) {
+    blocks.push({ type: "paragraph", text: "Работы не определены — нет позиций спецификации." });
+  } else {
+    blocks.push({ type: "table", rows: vorToTable(spec.vor), header: true });
+  }
+
+  blocks.push({ type: "heading", text: "3. Примечания" });
+  for (const note of spec.notes) {
+    blocks.push({ type: "paragraph", text: `— ${note}`, small: true });
+  }
+  blocks.push({ type: "paragraph", text: "Разработал: ______________________" });
+  blocks.push({ type: "paragraph", text: "Проверил: ______________________" });
+  return blocks;
+}

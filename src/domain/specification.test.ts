@@ -1,0 +1,75 @@
+import { describe, it, expect } from "vitest";
+import {
+  buildSpecification,
+  specToSheetRows,
+  specToTable,
+  vorToSheetRows,
+  vorToTable,
+  type SpecSource,
+} from "./specification";
+
+const source: SpecSource = {
+  networks: [
+    {
+      id: "n1",
+      projectId: "p1",
+      systemCode: "П1",
+      systemKind: "supply",
+      sections: [
+        {
+          id: "s1",
+          name: "Магистраль П1",
+          parentId: null,
+          flowM3h: 1000,
+          lengthM: 10,
+          kind: "main",
+          shape: "round",
+          sizing: "manual",
+          diameterMm: 315,
+          fittings: [],
+        },
+      ],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    },
+  ],
+  selections: [],
+  smokeCalcs: [],
+  pressCalcs: [],
+};
+
+describe("спецификация и ВОР", () => {
+  it("воздуховод из сети попадает в спецификацию с площадью и массой", () => {
+    const spec = buildSpecification(source);
+    expect(spec.items).toHaveLength(1);
+    const item = spec.items[0]!;
+    expect(item.category).toBe("Воздуховоды");
+    expect(item.unit).toBe("м²");
+    // π·0,315·10 ≈ 9,9 м²
+    expect(item.qty).toBeCloseTo(Math.PI * 0.315 * 10, 1);
+    expect(item.massKg).toBeGreaterThan(0);
+    expect(item.note).toContain("масса");
+    expect(item.note).toContain("справочно");
+    expect(spec.vor.some((v) => v.name.startsWith("Устройство воздуховодов"))).toBe(true);
+    expect(spec.notes.length).toBeGreaterThan(0);
+  });
+
+  it("пустой проект даёт пустую спецификацию с примечаниями", () => {
+    const spec = buildSpecification({ networks: [], selections: [], smokeCalcs: [], pressCalcs: [] });
+    expect(spec.items).toHaveLength(0);
+    expect(spec.vor).toHaveLength(0);
+    expect(spec.notes.length).toBeGreaterThan(0);
+  });
+
+  it("таблицы для экрана и Excel имеют шапку", () => {
+    const spec = buildSpecification(source);
+    const table = specToTable(spec.items);
+    expect(table[0]?.[0]).toBe("Поз.");
+    expect(table).toHaveLength(spec.items.length + 1);
+    const vorTable = vorToTable(spec.vor);
+    expect(vorTable[0]?.[0]).toBe("Наименование работ");
+    const sheet = specToSheetRows(spec.items);
+    expect(typeof sheet[1]?.[4]).toBe("number");
+    const vorSheet = vorToSheetRows(spec.vor);
+    expect(vorSheet.length).toBe(spec.vor.length + 1);
+  });
+});

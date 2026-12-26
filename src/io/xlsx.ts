@@ -1,70 +1,9 @@
 /**
  * Минимальный офлайн-парсер XLSX: читает первый лист книги.
- * Поддерживает сжатие ZIP store/deflate (через DecompressionStream) и строки sharedStrings / inlineStr.
- * Не требует внешних библиотек.
+ * Использует общий ZIP-модуль (store/deflate) и строки sharedStrings / inlineStr.
  */
 
-interface ZipEntry {
-  name: string;
-  method: number;
-  compressedSize: number;
-  localOffset: number;
-}
-
-function readZipEntries(data: ArrayBuffer): ZipEntry[] {
-  const view = new DataView(data);
-  const len = data.byteLength;
-  let eocd = -1;
-  const minPos = Math.max(0, len - 65557);
-  for (let i = len - 22; i >= minPos; i--) {
-    if (view.getUint32(i, true) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd < 0) throw new Error("Файл не является XLSX: не найден ZIP-заголовок.");
-  const count = view.getUint16(eocd + 10, true);
-  const cdOffset = view.getUint32(eocd + 16, true);
-  const entries: ZipEntry[] = [];
-  let off = cdOffset;
-  const decoder = new TextDecoder();
-  for (let i = 0; i < count; i++) {
-    if (off + 46 > len || view.getUint32(off, true) !== 0x02014b50) break;
-    const method = view.getUint16(off + 10, true);
-    const compressedSize = view.getUint32(off + 20, true);
-    const nameLen = view.getUint16(off + 28, true);
-    const extraLen = view.getUint16(off + 30, true);
-    const commentLen = view.getUint16(off + 32, true);
-    const localOffset = view.getUint32(off + 42, true);
-    const nameBytes = new Uint8Array(data, off + 46, nameLen);
-    entries.push({ name: decoder.decode(nameBytes), method, compressedSize, localOffset });
-    off += 46 + nameLen + extraLen + commentLen;
-  }
-  return entries;
-}
-
-async function extractEntry(data: ArrayBuffer, entry: ZipEntry): Promise<Uint8Array> {
-  const view = new DataView(data);
-  const lo = entry.localOffset;
-  if (lo + 30 > data.byteLength || view.getUint32(lo, true) !== 0x04034b50) {
-    throw new Error("Повреждён ZIP-заголовок XLSX.");
-  }
-  const nameLen = view.getUint16(lo + 26, true);
-  const extraLen = view.getUint16(lo + 28, true);
-  const start = lo + 30 + nameLen + extraLen;
-  const compressed = new Uint8Array(data, start, entry.compressedSize);
-  if (entry.method === 0) return compressed;
-  if (entry.method === 8) {
-    if (typeof DecompressionStream === "undefined") {
-      throw new Error("Браузер не поддерживает распаковку XLSX (DecompressionStream).");
-    }
-    const generator = new DecompressionStream("deflate-raw");
-    const stream = new Blob([compressed as unknown as BlobPart]).stream().pipeThrough(generator);
-    const buf = await new Response(stream).arrayBuffer();
-    return new Uint8Array(buf);
-  }
-  throw new Error(`Неподдерживаемый метод сжатия XLSX: ${entry.method}.`);
-}
+import { readZipFiles } from "./zip";
 
 function decodeXml(s: string): string {
   return s
@@ -144,23 +83,17 @@ function parseSheetXml(xml: string, shared: string[]): string[][] {
 
 /** Разобрать XLSX в массив строк (первый лист). */
 export async function parseXlsxRows(data: ArrayBuffer): Promise<string[][]> {
-  const entries = readZipEntries(data);
-  const wanted = new Map<string, ZipEntry>();
-  for (const e of entries) wanted.set(e.name, e);
-
+  let files: Map<string, Uint8Array>;
+  try {
+    files = await readZipFiles(data);
+  } catch (e) {
+    throw new Error(`Файл не является XLSX: ${e instanceof Error ? e.message : String(e)}`);
+  }
   const decoder = new TextDecoder();
-  const readText = async (name: string): Promise<string | undefined> => {
-    const entry = wanted.get(name);
-    if (!entry) return undefined;
-    const bytes = await extractEntry(data, entry);
-    return decoder.decode(bytes);
-  };
-
-  const sharedXml = await readText("xl/sharedStrings.xml");
+  const sharedXml = files.has("xl/sharedStrings.xml") ? decoder.decode(files.get("xl/sharedStrings.xml")!) : undefined;
   const shared = parseSharedStrings(sharedXml);
 
-  const sheetNames = entries
-    .map((e) => e.name)
+  const sheetNames = [...files.keys()]
     .filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
     .sort((a, b) => {
       const na = Number(/sheet(\d+)/.exec(a)?.[1] ?? 0);
@@ -168,7 +101,6 @@ export async function parseXlsxRows(data: ArrayBuffer): Promise<string[][]> {
       return na - nb;
     });
   if (sheetNames.length === 0) throw new Error("В файле XLSX не найден лист.");
-  const sheetXml = await readText(sheetNames[0]!);
-  if (!sheetXml) throw new Error("Не удалось прочитать лист XLSX.");
+  const sheetXml = decoder.decode(files.get(sheetNames[0]!)!);
   return parseSheetXml(sheetXml, shared);
 }

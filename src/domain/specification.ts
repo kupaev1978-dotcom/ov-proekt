@@ -1,0 +1,292 @@
+/**
+ * Сводная спецификация оборудования и ведомость объёмов работ (ВОР) — фаза 9.
+ * Формируется из сохранённых подборов, расчётов дымоудаления/подпора и сетей воздуховодов.
+ */
+
+import { formatRu } from "../core/units";
+import type { ProjectData } from "./projectService";
+import { calcNetwork } from "./ductNetwork";
+import { parseSavedSelection } from "./equipment";
+import { parseHvacSelection } from "./hvacData";
+import { parseSmokeCalc } from "./smokeData";
+import { parsePressCalc } from "./pressurizationData";
+
+export interface SpecItem {
+  position: number;
+  category: string;
+  name: string;
+  model: string;
+  unit: string;
+  qty: number;
+  /** Суммарная масса позиции, кг (если известна). */
+  massKg?: number;
+  note: string;
+}
+
+export interface VorItem {
+  name: string;
+  unit: string;
+  qty: number;
+  note: string;
+}
+
+export interface ProjectSpecification {
+  items: SpecItem[];
+  vor: VorItem[];
+  notes: string[];
+}
+
+export type SpecSource = Pick<ProjectData, "networks" | "selections" | "smokeCalcs" | "pressCalcs">;
+
+const DUCT_STEEL_THICKNESS_M = 0.0007;
+const STEEL_DENSITY_KG_M3 = 7850;
+
+export function buildSpecification(data: SpecSource): ProjectSpecification {
+  const items: SpecItem[] = [];
+  type Agg = { category: string; name: string; model: string; unit: string; qty: number; massKg?: number; note: string };
+  const map = new Map<string, Agg>();
+
+  const addItem = (
+    category: string,
+    name: string,
+    model: string,
+    unit: string,
+    qty: number,
+    note: string,
+    unitMassKg?: number,
+    totalMassKg?: number,
+  ) => {
+    if (!(qty > 0)) return;
+    const key = `${category}|${name}|${model}|${unit}|${note}`;
+    const existing = map.get(key);
+    const mass = totalMassKg !== undefined ? totalMassKg : unitMassKg !== undefined ? unitMassKg * qty : undefined;
+    if (existing) {
+      existing.qty += qty;
+      if (mass !== undefined) existing.massKg = (existing.massKg ?? 0) + mass;
+    } else {
+      map.set(key, { category, name, model, unit, qty, massKg: mass, note });
+    }
+  };
+
+  // Оборудование из подборов (фазы 4–5)
+  for (const row of data.selections) {
+    if (row.kind === "fan" || row.kind === "ahu" || row.kind === "grille") {
+      const parsed = parseSavedSelection(row);
+      if (!parsed) continue;
+      if (parsed.kind === "fan") {
+        const f = parsed.selected.fan;
+        addItem("Вентиляторы", "Вентилятор", `${f.model} (${f.brand})`, "шт.", 1, `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date}${f.demo ? " (демо)" : ""}`, f.massKg);
+      } else if (parsed.kind === "ahu") {
+        const a = parsed.selected.ahu;
+        addItem("Центральные установки", "Установка вентиляционная", `${a.model} (${a.brand})`, "шт.", 1, `${a.catalogName ?? "каталог"} / ${a.source} / ${a.date}${a.demo ? " (демо)" : ""}`, a.massKg);
+      } else {
+        const g = parsed.selected.grille;
+        addItem("Решётки и диффузоры", "Решётка / диффузор", `${g.model} (${g.brand})`, "шт.", parsed.selected.count, `${g.catalogName ?? "каталог"} / ${g.source} / ${g.date}${g.demo ? " (демо)" : ""}`);
+      }
+      continue;
+    }
+    // Оборудование кондиционирования (фаза 8)
+    const hvac = parseHvacSelection(row);
+    if (!hvac) continue;
+    if (hvac.kind === "split" || hvac.kind === "precision" || hvac.kind === "multisplit") {
+      const it = hvac.selected.item;
+      addItem(
+        "Кондиционеры",
+        it.indoorUnitType === "precision" ? "Кондиционер прецизионный" : it.multiSplit ? "Мультисплит-система" : "Кондиционер (сплит-система)",
+        `${it.model} (${it.brand})`,
+        "шт.",
+        1,
+        `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+        it.massKg,
+      );
+    } else if (hvac.kind === "vrf") {
+      for (const a of hvac.assignments) {
+        if (!a.indoor) continue;
+        addItem(
+          "VRF/VRV (внутренние блоки)",
+          "Внутренний блок VRF",
+          `${a.indoor.model} (${a.indoor.brand})`,
+          "шт.",
+          1,
+          `${a.indoor.catalogName ?? "каталог"} / ${a.indoor.source} / ${a.indoor.date}${a.indoor.demo ? " (демо)" : ""}`,
+          a.indoor.massKg,
+        );
+      }
+      if (hvac.selectedOutdoor) {
+        const o = hvac.selectedOutdoor.outdoor;
+        addItem(
+          "VRF/VRV (наружные блоки)",
+          "Наружный блок VRF",
+          `${o.model} (${o.brand})`,
+          "шт.",
+          1,
+          `${o.catalogName ?? "каталог"} / ${o.source} / ${o.date}${o.demo ? " (демо)" : ""}`,
+          o.massKg,
+        );
+      }
+    } else if (hvac.kind === "chiller") {
+      const it = hvac.selected.item;
+      addItem("Чиллеры", "Чиллер", `${it.model} (${it.brand})`, "шт.", 1, `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`, it.massKg);
+    } else if (hvac.kind === "fanCoil") {
+      const it = hvac.selected.item;
+      addItem("Фанкойлы", "Фанкойл", `${it.model} (${it.brand})`, "шт.", 1, `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`, it.massKg);
+    } else if (hvac.kind === "curtain") {
+      const it = hvac.selected.item;
+      addItem("Воздушно-тепловые завесы", "Завеса воздушно-тепловая", `${it.model} (${it.brand})`, "шт.", 1, `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`);
+    }
+  }
+
+  // Вентиляторы дымоудаления и подпора
+  for (const row of data.smokeCalcs) {
+    const parsed = parseSmokeCalc(row);
+    if (!parsed?.selectedFan) continue;
+    const f = parsed.selectedFan.fan;
+    addItem("Вентиляторы дымоудаления", "Вентилятор дымоудаления", `${f.model} (${f.brand})`, "шт.", 1, `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date} / система ${parsed.input.systemCode || "ДУ"}${f.demo ? " (демо)" : ""}`, f.massKg);
+  }
+  for (const row of data.pressCalcs) {
+    const parsed = parsePressCalc(row);
+    if (!parsed?.selectedFan) continue;
+    const f = parsed.selectedFan.fan;
+    addItem("Вентиляторы подпора", "Вентилятор подпора", `${f.model} (${f.brand})`, "шт.", 1, `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date} / система ${parsed.input.systemCode || "ПД"}${f.demo ? " (демо)" : ""}`, f.massKg);
+  }
+
+  // Воздуховоды из сетей
+  const ducts = new Map<string, { shapeLabel: string; sizeLabel: string; bundle: string; lengthM: number; areaM2: number }>();
+  for (const network of data.networks) {
+    if (network.sections.length === 0) continue;
+    const net = calcNetwork(network);
+    for (const r of net.sections) {
+      const s = r.size;
+      let perimeterM = 0;
+      if (s.shape === "round" && s.diameterM) perimeterM = Math.PI * s.diameterM;
+      else if (s.shape === "rect" && s.widthM && s.heightM) perimeterM = 2 * (s.widthM + s.heightM);
+      if (perimeterM <= 0) continue;
+      const area = perimeterM * Math.max(0, r.section.lengthM);
+      const key = `${s.shape}|${r.sizeLabel}`;
+      const existing = ducts.get(key) ?? {
+        shapeLabel: s.shape === "round" ? "круглый" : "прямоугольный",
+        sizeLabel: r.sizeLabel,
+        bundle: "",
+        lengthM: 0,
+        areaM2: 0,
+      };
+      existing.lengthM += Math.max(0, r.section.lengthM);
+      existing.areaM2 += area;
+      ducts.set(key, existing);
+    }
+  }
+  for (const d of [...ducts.values()].sort((a, b) => a.shapeLabel.localeCompare(b.shapeLabel, "ru") || a.sizeLabel.localeCompare(b.sizeLabel, "ru", { numeric: true }))) {
+    const massKg = d.areaM2 * DUCT_STEEL_THICKNESS_M * STEEL_DENSITY_KG_M3;
+    addItem(
+      "Воздуховоды",
+      `Воздуховод ${d.shapeLabel} ${d.sizeLabel}`,
+      d.sizeLabel,
+      "м²",
+      Math.round(d.areaM2 * 100) / 100,
+      `Σ длина ${formatRu(d.lengthM, 1)} м; масса ≈ ${formatRu(massKg, 1)} кг (сталь 0,7 мм — справочно)`,
+      undefined,
+      massKg,
+    );
+  }
+
+  // Нумерация и сортировка по категориям
+  const categoryOrder = [
+    "Вентиляторы",
+    "Вентиляторы дымоудаления",
+    "Вентиляторы подпора",
+    "Центральные установки",
+    "Кондиционеры",
+    "VRF/VRV (наружные блоки)",
+    "VRF/VRV (внутренние блоки)",
+    "Чиллеры",
+    "Фанкойлы",
+    "Воздушно-тепловые завесы",
+    "Решётки и диффузоры",
+    "Воздуховоды",
+  ];
+  const sorted = [...map.values()].sort((a, b) => {
+    const ca = categoryOrder.indexOf(a.category);
+    const cb = categoryOrder.indexOf(b.category);
+    if (ca !== cb) return (ca < 0 ? 99 : ca) - (cb < 0 ? 99 : cb);
+    return a.name.localeCompare(b.name, "ru") || a.model.localeCompare(b.model, "ru", { numeric: true });
+  });
+  sorted.forEach((a, i) => {
+    items.push({
+      position: i + 1,
+      category: a.category,
+      name: a.name,
+      model: a.model,
+      unit: a.unit,
+      qty: Math.round(a.qty * 100) / 100,
+      massKg: a.massKg !== undefined ? Math.round(a.massKg * 10) / 10 : undefined,
+      note: a.note,
+    });
+  });
+
+  // ВОР
+  const vorMap = new Map<string, VorItem>();
+  const addVor = (name: string, unit: string, qty: number, note: string) => {
+    if (!(qty > 0)) return;
+    const key = `${name}|${unit}|${note}`;
+    const existing = vorMap.get(key);
+    if (existing) existing.qty += qty;
+    else vorMap.set(key, { name, unit, qty, note });
+  };
+  for (const item of items) {
+    if (item.category === "Воздуховоды") {
+      addVor(`Устройство воздуховодов (${item.name.replace("Воздуховод ", "")})`, "м²", item.qty, "включая монтаж и крепление");
+    } else {
+      addVor(`Монтаж: ${item.name}`, item.unit, item.qty, item.model);
+    }
+  }
+  const vor = [...vorMap.values()]
+    .map((v) => ({ ...v, qty: Math.round(v.qty * 100) / 100 }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+
+  const notes = [
+    "Спецификация сформирована по сохранённым подборам оборудования, расчётам дымоудаления и подпора, а также по сетям воздуховодов проекта.",
+    "Масса воздуховодов — оценка по толщине стали 0,7 мм и плотности 7850 кг/м³; уточнить по проекту и сортаменту.",
+    "Позиции из демонстрационного каталога помечены «демо»; перед комплектацией заменить на подтверждённые каталоги производителей.",
+    "ВОР включает укрупнённые работы по монтажу; пусконаладка и прочие разделы — по заданию.",
+  ];
+
+  return { items, vor, notes };
+}
+
+export function specToTable(spec: SpecItem[]): string[][] {
+  const rows: string[][] = [["Поз.", "Наименование", "Марка, модель", "Ед. изм.", "Кол-во", "Масса, кг", "Примечание"]];
+  for (const it of spec) {
+    rows.push([
+      String(it.position),
+      it.name,
+      it.model,
+      it.unit,
+      formatRu(it.qty, 2),
+      it.massKg !== undefined ? formatRu(it.massKg, 1) : "—",
+      it.note,
+    ]);
+  }
+  return rows;
+}
+
+export function vorToTable(vor: VorItem[]): string[][] {
+  const rows: string[][] = [["Наименование работ", "Ед. изм.", "Кол-во", "Примечание"]];
+  for (const v of vor) {
+    rows.push([v.name, v.unit, formatRu(v.qty, 2), v.note]);
+  }
+  return rows;
+}
+
+export function specToSheetRows(spec: SpecItem[]): (string | number)[][] {
+  const rows: (string | number)[][] = [["Поз.", "Наименование", "Марка, модель", "Ед. изм.", "Кол-во", "Масса, кг", "Примечание"]];
+  for (const it of spec) {
+    rows.push([it.position, it.name, it.model, it.unit, it.qty, it.massKg ?? "", it.note]);
+  }
+  return rows;
+}
+
+export function vorToSheetRows(vor: VorItem[]): (string | number)[][] {
+  const rows: (string | number)[][] = [["Наименование работ", "Ед. изм.", "Кол-во", "Примечание"]];
+  for (const v of vor) rows.push([v.name, v.unit, v.qty, v.note]);
+  return rows;
+}

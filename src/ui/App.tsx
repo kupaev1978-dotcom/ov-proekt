@@ -21,6 +21,7 @@ import AirTreatmentTab from "./AirTreatmentTab";
 import CatalogsTab from "./CatalogsTab";
 import DuctNetworkTab from "./DuctNetworkTab";
 import EquipmentTab from "./EquipmentTab";
+import ExchangeTab from "./ExchangeTab";
 import HvacTab from "./HvacTab";
 import LoadsTab from "./LoadsTab";
 import PressurizationTab from "./PressurizationTab";
@@ -42,7 +43,8 @@ type Tab =
   | "press"
   | "hvac"
   | "catalogs"
-  | "report";
+  | "report"
+  | "exchange";
 
 export default function App() {
   const [view, setView] = useState<View>("home");
@@ -97,7 +99,13 @@ export default function App() {
         {view === "home" ? (
           <Home projects={projects} onOpen={handleOpen} onCreate={handleCreate} />
         ) : activeId ? (
-          <ProjectView key={activeId} projectId={activeId} onBack={() => setView("home")} onChanged={refreshProjects} />
+          <ProjectView
+            key={activeId}
+            projectId={activeId}
+            onBack={() => setView("home")}
+            onChanged={refreshProjects}
+            onOpenProject={handleOpen}
+          />
         ) : null}
       </main>
     </div>
@@ -164,10 +172,12 @@ function ProjectView({
   projectId,
   onBack,
   onChanged,
+  onOpenProject,
 }: {
   projectId: string;
   onBack: () => void;
   onChanged: () => void;
+  onOpenProject: (id: string) => void;
 }) {
   const [data, setData] = useState<ProjectData | null>(null);
   const [tab, setTab] = useState<Tab>("rooms");
@@ -222,6 +232,7 @@ function ProjectView({
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
         <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
         <button className={tab === "report" ? "active" : ""} onClick={() => setTab("report")}>Отчёт</button>
+        <button className={tab === "exchange" ? "active" : ""} onClick={() => setTab("exchange")}>Экспорт и обмен</button>
       </nav>
 
       {tab === "rooms" && (
@@ -238,6 +249,7 @@ function ProjectView({
       {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
       {tab === "systems" && <SystemsTab data={data} />}
       {tab === "report" && <ReportView data={data} />}
+      {tab === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} />}
 
       <button className="back" onClick={onBack}>← Назад к проектам</button>
     </>
