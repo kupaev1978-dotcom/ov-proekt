@@ -140,7 +140,7 @@ describe("подбор вентилятора", () => {
 
   it("selectFans фильтрует по типу и сортирует подходящие первыми", () => {
     const list: FanCandidate[] = [
-      { ...fan, id: "small", model: "Small", motorPowerKw: 0.05, fanType: "duct" },
+      { ...fan, id: "small", model: "Small", motorPowerKw: 0.05 },
       { ...fan, id: "ok", model: "Ok" },
       { ...fan, id: "axial", model: "Axial", fanType: "axial" },
     ];
