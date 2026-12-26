@@ -1,0 +1,281 @@
+<?xml version='1.0' encoding='utf-8'?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:bt="http://types/BaseTypes.xsd"
+  xmlns:ct="http://types/CommonTypes.xsd" targetNamespace="http://types/CommonTypes.xsd"
+  attributeFormDefault="unqualified" elementFormDefault="qualified" version="5.01">
+
+  <xs:import namespace="http://types/BaseTypes.xsd" schemaLocation="BaseTypes.xsd"/>
+
+  <xs:complexType name="documentMetaType">
+    <xs:annotation>
+      <xs:documentation><text>Информация о программном комплексе и версии формата</text></xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="soft">
+        <xs:annotation>
+          <xs:documentation>Наименование программного продукта (сметной программы)</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="name" type="bt:singleLineTextType">
+              <xs:annotation>
+                <xs:documentation>Наименование программного комплекса</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="version" type="bt:singleLineTextType">
+              <xs:annotation>
+                <xs:documentation>Версия программного комплекса</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="file">
+        <xs:annotation>
+          <xs:documentation>Тип и версия передаваемого файла</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:annotation>
+            <xs:documentation><text>Комплексный тип для описания типа и версии передаваемого файла.</text></xs:documentation>
+          </xs:annotation>
+          <xs:sequence>
+            <xs:element name="type">
+              <xs:annotation>
+                <xs:documentation><text>Тип передаваемого файла</text></xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="Ведомость объемов работ"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:element>
+            <xs:element name="version" default="5.01">
+              <xs:annotation>
+                <xs:documentation>Номер версии схемы</xs:documentation>
+              </xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:decimal">
+                  <xs:fractionDigits value="2"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="fileLinkBaseType">
+    <xs:annotation>
+      <xs:documentation>Базовый тип для ссылок на обосновывающие файлы</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="fileInternalID" type="bt:fileInternalIDType">
+        <xs:annotation>
+          <xs:documentation>Уникальный идентификатор файла</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="pageNumbersType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для номеров страниц, разделенных пробелом</xs:documentation>
+    </xs:annotation>
+    <xs:restriction>
+      <xs:simpleType>
+        <xs:list itemType="xs:positiveInteger"/>
+      </xs:simpleType>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="GGEItemRefType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для задания нумерации из файла gge</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9]+(\.[0-9]+)*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="sourceLinkType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип, описывающий ссылку на позицию текущего документа или на позицию другого документа</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="fileID" type="xs:positiveInteger" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Уникальный идентификатор файла</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="entityID" type="bt:entityIDType">
+        <xs:annotation>
+          <xs:documentation>Уникальный идентификатор позиции</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="PDFDocumentLinkType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для ссылок в формате pdf</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="ct:fileLinkBaseType">
+        <xs:sequence>
+          <xs:element name="pageNumbers" type="ct:pageNumbersType">
+            <xs:annotation>
+              <xs:documentation>Номера страниц обосновывающего документа, разделенных пробелом</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+          <xs:element name="pageDescription" type="bt:singleLineTextType" minOccurs="0">
+            <xs:annotation>
+              <xs:documentation>Текст ссылки на элементы проекта (модели), название элементов</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="GGEDocumentLinkType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для ссылок в формате gge</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="ct:fileLinkBaseType">
+        <xs:sequence>
+          <xs:element name="GGEItem" type="ct:GGEItemRefType" minOccurs="1" maxOccurs="unbounded">
+            <xs:annotation>
+              <xs:documentation>Номера позиций gge файла. Задаются в формате х.х.х</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+          <xs:element name="pageDescription" type="bt:singleLineTextType" minOccurs="0">
+            <xs:annotation>
+              <xs:documentation>Текст ссылки на элементы проекта (модели), название элементов</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="IFCGUIDDocumentLinkType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для ссылок на файл в формате ifc с перечислением IFCGUID</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="ct:fileLinkBaseType">
+        <xs:sequence>
+          <xs:element name="IFCGUIDS" type="xs:string">
+            <xs:annotation>
+              <xs:documentation>Список уникальных ifc идентификаторов элементов в файле, разделенных пробелом. Заполняется, если файл на проверку пришёл в формате ifc. Ссылки на объекты делаются через ifc GUID</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+          <xs:element name="pageDescription" type="bt:singleLineTextType" minOccurs="0">
+            <xs:annotation>
+              <xs:documentation>Текст ссылки на элементы проекта (модели), название элементов</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="IFCPropertyPairType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для описания свойств элемента ifc</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="propertyName" type="bt:singleLineTextType">
+        <xs:annotation>
+          <xs:documentation>Название свойства элемента в ifc файле. Заполняется если файл на проверку пришёл в формате ifc и ссылки на объект делаются через свойства ifc объектов</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="propertyValue" type="bt:singleLineTextType">
+        <xs:annotation>
+          <xs:documentation>Значение свойства propertyName элемента в ifc файле. Заполняется если файл на проверку пришёл в формате ifc и ссылки на объект делаются через свойства ifc объектов</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="IFCPropertyDocumentLinkType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для ссылок на файл ifc с указанием параметров элементов</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="ct:fileLinkBaseType">
+        <xs:sequence>
+          <xs:element name="property" type="ct:IFCPropertyPairType" minOccurs="1"
+            maxOccurs="unbounded">
+            <xs:annotation>
+              <xs:documentation>Описание свойств элемента в ifc файле. Заполняется если файл на проверку пришёл в формате ifc и ссылки на объект делаются через свойства ifc объектов</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+          <xs:element name="pageDescription" type="bt:singleLineTextType" minOccurs="0">
+            <xs:annotation>
+              <xs:documentation>Текст ссылки на элементы проекта (модели), название элементов</xs:documentation>
+            </xs:annotation>
+          </xs:element>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <xs:complexType name="documentReferenceType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип, описывающий ссылки на чертежи, спецификации в проектной документации (файлы со справочными материалами, чертежами или ЦИМ)</xs:documentation>
+    </xs:annotation>
+    <xs:choice>
+      <xs:element name="linkPDF" type="ct:PDFDocumentLinkType">
+        <xs:annotation>
+          <xs:documentation>Ссылка на файл в формате PDF</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="linkGGE" type="ct:GGEDocumentLinkType">
+        <xs:annotation>
+          <xs:documentation>Ссылка на файл в формате gge. В визуальную часть (столбец 6 и 6.2) будут выводиться номера позиций gge файла и описание ссылок на элементы (при наличии)</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="linkIFCGUID" type="ct:IFCGUIDDocumentLinkType">
+        <xs:annotation>
+          <xs:documentation>Ссылка на файл в формате ifc с перечислением списка IFCGUID</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="linkIFCProperty" type="ct:IFCPropertyDocumentLinkType">
+        <xs:annotation>
+          <xs:documentation>Ссылка на файл в формате ifc с указанием параметров элементов</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="documentRepresentativeType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип, описывающий подписантов</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="surname" type="bt:singleLineTextType">
+        <xs:annotation>
+          <xs:documentation>Фамилия подписанта</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="name" type="bt:singleLineTextType">
+        <xs:annotation>
+          <xs:documentation>Имя подписанта</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="patronymic" type="bt:singleLineTextType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Отчество подписанта</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="position" type="bt:singleLineTextType">
+        <xs:annotation>
+          <xs:documentation>Должность подписанта</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+</xs:schema>

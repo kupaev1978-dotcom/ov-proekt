@@ -2,8 +2,21 @@
  * Кэширует оболочку и статические ресурсы; навигация — сеть с откатом на кэш.
  * Ключи кэша относительные, чтобы работать на GitHub Pages в подкаталоге. */
 
-const CACHE = "ov-proekt-v4";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./fonts/DejaVuSans.ttf", "./icc/sRGB2014.icc", "./schemas/QuantityTakeoff-3_01.xsd"];
+const CACHE = "ov-proekt-v5";
+const SHELL = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./icon.svg",
+  "./fonts/DejaVuSans.ttf",
+  "./icc/sRGB2014.icc",
+  "./schemas/QuantityTakeoff-3_01.xsd",
+  "./schemas/vor-5.01/QuantityTakeoff-5_01.xsd",
+  "./schemas/vor-5.01/types/BaseDocument.xsd",
+  "./schemas/vor-5.01/types/CommonTypes.xsd",
+  "./schemas/vor-5.01/types/DomainTypes.xsd",
+  "./schemas/vor-5.01/types/BaseTypes.xsd",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

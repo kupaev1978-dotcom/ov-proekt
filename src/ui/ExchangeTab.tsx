@@ -16,7 +16,8 @@ import {
   type VorSignatoryInput,
   type VorXmlInput,
 } from "../domain/vorXml";
-import { loadVorSchemaText } from "../io/vorXsd";
+import { loadVorSchemaBundle, resolveVorSchemaVersion } from "../io/vorXsd";
+import { md5Hex } from "../io/md5";
 import { parseAcousticsCalc } from "../domain/acousticsData";
 import { acousticSpectrumSvg, floorPlanSvg } from "../report/charts";
 import { svgToPng } from "../report/svgToPng";
@@ -367,6 +368,9 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
   const [vorError, setVorError] = useState<string | null>(null);
   const [vorErrors, setVorErrors] = useState<string[]>([]);
   const [vorBusy, setVorBusy] = useState(false);
+  const activeVersion = resolveVorSchemaVersion();
+  const activeSchemaFile =
+    activeVersion === "5.01" ? VOR_XML_SCHEMA_INFO.fileName501 : VOR_XML_SCHEMA_INFO.fileName;
 
   useEffect(() => {
     setVorForm(defaultVorXmlInput(data));
@@ -374,6 +378,21 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
 
   const setVorSignatory = (which: "composer" | "verifier", patch: Partial<VorSignatoryInput>) => {
     setVorForm((f) => ({ ...f, [which]: { ...f[which], ...patch } }));
+  };
+
+  const onBaseFilePicked = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        const md5 = md5Hex(new Uint8Array(reader.result));
+        setVorForm((f) => ({ ...f, baseFile: file.name, baseFileMd5: md5 }));
+        setVorMessage(`Файл обоснований выбран: ${file.name}; MD5 ${md5}.`);
+        setVorError(null);
+      }
+    };
+    reader.onerror = () => setVorError("Не удалось прочитать файл обоснований.");
+    reader.readAsArrayBuffer(file);
   };
 
   const saveVorForm = async () => {
@@ -400,6 +419,7 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
           vorConstructionSite: vorForm.constructionSite.trim(),
           vorReason: vorForm.reason.trim(),
           vorBaseFile: vorForm.baseFile.trim(),
+          vorBaseFileMd5: vorForm.baseFileMd5.trim(),
           vorBasePages: vorForm.pages.trim(),
           vorAccessLevel: vorForm.accessLevel,
           signatories: signs,
@@ -418,8 +438,8 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
     setVorMessage(null);
     setVorErrors([]);
     try {
-      const xsdText = await loadVorSchemaText();
-      const outcome = prepareVorXmlExport(data, vorForm, xsdText);
+      const bundle = await loadVorSchemaBundle(activeVersion);
+      const outcome = prepareVorXmlExport(data, vorForm, bundle);
       if (!outcome.ok || !outcome.result) {
         setVorErrors(outcome.errors.length > 0 ? outcome.errors : ["Не удалось сформировать файл ВОР."]);
         setVorError("Выгрузка ВОР не сформирована — исправьте замечания ниже.");
@@ -427,7 +447,7 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
       }
       downloadText(outcome.result.fileName, outcome.result.xml, "application/xml;charset=utf-8");
       setVorMessage(
-        `Файл ВОР сформирован и проверен по XSD ${VOR_XML_SCHEMA_INFO.fileName}: ${outcome.result.fileName}. ${formatVorSummary(outcome.result)}`,
+        `Файл ВОР сформирован и проверен по XSD ${bundle.fileName} (версия ${bundle.version}): ${outcome.result.fileName}. ${formatVorSummary(outcome.result)}`,
       );
     } catch (e) {
       setVorError(`Не удалось сформировать XML ВОР: ${errorText(e)}`);
@@ -552,11 +572,13 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
       <section className="card">
         <h3>Выгрузка ВОР в XML (схема Минстроя)</h3>
         <p className="muted small">
-          Схема {VOR_XML_SCHEMA_INFO.fileName} (версия {VOR_XML_SCHEMA_INFO.version}; действует с{" "}
-          {VOR_XML_SCHEMA_INFO.activeSince} до {VOR_XML_SCHEMA_INFO.activeUntil}). {VOR_XML_SCHEMA_INFO.nextVersionNote}{" "}
-          Файл формируется с расширением .gge в кодировке UTF-8 и перед скачиванием проверяется по встроенной XSD;
-          обязательные реквизиты проверяются отдельно. В схеме 3.01 отдельного элемента организации нет — организация
-          сохраняется в реквизитах проекта и проверяется перед выгрузкой; подписанты указываются в Composer и Verifier.
+          Сейчас действует схема {activeSchemaFile} (версия {activeVersion}); {VOR_XML_SCHEMA_INFO.nextVersionNote}{" "}
+          Переключение версий выполняется автоматически по дате. Файл формируется с расширением .gge в кодировке UTF-8
+          и перед скачиванием проверяется по встроенной XSD; обязательные реквизиты проверяются отдельно. В схемах 3.01 и
+          5.01 отдельного элемента организации нет — организация сохраняется в реквизитах проекта и проверяется перед
+          выгрузкой; подписанты указываются в Composer и Verifier (для 5.01 — ФИО не менее чем из двух слов: фамилия и
+          имя). Для схемы 5.01 обязательна контрольная сумма MD5 файла обоснований (fileCheckSum) — можно выбрать файл,
+          чтобы заполнить имя и MD5 автоматически.
         </p>
         <div className="form-row">
           <label>
@@ -621,6 +643,27 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
                 </option>
               ))}
             </select>
+          </label>
+        </div>
+        <div className="form-row">
+          <label>
+            MD5 файла обоснований (fileCheckSum, для схемы 5.01)
+            <input
+              value={vorForm.baseFileMd5}
+              onChange={(e) => setVorForm((f) => ({ ...f, baseFileMd5: e.target.value }))}
+              placeholder="32 шестнадцатеричных символа"
+            />
+          </label>
+          <label>
+            Выбрать файл обоснований (заполнить имя и MD5)
+            <input
+              type="file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                onBaseFilePicked(file);
+                e.target.value = "";
+              }}
+            />
           </label>
         </div>
         <div className="form-row">

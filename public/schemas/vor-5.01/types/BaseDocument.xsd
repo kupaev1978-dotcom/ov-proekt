@@ -1,0 +1,156 @@
+<?xml version='1.0' encoding='utf-8'?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:bt="http://types/BaseTypes.xsd"
+  xmlns:ct="http://types/CommonTypes.xsd" xmlns:dt="http://types/DomainTypes.xsd"
+  xmlns:bd="http://types/BaseDocument.xsd" targetNamespace="http://types/BaseDocument.xsd"
+  attributeFormDefault="unqualified" elementFormDefault="qualified" version="5.01">
+
+  <xs:import namespace="http://types/CommonTypes.xsd" schemaLocation="CommonTypes.xsd"/>
+  <xs:import namespace="http://types/DomainTypes.xsd" schemaLocation="DomainTypes.xsd"/>
+  <xs:import namespace="http://types/BaseTypes.xsd" schemaLocation="BaseTypes.xsd"/>
+
+  <xs:complexType name="quantityTakeoffDocumentType">
+    <xs:annotation>
+      <xs:documentation>Корневой комплексный тип ведомости объемов работ</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="documentGUID" type="bt:GUIDIDType">
+        <xs:annotation>
+          <xs:documentation>Глобальный уникальный идентификатор документа. Представляет собой UUID версии 4 (GUID v4), который однозначно идентифицирует данный документ в информационной системе.
+
+Идентификатор генерируется автоматически при создании документа и не должен изменяться в течение всего жизненного цикла документа. Позволяет однозначно ссылаться на документ при обмене данными между различными программными продуктами и информационными системами</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="documentMeta" type="ct:documentMetaType">
+        <xs:annotation>
+          <xs:documentation>Информация о программном продукте и версии формата</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element minOccurs="0" name="accessLevelCode" type="bt:accessLevelCodeType">
+        <xs:annotation>
+          <xs:documentation>Информация об уровне доступа. Возможные варианты заполнения - "общедоступная информация", "для служебного пользования" или "коммерческая тайна"</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+      <xs:element name="constructionName" type="bt:singleLineTextType">
+        <xs:annotation>
+          <xs:documentation>Наименование стройки, к которой относится объект капитального строительства (реконструкции, капитального ремонта)</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+
+      <xs:element name="objectName" type="bt:singleLineTextType">
+        <xs:annotation>
+          <xs:documentation>Наименование объекта строительства</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+      <xs:element name="documentNumber" type="bt:singleLineTextType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Номер ведомости объемов работ</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+
+      <xs:element name="reason" type="bt:multilineTextType">
+        <xs:annotation>
+          <xs:documentation>Основание - наименование раздела (подраздела) проектной документации</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+
+
+      <xs:element name="documentDate" type="xs:date">
+        <xs:annotation>
+          <xs:documentation>Дата составления документа</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+      <xs:element name="exportDateTime" type="xs:dateTime">
+        <xs:annotation>
+          <xs:documentation>Дата и время выгрузки документа из программного продукта (сметной программы) с учетом часового пояса в формате ISO 8601 (ГГГГ-ММ-ДДTЧЧ:ММ:СС+03:00).
+При изменении документа через любое программное обеспечение дату и время выгрузки файла необходимо актуализировать</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+      <xs:element name="signatures">
+        <xs:annotation>
+          <xs:documentation>Подписи исполнителей, представителей заказчика и подрядчика
+</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="composer" type="ct:documentRepresentativeType">
+              <xs:annotation>
+                <xs:documentation>Подпись составителя. Указывается ФИО и должность</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="verifier" type="ct:documentRepresentativeType">
+              <xs:annotation>
+                <xs:documentation>Подпись проверяющего. Указывается ФИО и должность</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="additionalSignature" type="ct:documentRepresentativeType"
+              minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation>Блок дополнительных подписей (заполняется при необходимости)</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="fileList">
+        <xs:annotation>
+          <xs:documentation>Файлы обоснований, которые передаются на экспертизу и на которые будут ссылки из данного документа. Расширения файлов представлены в приказе Минстроя Российской Федерации от 12 мая 2017 г. № 783/пр</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="file" maxOccurs="unbounded" minOccurs="1">
+              <xs:annotation>
+                <xs:documentation>Описание для файла обоснования. Указывается уникальный идентификатор файла, наименование файла с расширением, GUID (глобальный идентификатор файла) и контрольная сумма файла</xs:documentation>
+              </xs:annotation>
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="fileInternalID" type="bt:fileInternalIDType">
+                    <xs:annotation>
+                      <xs:documentation>Уникальный идентификатор файла для ссылок (id)</xs:documentation>
+                    </xs:annotation>
+                  </xs:element>
+                  <xs:element name="fileName" type="bt:fileNameType">
+                    <xs:annotation>
+                      <xs:documentation>Наименование файла с расширением. Поле должно содержать только имя файла (с расширением) без определения пути к файлу</xs:documentation>
+                    </xs:annotation>
+                  </xs:element>
+                  <xs:element name="fileGUID" type="bt:GUIDIDType" minOccurs="0">
+                    <xs:annotation>
+                      <xs:documentation>Уникальный глобальный идентификатор файла - GUID версии 4. Значение берётся из элемента GUID соответствующего файла. GUID в списке файлов и в ссылке на файл должны совпадать</xs:documentation>
+                    </xs:annotation>
+                  </xs:element>
+                  <xs:element name="fileCheckSum" type="bt:MD5HashType">
+                    <xs:annotation>
+                      <xs:documentation>Контрольная сумма файла по алгоритму MD5 для проверки целостности при передаче</xs:documentation>
+                    </xs:annotation>
+                  </xs:element>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="sectionList">
+        <xs:annotation>
+          <xs:documentation>Список разделов ведомости объемов работ</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="section" minOccurs="1" maxOccurs="unbounded" type="dt:sectionType">
+              <xs:annotation>
+                <xs:documentation>Раздел ведомости объемов работ</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+</xs:schema>

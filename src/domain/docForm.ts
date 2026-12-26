@@ -29,10 +29,11 @@ export interface ProjectDocForm {
   objectName?: string;
   specFormName?: string;
   vorFormName?: string;
-  /** Реквизиты XML-выгрузки ВОР (схема QuantityTakeoff-3_01). */
+  /** Реквизиты XML-выгрузки ВОР (схемы QuantityTakeoff-3_01 и QuantityTakeoff-5_01). */
   vorConstructionSite?: string;
   vorReason?: string;
   vorBaseFile?: string;
+  vorBaseFileMd5?: string;
   vorBasePages?: string;
   vorAccessLevel?: VorAccessLevel | "";
   /** Пользовательские заголовки колонок спецификации (7 колонок) и ВОР (4 колонки). */
@@ -63,6 +64,7 @@ export function resolveDocForm(project: Pick<ProjectRow, "name" | "customer" | "
     | "vorConstructionSite"
     | "vorReason"
     | "vorBaseFile"
+    | "vorBaseFileMd5"
     | "vorBasePages"
     | "vorAccessLevel"
     | "specHeaders"
@@ -83,6 +85,7 @@ export function resolveDocForm(project: Pick<ProjectRow, "name" | "customer" | "
     vorConstructionSite: f.vorConstructionSite ?? "",
     vorReason: f.vorReason ?? "",
     vorBaseFile: f.vorBaseFile ?? "",
+    vorBaseFileMd5: f.vorBaseFileMd5 ?? "",
     vorBasePages: f.vorBasePages ?? "",
     vorAccessLevel: f.vorAccessLevel ?? "",
     specHeaders:

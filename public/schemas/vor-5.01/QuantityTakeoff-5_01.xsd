@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:ct="http://types/CommonTypes.xsd"
+  xmlns:dt="http://types/DomainTypes.xsd" xmlns:bd="http://types/BaseDocument.xsd"
+  xmlns:qt="http://qt/QuantityTakeoff.xsd" targetNamespace="http://qt/QuantityTakeoff.xsd"
+  attributeFormDefault="unqualified" elementFormDefault="qualified" version="5.01"
+  vc:minVersion="1.0" xmlns:vc="http://www.w3.org/2007/XMLSchema-versioning">
+
+  <xs:import namespace="http://types/BaseDocument.xsd" schemaLocation="types/BaseDocument.xsd"/>
+  <xs:import namespace="http://types/CommonTypes.xsd" schemaLocation="types/CommonTypes.xsd"/>
+  <xs:import namespace="http://types/DomainTypes.xsd" schemaLocation="types/DomainTypes.xsd"/>
+
+  <xs:element name="quantityTakeoff" type="bd:quantityTakeoffDocumentType">
+    <xs:annotation>
+      <xs:documentation>Ведомость объемов работ для последующего определения стоимости строительства объекта капитального строительства (реконструкции, капитального ремонта) в составе стройки. Элемент обязан содержать атрибуты, указывающие на применяемый xsd-шаблон описания сметы:
+Документ должен объявлять пространства имен:
+- qt: http://qt/QuantityTakeoff.xsd
+- bd: http://types/BaseDocument.xsd
+- dt: http://types/DomainTypes.xsd
+- ct: http://types/CommonTypes.xsd 
+- bt: http://types/BaseTypes.xsd
+- ds: http://www.w3.org/2000/09/xmldsig# (если используется подпись)
+
+Для валидации задайте xsi:schemaLocation парами namespace/файл, например:
+http://qt/QuantityTakeoff.xsd QuantityTakeoff-5_01.xsd
+http://types/BaseDocument.xsd types/BaseDocument.xsd
+http://types/DomainTypes.xsd types/DomainTypes.xsd
+http://types/CommonTypes.xsd types/CommonTypes.xsd
+http://types/BaseTypes.xsd types/BaseTypes.xsd
+http://www.w3.org/2000/09/xmldsig# types/Xmldsig.xsd
+ 
+Электронные документы, представляемые в государственную экспертизу, сохраняются с расширением  .gge</xs:documentation>
+    </xs:annotation>
+    <xs:key name="fileInternalIDKey">
+      <xs:selector xpath=".//bd:file"/>
+      <xs:field xpath="bd:fileInternalID"/>
+    </xs:key>
+    <xs:unique name="EntityIDUniqueInFile">
+      <xs:selector xpath=".//*"/>
+      <xs:field xpath="@entityID"/>
+    </xs:unique>
+    <xs:keyref name="documentReferenceFileInternalIDRef" refer="qt:fileInternalIDKey">
+      <xs:selector xpath=".//dt:documentReference"/>
+      <xs:field xpath="*/ct:fileInternalID"/>
+    </xs:keyref>
+  </xs:element>
+
+</xs:schema>

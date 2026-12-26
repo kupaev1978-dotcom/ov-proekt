@@ -212,11 +212,20 @@ interface SimpleTypeDef {
   enumerations?: string[];
   patterns?: RegExp[];
   fractionDigits?: number;
+  minLength?: number;
+  maxLength?: number;
+}
+
+interface AttributeModel {
+  name: string;
+  required: boolean;
+  type: TypeRef | null;
 }
 
 interface ComplexTypeDef {
   kind: "complex";
   content: ModelNode | null;
+  attributes: AttributeModel[];
 }
 
 type TypeDef = SimpleTypeDef | ComplexTypeDef;
@@ -253,32 +262,57 @@ function escapeRegexText(text: string): string {
   return out;
 }
 
+const BUILTIN_TYPES = new Set([
+  "string",
+  "decimal",
+  "positiveInteger",
+  "unsignedShort",
+  "dateTime",
+  "date",
+  "integer",
+  "boolean",
+]);
+
+function stripPrefix(name: string): string {
+  return name.includes(":") ? name.slice(name.indexOf(":") + 1) : name;
+}
+
 class SchemaCompiler {
   private readonly namedSimpleNodes = new Map<string, XmlNode>();
   private readonly namedComplexNodes = new Map<string, XmlNode>();
+  private readonly globalElementNodes = new Map<string, XmlNode>();
+  private readonly mainElementNames: string[] = [];
   private readonly simpleCache = new Map<string, SimpleTypeDef>();
   private readonly complexCache = new Map<string, ComplexTypeDef>();
-  private readonly simpleNodes = new Map<string, XmlNode>();
   readonly schemaVersion: string;
   readonly rootElementName: string;
 
-  constructor(schemaRoot: XmlNode) {
-    if (schemaRoot.localName !== "schema") {
-      throw new Error("Корневой элемент XSD должен быть <xs:schema>.");
+  constructor(schemaRoots: XmlNode[]) {
+    if (schemaRoots.length === 0) throw new Error("Не передана XSD-схема.");
+    for (const schemaRoot of schemaRoots) {
+      if (schemaRoot.localName !== "schema") {
+        throw new Error("Корневой элемент XSD должен быть <xs:schema>.");
+      }
     }
-    this.schemaVersion = schemaRoot.attrs.version ?? "";
-    for (const child of schemaRoot.children) {
-      if (child.localName === "simpleType" && child.attrs.name) this.namedSimpleNodes.set(child.attrs.name, child);
-      if (child.localName === "complexType" && child.attrs.name) this.namedComplexNodes.set(child.attrs.name, child);
-      if (child.localName === "element" && child.attrs.name) this.simpleNodes.set(child.attrs.name, child);
+    this.schemaVersion = schemaRoots[0]!.attrs.version ?? "";
+    schemaRoots.forEach((schemaRoot, rootIndex) => {
+      for (const child of schemaRoot.children) {
+        if (child.localName === "simpleType" && child.attrs.name) this.namedSimpleNodes.set(child.attrs.name, child);
+        if (child.localName === "complexType" && child.attrs.name) this.namedComplexNodes.set(child.attrs.name, child);
+        if (child.localName === "element" && child.attrs.name) {
+          this.globalElementNodes.set(child.attrs.name, child);
+          if (rootIndex === 0) this.mainElementNames.push(child.attrs.name);
+        }
+      }
+    });
+    if (this.mainElementNames.length === 0) {
+      throw new Error("В основной XSD не найден глобальный элемент.");
     }
-    const roots = [...this.simpleNodes.keys()];
-    if (roots.length === 0) throw new Error("В XSD не найден глобальный элемент.");
-    this.rootElementName = roots[0]!;
+    this.rootElementName = this.mainElementNames[0]!;
   }
 
   compileRootElement(): ElementModel {
-    const node = this.simpleNodes.get(this.rootElementName);
+    const node = this.globalElementNodes.get(this.rootElementName);
     if (!node) throw new Error(`В XSD не найден элемент ${this.rootElementName}.`);
     return this.compileElement(node);
   }
@@ -294,16 +328,33 @@ class SchemaCompiler {
     return { kind: "simple", builtin: name };
   }
 
+  private typeRefFromString(raw: string): TypeRef {
+    const clean = stripPrefix(raw);
+    if (BUILTIN_TYPES.has(clean)) return { kind: "builtin", name: clean };
+    return { kind: "named", name: clean };
+  }
+
   private resolveSimpleRef(name: string): SimpleTypeDef {
-    const clean = name.includes(":") ? name.slice(name.indexOf(":") + 1) : name;
-    if (["string", "decimal", "positiveInteger", "unsignedShort", "dateTime", "integer", "boolean"].includes(clean)) {
-      return this.builtinSimple(clean);
-    }
+    const clean = stripPrefix(name);
+    if (BUILTIN_TYPES.has(clean)) return this.builtinSimple(clean);
     const cached = this.simpleCache.get(clean);
     if (cached) return cached;
     const node = this.namedSimpleNodes.get(clean);
     if (!node) return this.builtinSimple("string");
     return this.compileSimple(node, clean);
+  }
+
+  private compilePattern(raw: string): RegExp {
+    const flags = /\\[pP]\{/.test(raw) ? "u" : "";
+    try {
+      return new RegExp(`^(?:${raw})$`, flags);
+    } catch {
+      try {
+        return new RegExp(`^(?:${raw})$`);
+      } catch {
+        return new RegExp(`^${escapeRegexText(raw)}$`, flags);
+      }
+    }
   }
 
   private compileSimple(node: XmlNode, cacheKey?: string): SimpleTypeDef {
@@ -324,35 +375,59 @@ class SchemaCompiler {
       if (!restriction) {
         def = this.builtinSimple("string");
       } else {
-        const baseRef = restriction.attrs.base ?? "xs:string";
-        const baseName = baseRef.includes(":") ? baseRef.slice(baseRef.indexOf(":") + 1) : baseRef;
-        const baseDef = this.resolveSimpleRef(baseRef);
+        const nestedSimple = restriction.children.find((c) => c.localName === "simpleType");
+        const baseDef = nestedSimple
+          ? this.compileSimple(nestedSimple)
+          : this.resolveSimpleRef(restriction.attrs.base ?? "xs:string");
         def = { ...baseDef };
         if (baseDef.enumerations) def.enumerations = [...baseDef.enumerations];
         if (baseDef.patterns) def.patterns = [...baseDef.patterns];
+        if (baseDef.itemType) def.itemType = baseDef.itemType;
         const enums = restriction.children.filter((c) => c.localName === "enumeration");
-        if (enums.length > 0) def.enumerations = enums.map((e) => e.attrs.value ?? "");
+        if (enums.length > 0) {
+          const values = enums.map((e) => e.attrs.value ?? "");
+          def.enumerations = baseDef.enumerations
+            ? values.filter((v) => baseDef.enumerations!.includes(v))
+            : values;
+        }
         const patterns = restriction.children.filter((c) => c.localName === "pattern");
         if (patterns.length > 0) {
-          def.patterns = patterns.map((p) => {
-            const raw = p.attrs.value ?? "";
-            try {
-              return new RegExp(`^(?:${raw})$`);
-            } catch {
-              return new RegExp(`^${escapeRegexText(raw)}$`);
-            }
-          });
+          def.patterns = [...(def.patterns ?? []), ...patterns.map((p) => this.compilePattern(p.attrs.value ?? ""))];
         }
         const fraction = restriction.children.find((c) => c.localName === "fractionDigits");
         if (fraction?.attrs.value !== undefined) {
           const n = Number(fraction.attrs.value);
           if (Number.isFinite(n) && n >= 0) def.fractionDigits = n;
         }
-        void baseName;
+        const minLength = restriction.children.find((c) => c.localName === "minLength");
+        if (minLength?.attrs.value !== undefined) {
+          const n = Number(minLength.attrs.value);
+          if (Number.isFinite(n) && n >= 0) def.minLength = Math.max(def.minLength ?? 0, Math.floor(n));
+        }
+        const maxLength = restriction.children.find((c) => c.localName === "maxLength");
+        if (maxLength?.attrs.value !== undefined) {
+          const n = Number(maxLength.attrs.value);
+          if (Number.isFinite(n) && n >= 0) {
+            def.maxLength = Math.min(def.maxLength ?? Number.POSITIVE_INFINITY, Math.floor(n));
+          }
+        }
       }
     }
     if (cacheKey) this.simpleCache.set(cacheKey, def);
     return def;
+  }
+
+  private compileAttribute(node: XmlNode): AttributeModel {
+    const name = node.attrs.name ?? "";
+    const required = node.attrs.use === "required";
+    let type: TypeRef | null = null;
+    if (node.attrs.type) {
+      type = this.typeRefFromString(node.attrs.type);
+    } else {
+      const st = node.children.find((c) => c.localName === "simpleType");
+      if (st) type = { kind: "inline", def: this.compileSimple(st) };
+    }
+    return { name, required, type };
   }
 
   private compileComplex(node: XmlNode, cacheKey?: string): ComplexTypeDef {
@@ -362,6 +437,9 @@ class SchemaCompiler {
     }
     const cc = node.children.find((c) => c.localName === "complexContent");
     let content: ModelNode | null = null;
+    let attributes: AttributeModel[] = node.children
+      .filter((c) => c.localName === "attribute")
+      .map((c) => this.compileAttribute(c));
     if (cc) {
       const ext = cc.children.find((c) => c.localName === "extension");
       if (ext) {
@@ -376,6 +454,8 @@ class SchemaCompiler {
         } else {
           content = extModel ?? baseDef.content;
         }
+        const extAttrs = ext.children.filter((c) => c.localName === "attribute").map((c) => this.compileAttribute(c));
+        attributes = [...baseDef.attributes, ...attributes, ...extAttrs];
       }
     } else {
       const modelNode = node.children.find(
@@ -383,17 +463,17 @@ class SchemaCompiler {
       );
       if (modelNode) content = this.compileModel(modelNode);
     }
-    const def: ComplexTypeDef = { kind: "complex", content };
+    const def: ComplexTypeDef = { kind: "complex", content, attributes };
     if (cacheKey) this.complexCache.set(cacheKey, def);
     return def;
   }
 
   private resolveComplexRef(name: string): ComplexTypeDef {
-    const clean = name.includes(":") ? name.slice(name.indexOf(":") + 1) : name;
+    const clean = stripPrefix(name);
     const cached = this.complexCache.get(clean);
     if (cached) return cached;
     const node = this.namedComplexNodes.get(clean);
-    if (!node) return { kind: "complex", content: null };
+    if (!node) return { kind: "complex", content: null, attributes: [] };
     return this.compileComplex(node, clean);
   }
 
@@ -418,18 +498,19 @@ class SchemaCompiler {
   }
 
   private compileElement(node: XmlNode): ElementModel {
-    const name = node.attrs.name ?? "";
     const min = this.occ(node.attrs.minOccurs, 1);
     const max = this.occ(node.attrs.maxOccurs, 1);
+    if (node.attrs.ref) {
+      const refName = stripPrefix(node.attrs.ref);
+      const target = this.globalElementNodes.get(refName);
+      if (!target) throw new Error(`В XSD не найден элемент ${refName}.`);
+      const compiled = this.compileElement(target);
+      return { ...compiled, min, max };
+    }
+    const name = node.attrs.name ?? "";
     let type: TypeRef;
     if (node.attrs.type) {
-      const raw = node.attrs.type;
-      const clean = raw.includes(":") ? raw.slice(raw.indexOf(":") + 1) : raw;
-      if (["string", "decimal", "positiveInteger", "unsignedShort", "dateTime", "integer", "boolean"].includes(clean)) {
-        type = { kind: "builtin", name: clean };
-      } else {
-        type = { kind: "named", name: clean };
-      }
+      type = this.typeRefFromString(node.attrs.type);
     } else {
       const st = node.children.find((c) => c.localName === "simpleType");
       const ct = node.children.find((c) => c.localName === "complexType");
@@ -446,10 +527,8 @@ class SchemaCompiler {
     const named = ref.name;
     if (this.namedSimpleNodes.has(named)) return this.resolveSimpleRef(named);
     if (this.namedComplexNodes.has(named)) return this.resolveComplexRef(named);
-    if (["string", "decimal", "positiveInteger", "unsignedShort", "dateTime", "integer", "boolean"].includes(named)) {
-      return this.builtinSimple(named);
-    }
-    return { kind: "complex", content: null };
+    if (BUILTIN_TYPES.has(named)) return this.builtinSimple(named);
+    return { kind: "complex", content: null, attributes: [] };
   }
 }
 
@@ -500,6 +579,11 @@ function checkSimple(def: SimpleTypeDef, rawValue: string, path: string, line: n
     case "boolean":
       if (!/^(true|false|1|0)$/.test(value)) error = "ожидалось логическое значение true/false";
       break;
+    case "date":
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(`${value}T00:00:00Z`))) {
+        error = "ожидалась дата в формате ГГГГ-ММ-ДД";
+      }
+      break;
     case "dateTime":
       if (
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
@@ -510,6 +594,14 @@ function checkSimple(def: SimpleTypeDef, rawValue: string, path: string, line: n
       break;
     default:
       error = null;
+  }
+  if (error === null && def.builtin === "string") {
+    const len = Array.from(rawValue).length;
+    if (def.minLength !== undefined && len < def.minLength) {
+      error = `длина строки меньше допустимой (минимум ${def.minLength})`;
+    } else if (def.maxLength !== undefined && len > def.maxLength) {
+      error = `длина строки превышает допустимую (максимум ${def.maxLength})`;
+    }
   }
   if (error === null && def.enumerations && def.enumerations.length > 0) {
     if (!def.enumerations.includes(rawValue)) {
@@ -605,14 +697,32 @@ class XmlValidator {
     this.validateElement(root, model, `/${root.name}`);
   }
 
-  private validateAttributes(el: XmlNode, path: string): void {
-    for (const name of Object.keys(el.attrs)) {
+  private validateAttributes(el: XmlNode, path: string, declared: AttributeModel[]): void {
+    const byName = new Map(declared.map((a) => [a.name, a]));
+    for (const [name, value] of Object.entries(el.attrs)) {
       if (name === "xmlns" || name.startsWith("xmlns:") || name.startsWith("xsi:")) continue;
-      this.issues.push({
-        path,
-        line: el.line,
-        message: `Недопустимый атрибут ${name}: схема не определяет атрибуты элементов.`,
-      });
+      const decl = byName.get(name);
+      if (!decl) {
+        this.issues.push({
+          path,
+          line: el.line,
+          message: `Недопустимый атрибут ${name}: он не определён в XSD для этого элемента.`,
+        });
+        continue;
+      }
+      if (decl.type) {
+        const def = this.schema.resolveType(decl.type);
+        if (def.kind === "simple") checkSimple(def, value, `${path}/@${name}`, el.line, this.issues);
+      }
+    }
+    for (const a of declared) {
+      if (a.required && !Object.prototype.hasOwnProperty.call(el.attrs, a.name)) {
+        this.issues.push({
+          path,
+          line: el.line,
+          message: `Обязательный атрибут ${a.name} отсутствует.`,
+        });
+      }
     }
   }
 
@@ -625,9 +735,9 @@ class XmlValidator {
       });
       return;
     }
-    this.validateAttributes(el, path);
     const type = this.schema.resolveType(model.type);
     if (type.kind === "simple") {
+      this.validateAttributes(el, path, []);
       if (el.children.length > 0) {
         this.issues.push({
           path,
@@ -639,6 +749,7 @@ class XmlValidator {
       checkSimple(type, el.text, path, el.line, this.issues);
       return;
     }
+    this.validateAttributes(el, path, type.attributes);
     if (el.text.trim() !== "") {
       this.issues.push({
         path,
@@ -678,7 +789,7 @@ class XmlValidator {
     while (count < node.max) {
       if (state.pos >= children.length) break;
       const next = children[state.pos]!;
-      if (!canStart(node, next.name)) break;
+      if (!canStart(node, next.localName)) break;
       const before = state.pos;
       const ok = this.validateSingle(node, children, state, parentPath);
       if (!ok) return false;
@@ -704,7 +815,7 @@ class XmlValidator {
         this.issues.push({ path: parentPath, message: `Ожидался элемент <${node.name}>.` });
         return false;
       }
-      if (child.name !== node.name) {
+      if (child.localName !== node.name) {
         this.issues.push({
           path: elementPath(parentPath, child, countPrev(children, state.pos, child.name)),
           line: child.line,
@@ -729,7 +840,7 @@ class XmlValidator {
       this.issues.push({ path: parentPath, message: `Ожидался один из элементов: ${expectedText(node)}.` });
       return false;
     }
-    const chosen = node.items.find((item) => canStart(item, child.name));
+    const chosen = node.items.find((item) => canStart(item, child.localName));
     if (!chosen) {
       this.issues.push({
         path: elementPath(parentPath, child, countPrev(children, state.pos, child.name)),
@@ -748,10 +859,10 @@ function countPrev(children: XmlNode[], index: number, name: string): number {
   return count;
 }
 
-/** Проверить XML-документ по XSD-схеме (поддерживаемое подмножество XSD). */
-export function validateXmlAgainstXsd(
+/** Проверить XML-документ по набору XSD-схем (основная схема первая; импорты передаются следом). */
+export function validateXmlAgainstXsdBundle(
   xml: string,
-  xsd: string,
+  xsdTexts: string[],
   opts: XsdValidationOptions = {},
 ): XsdValidationResult {
   let root: XmlNode;
@@ -763,18 +874,20 @@ export function validateXmlAgainstXsd(
       issues: [{ path: "/", message: e instanceof Error ? e.message : String(e) }],
     };
   }
-  let schemaRoot: XmlNode;
-  try {
-    schemaRoot = parseXml(xsd);
-  } catch (e) {
-    return {
-      valid: false,
-      issues: [{ path: "/", message: `Не удалось разобрать XSD: ${e instanceof Error ? e.message : String(e)}` }],
-    };
+  const schemaRoots: XmlNode[] = [];
+  for (const xsd of xsdTexts) {
+    try {
+      schemaRoots.push(parseXml(xsd));
+    } catch (e) {
+      return {
+        valid: false,
+        issues: [{ path: "/", message: `Не удалось разобрать XSD: ${e instanceof Error ? e.message : String(e)}` }],
+      };
+    }
   }
   let compiler: SchemaCompiler;
   try {
-    compiler = new SchemaCompiler(schemaRoot);
+    compiler = new SchemaCompiler(schemaRoots);
   } catch (e) {
     return {
       valid: false,
@@ -788,4 +901,13 @@ export function validateXmlAgainstXsd(
     issues: validator.issues,
     schemaVersion: compiler.schemaVersion,
   };
+}
+
+/** Проверить XML-документ по XSD-схеме (поддерживаемое подмножество XSD). */
+export function validateXmlAgainstXsd(
+  xml: string,
+  xsd: string,
+  opts: XsdValidationOptions = {},
+): XsdValidationResult {
+  return validateXmlAgainstXsdBundle(xml, [xsd], opts);
 }

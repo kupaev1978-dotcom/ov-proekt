@@ -1,0 +1,338 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:bt="http://types/BaseTypes.xsd"
+  xmlns:ct="http://types/CommonTypes.xsd" xmlns:dt="http://types/DomainTypes.xsd"
+  targetNamespace="http://types/DomainTypes.xsd" attributeFormDefault="unqualified"
+  elementFormDefault="qualified" version="5.01">
+
+  <xs:import namespace="http://types/BaseTypes.xsd" schemaLocation="BaseTypes.xsd"/>
+  <xs:import namespace="http://types/CommonTypes.xsd" schemaLocation="CommonTypes.xsd"/>
+
+  <xs:element name="documentReference" type="ct:documentReferenceType">
+    <xs:annotation>
+      <xs:documentation>Ссылки на чертежи, спецификации в проектной документации (файлы со справочными материалами, чертежами или ЦИМ)</xs:documentation>
+    </xs:annotation>
+  </xs:element>
+
+
+  <xs:complexType name="coefficientType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для условия производства работ, относящихся к позиции ВОР</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="description" type="bt:multilineTextType" minOccurs="1" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Описание условия производства работ</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="entityID" type="bt:entityIDType" use="optional">
+      <xs:annotation>
+        <xs:documentation>Уникальный идентификатор. Используется для реализации ссылок как внутри документа, так и между документами.
+Идентификатор должен быть уникален в рамках документа</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="alternativeQuantityType">
+    <xs:annotation>
+      <xs:documentation>Альтернативный набор единицы измерения, количества и формулы позиции ВОР</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="unit" type="bt:singleLineTextType" maxOccurs="1" minOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Альтернативная единица измерения позиции</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="quantity" type="xs:decimal">
+        <xs:annotation>
+          <xs:documentation>Альтернативный объем работ</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="quantityFormula" type="bt:multilineTextType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Формула расчета альтернативного объема работ</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="itemType">
+    <xs:annotation>
+      <xs:documentation><text>Комплексный тип для строительного ресурса</text>
+   </xs:documentation>
+    </xs:annotation>
+
+    <xs:sequence>
+      <xs:element name="name" type="bt:singleLineTextType" minOccurs="1" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Наименование ресурса</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="unit" type="bt:singleLineTextType" maxOccurs="1" minOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Единица измерения позиции</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="quantity" type="xs:decimal">
+        <xs:annotation>
+          <xs:documentation>Расход строительных ресурсов</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="quantityFormula" type="bt:multilineTextType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Формула расчета расхода строительных ресурсов (материалов)</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="alternativeQuantity" type="dt:alternativeQuantityType" minOccurs="0"
+        maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation>Альтернативные единицы измерения, количества и формулы для позиции</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="sourceLink" type="ct:sourceLinkType" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation>Ссылка на позицию текущего документа или на позицию другого документа.
+Для указания ссылки на другой документ необходимо заполнить его fileInternalId, который был задан для документа в FileList</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="documentationList" minOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Список ссылок на чертежи, спецификации в проектной документации (файлы со справочными материалами, чертежами или ЦИМ)</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element ref="dt:documentReference" minOccurs="1" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation>Ссылки на чертежи, спецификации в проектной документации (файлы со справочными материалами, чертежами или ЦИМ)</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="comment" type="bt:multilineTextType" maxOccurs="1" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Дополнительная информация</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+      <xs:element name="workConditionCoefficientList" minOccurs="0" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Список условий производства работ, относящихся к позиции ВОР. Заполняется на основании данных проекта</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="workConditionCoefficient" type="dt:coefficientType" minOccurs="1"
+              maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation>Условие производства работ. Заполняется на основании данных проекта</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+
+
+    </xs:sequence>
+    <xs:attribute name="entityID" type="bt:entityIDType" use="optional">
+      <xs:annotation>
+        <xs:documentation>Идентификатор сущности для ссылок из других документов, например из СВОР. В отличие от `num`, этот атрибут нужен не для номера строки в таблице, а для ссылки на саму позицию</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+
+    <xs:attribute name="num" type="xs:positiveInteger" use="required">
+      <xs:annotation>
+        <xs:documentation>Порядковый номер позиции</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+
+    <xs:attribute name="type" use="optional">
+      <xs:annotation>
+        <xs:documentation>Тип позиции: материал, оборудование, машина, перевозка грузов</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="материал"/>
+          <xs:enumeration value="оборудование"/>
+          <xs:enumeration value="машина"/>
+          <xs:enumeration value="перевозка"/>
+          <xs:enumeration value="прочее"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="workType">
+    <xs:annotation>
+      <xs:documentation>Комплексный тип для строки работ в ведомости объемов работ (ВОР)</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="name" type="bt:singleLineTextType" minOccurs="1" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Наименование позиции работы</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="positionCode" type="bt:singleLineTextType" minOccurs="0" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Шифр позиции работы</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="unit" type="bt:singleLineTextType" maxOccurs="1" minOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Единица измерения позиции работы</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="quantity" type="xs:decimal">
+        <xs:annotation>
+          <xs:documentation>Объем работ</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="quantityFormula" type="bt:multilineTextType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Формула расчета объемов работ</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="alternativeQuantity" type="dt:alternativeQuantityType" minOccurs="0"
+        maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation>Альтернативные единицы измерения, количества и формулы для позиции</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="sourceLink" type="ct:sourceLinkType" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation>Ссылка на позицию текущего документа или на позицию другого документа.
+Для указания ссылки на другой документ необходимо заполнить его fileInternalId, который был задан для документа в FileList</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="documentationList" minOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Список ссылок на чертежи, спецификации в проектной документации (файлы со справочными материалами, чертежами или ЦИМ)</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element ref="dt:documentReference" minOccurs="1" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation>Ссылки на чертежи, спецификации в проектной документации (файлы со справочными материалами, чертежами или ЦИМ)</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="comment" type="bt:multilineTextType" maxOccurs="1" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Дополнительная информация</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+      <xs:element name="workConditionCoefficientList" minOccurs="0" maxOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Список условий производства работ, относящихся к позиции ВОР. Заполняется на основании данных проекта</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="workConditionCoefficient" type="dt:coefficientType" minOccurs="1"
+              maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:documentation>Условие производства работ</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="resourceList" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>Список ценообразующих ресурсов или услуг (перевозка грузов или погрузо-разгрузочные работы), соответствующих позиции работы</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="resource" maxOccurs="unbounded" minOccurs="0" type="dt:itemType">
+              <xs:annotation>
+                <xs:documentation>Ценообразующий ресурс или услуга (перевозка грузов или погрузо-разгрузочные работы), соответствующая позиции работы</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="entityID" type="bt:entityIDType" use="optional">
+      <xs:annotation>
+        <xs:documentation>Уникальный идентификатор. Необходимо для реализации ссылок как внутри документа, так и между документами.
+Идентификатор должен быть уникален в рамках документа</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+
+    <xs:attribute name="num" type="xs:positiveInteger" use="required">
+      <xs:annotation>
+        <xs:documentation>Порядковый номер позиции</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+
+    <xs:attribute name="type" use="optional">
+      <xs:annotation>
+        <xs:documentation>Тип позиции: работа, прочее</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="работа"/>
+          <xs:enumeration value="прочее"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="sectionType">
+    <xs:annotation>
+      <xs:documentation>Раздел ведомости объемов работ (ВОР)</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="sectionName" type="bt:singleLineTextType" minOccurs="1">
+        <xs:annotation>
+          <xs:documentation>Наименование раздела</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="sourceLink" type="ct:sourceLinkType" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation>Ссылка на позицию текущего документа или на позицию другого документа.
+Для указания ссылки на другой документ необходимо заполнить его fileInternalId, который был задан для документа в FileList</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+
+      <xs:element name="workList" minOccurs="1" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:documentation>Строки раздела ведомости объемов работ</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="work" type="dt:workType">
+              <xs:annotation>
+                <xs:documentation>Позиция работы в ведомости объемов работ</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="resource" type="dt:itemType">
+              <xs:annotation>
+                <xs:documentation>Позиция свободного ресурса или услуги (перевозка грузов или погрузо-разгрузочные работы) в ведомости объемов работ</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="freeString" type="bt:multilineTextType" minOccurs="0">
+              <xs:annotation>
+                <xs:documentation>Строка, содержащая справочную информацию в свободной форме</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+
+    </xs:sequence>
+    <xs:attribute name="entityID" type="bt:entityIDType" use="optional">
+      <xs:annotation>
+        <xs:documentation>Уникальный идентификатор раздела. Используется для реализации ссылок как внутри документа, так и между документами. Идентификатор должен быть уникален в рамках документа</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="sectionNum" type="xs:positiveInteger" use="required">
+      <xs:annotation>
+        <xs:documentation>Номер раздела</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+</xs:schema>

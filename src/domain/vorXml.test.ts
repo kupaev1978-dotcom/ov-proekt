@@ -4,7 +4,9 @@ import { generateNetworkFromSystem } from "./ductNetwork";
 import { makeTestProjectData } from "./testFixture";
 import type { ProjectData } from "./projectService";
 import { buildSpecification } from "./specification";
-import { loadTestVorSchemaText } from "../io/testVorXsd";
+import { loadTestVorSchemaBundle, loadTestVorSchemaText } from "../io/testVorXsd";
+import { resolveVorSchemaVersion } from "../io/vorXsd";
+import { md5Text } from "../io/md5";
 import { formatXsdIssues, validateXmlAgainstXsd } from "../io/xsd";
 import {
   VOR_XML_SCHEMA_INFO,
@@ -12,6 +14,7 @@ import {
   defaultVorXmlInput,
   parseVorPageNumbers,
   prepareVorXmlExport,
+  splitFio,
   validateVorXmlAgainstXsd,
   validateVorXmlInput,
   vorXmlFileName,
@@ -100,7 +103,7 @@ describe("выгрузка ВОР в XML по схеме Минстроя Quanti
     expect(input.objectName).toBe("ЖК «Тестовый»");
     expect(input.composer).toEqual({ name: "Иванов И.И.", position: "Инженер-проектировщик" });
     expect(input.verifier).toEqual({ name: "Петров П.П.", position: "Главный инженер проекта" });
-    expect(validateVorXmlInput(data, input)).toEqual([]);
+    expect(validateVorXmlInput(data, input, { version: "3.01" })).toEqual([]);
 
     const outcome = prepareVorXmlExport(data, input, xsd, { now: new Date("2026-12-27T10:00:00Z") });
     expect(outcome.ok).toBe(true);
@@ -168,7 +171,7 @@ describe("выгрузка ВОР в XML по схеме Минстроя Quanti
       composer: { name: "", position: "" },
       verifier: { name: "Петров П.П.", position: "" },
     };
-    const errors = validateVorXmlInput(data, input);
+    const errors = validateVorXmlInput(data, input, { version: "3.01" });
     const text = errors.join("\n");
     expect(text).toContain("организация");
     expect(text).toContain("ConstructionSite");
@@ -187,7 +190,7 @@ describe("выгрузка ВОР в XML по схеме Минстроя Quanti
     expect(outcome.result).toBeUndefined();
 
     const empty = makeTestProjectData();
-    const emptyErrors = validateVorXmlInput(empty, defaultVorXmlInput(empty));
+    const emptyErrors = validateVorXmlInput(empty, defaultVorXmlInput(empty), { version: "3.01" });
     expect(emptyErrors.join(" ")).toContain("Ведомость объёмов работ пуста");
     expect(() => buildVorXmlDocument(empty, defaultVorXmlInput(empty))).toThrow(/пуста/);
   });
@@ -228,5 +231,159 @@ describe("выгрузка ВОР в XML по схеме Минстроя Quanti
     const malformed = validateXmlAgainstXsd("<Construction><Meta></Construction>", xsd);
     expect(malformed.valid).toBe(false);
     expect(malformed.issues[0]?.message ?? "").toContain("Ожидался закрывающий тег");
+  });
+});
+
+describe("схема ВОР 5.01, MD5 и автопереключение версий", () => {
+  it("считает MD5 по RFC 1321 и разбивает ФИО", () => {
+    expect(md5Text("")).toBe("d41d8cd98f00b204e9800998ecf8427e");
+    expect(md5Text("abc")).toBe("900150983cd24fb0d6963f7d28e17f72");
+    expect(md5Text("message digest")).toBe("f96b697d7cb7938d525a2f31aaf161d0");
+    expect(splitFio("Иванов Иван Иванович")).toEqual({
+      surname: "Иванов",
+      name: "Иван",
+      patronymic: "Иванович",
+    });
+    expect(splitFio("  Петров   П.П. ")).toEqual({ surname: "Петров", name: "П.П." });
+    expect(splitFio("Иванов")).toBeNull();
+    expect(splitFio("   ")).toBeNull();
+  });
+
+  it("автоматически выбирает 3.01 до 23.03.2027 и 5.01 с 23.03.2027", () => {
+    expect(resolveVorSchemaVersion(new Date(2027, 2, 22, 23, 59, 59))).toBe("3.01");
+    expect(resolveVorSchemaVersion(new Date(2027, 2, 23, 0, 0, 0))).toBe("5.01");
+    expect(VOR_XML_SCHEMA_INFO.switchDateIso).toBe("2027-03-23");
+    expect(VOR_XML_SCHEMA_INFO.version501).toBe("5.01");
+    const bundle501 = loadTestVorSchemaBundle("5.01");
+    expect(bundle501.texts.length).toBe(5);
+    expect(bundle501.texts[0]).toContain('version="5.01"');
+    expect(bundle501.texts[0]).toContain("QuantityTakeoff-5_01");
+  });
+
+  it("формирует XSD-валидный файл .gge по схеме 5.01", () => {
+    const data = makeDemoVorData();
+    const spec = buildSpecification(data);
+    const beforeSwitch = new Date(2027, 2, 22, 12, 0, 0);
+    const afterSwitch = new Date(2027, 2, 23, 12, 0, 0);
+    const documentGuid = "12345678-1234-4123-8123-123456789abc";
+    const input: VorXmlInput = {
+      ...defaultVorXmlInput(data),
+      composer: { name: "Иванов Иван Иванович", position: "Инженер-проектировщик" },
+      verifier: { name: "Петров П.П.", position: "Главный инженер проекта" },
+      baseFileMd5: "900150983cd24fb0d6963f7d28e17f72",
+    };
+    expect(validateVorXmlInput(data, input, { version: "5.01" })).toEqual([]);
+
+    const before = buildVorXmlDocument(data, input, { now: beforeSwitch });
+    expect(before.version).toBe("3.01");
+    expect(before.xml).toContain("<Version>3.01</Version>");
+
+    const after = buildVorXmlDocument(data, input, { now: afterSwitch, documentGuid });
+    expect(after.version).toBe("5.01");
+    expect(after.xml).toContain("<bd:documentGUID>" + documentGuid + "</bd:documentGUID>");
+    expect(after.xml).toContain('<qt:quantityTakeoff xmlns:qt="http://qt/QuantityTakeoff.xsd"');
+    expect(after.xml).toContain('xmlns:bd="http://types/BaseDocument.xsd"');
+    expect(after.xml).toContain('xmlns:dt="http://types/DomainTypes.xsd"');
+    expect(after.xml).toContain('xmlns:ct="http://types/CommonTypes.xsd"');
+    expect(after.xml).toContain('xmlns:bt="http://types/BaseTypes.xsd"');
+    expect(after.xml).toContain('xsi:schemaLocation="http://qt/QuantityTakeoff.xsd QuantityTakeoff-5_01.xsd');
+    expect(after.xml).toContain("<ct:name>ОВ-Проект</ct:name>");
+    expect(after.xml).toContain("<ct:type>Ведомость объемов работ</ct:type>");
+    expect(after.xml).toContain("<ct:version>5.01</ct:version>");
+    expect(after.xml).toContain("<bd:accessLevelCode>общедоступная информация</bd:accessLevelCode>");
+    expect(after.xml).toContain("<bd:constructionName>ЖК «Тестовый», корпус 1</bd:constructionName>");
+    expect(after.xml).toContain("<bd:objectName>ЖК «Тестовый»</bd:objectName>");
+    expect(after.xml).toContain("<bd:documentNumber>ОВ-01-2026</bd:documentNumber>");
+    expect(after.xml).toMatch(/<bd:reason>[^<]+<\/bd:reason>/);
+    expect(after.xml).toContain("<bd:documentDate>2027-03-23</bd:documentDate>");
+    expect(after.xml).toMatch(/<bd:exportDateTime>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z<\/bd:exportDateTime>/);
+    expect(after.xml).toContain("<ct:surname>Иванов</ct:surname>");
+    expect(after.xml).toContain("<ct:name>Иван</ct:name>");
+    expect(after.xml).toContain("<ct:patronymic>Иванович</ct:patronymic>");
+    expect(after.xml).toContain("<ct:position>Инженер-проектировщик</ct:position>");
+    expect(after.xml).toContain("<ct:surname>Петров</ct:surname>");
+    expect(after.xml).toContain("<ct:name>П.П.</ct:name>");
+    expect(after.xml).toContain("<ct:position>Главный инженер проекта</ct:position>");
+    expect(after.xml).toContain("<bd:fileInternalID>1</bd:fileInternalID>");
+    expect(after.xml).toContain("<bd:fileName>OV-01-2026-report.pdf</bd:fileName>");
+    expect(after.xml).toContain("<bd:fileCheckSum>900150983cd24fb0d6963f7d28e17f72</bd:fileCheckSum>");
+    expect(after.xml).toContain('<bd:section sectionNum="1">');
+    expect(after.xml).toContain("<dt:sectionName>Ведомость объёмов работ</dt:sectionName>");
+    expect(after.xml).toContain('<dt:work num="1" type="работа">');
+    expect(after.xml).toContain("<dt:unit>шт</dt:unit>");
+    expect(after.xml).toContain("<dt:quantityFormula>");
+    expect(after.xml).toContain("<dt:documentationList>");
+    expect(after.xml).toContain("<dt:documentReference>");
+    expect(after.xml).toContain("<ct:linkPDF>");
+    expect(after.xml).toContain("<ct:pageNumbers>1 2</ct:pageNumbers>");
+    expect(after.xml).toContain("<ct:pageDescription>");
+    expect(after.xml.split("<dt:work ").length - 1).toBe(spec.vor.length);
+
+    const bundle501 = loadTestVorSchemaBundle("5.01");
+    const direct = validateVorXmlAgainstXsd(after.xml, bundle501);
+    expect(direct.valid).toBe(true);
+    expect(direct.issues).toEqual([]);
+    expect(direct.schemaVersion).toBe("5.01");
+
+    const outcome = prepareVorXmlExport(data, input, bundle501, { now: afterSwitch, documentGuid });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.errors).toEqual([]);
+    expect(outcome.validation?.valid).toBe(true);
+    expect(outcome.validation?.schemaVersion).toBe("5.01");
+    expect(outcome.result?.version).toBe("5.01");
+  });
+
+  it("проверяет требования 5.01 и отклоняет нарушения XSD", () => {
+    const data = makeDemoVorData();
+    const baseInput: VorXmlInput = {
+      ...defaultVorXmlInput(data),
+      composer: { name: "Иванов Иван Иванович", position: "Инженер-проектировщик" },
+      verifier: { name: "Петров П.П.", position: "Главный инженер проекта" },
+      baseFileMd5: "900150983cd24fb0d6963f7d28e17f72",
+    };
+    const md5Errors = validateVorXmlInput(data, { ...baseInput, baseFileMd5: "12345" }, { version: "5.01" });
+    expect(md5Errors.join("\n")).toContain("MD5");
+    const fioErrors = validateVorXmlInput(
+      data,
+      {
+        ...baseInput,
+        composer: { name: "Иванов", position: "Инженер" },
+        verifier: { name: "Петров", position: "ГИП" },
+      },
+      { version: "5.01" },
+    );
+    expect(fioErrors.join("\n")).toContain("не менее двух слов");
+    const outcome = prepareVorXmlExport(data, { ...baseInput, baseFileMd5: "" }, loadTestVorSchemaBundle("5.01"));
+    expect(outcome.ok).toBe(false);
+    expect(outcome.errors.join("\n")).toContain("MD5");
+
+    const bundle501 = loadTestVorSchemaBundle("5.01");
+    const xml = buildVorXmlDocument(data, baseInput, {
+      now: new Date(2027, 2, 23, 12, 0, 0),
+      version: "5.01",
+      documentGuid: "12345678-1234-4123-8123-123456789abc",
+    }).xml;
+
+    const badChecksum = validateVorXmlAgainstXsd(
+      xml.replace("<bd:fileCheckSum>900150983cd24fb0d6963f7d28e17f72</bd:fileCheckSum>", "<bd:fileCheckSum>xyz</bd:fileCheckSum>"),
+      bundle501,
+    );
+    expect(badChecksum.valid).toBe(false);
+    expect(formatXsdIssues(badChecksum.issues).join("\n")).toContain("fileCheckSum");
+
+    const missingNum = validateVorXmlAgainstXsd(xml.replace('<dt:work num="1" type="работа">', '<dt:work type="работа">'), bundle501);
+    expect(missingNum.valid).toBe(false);
+    expect(formatXsdIssues(missingNum.issues).join("\n")).toContain("num");
+
+    const badType = validateVorXmlAgainstXsd(xml.replace('type="работа"', 'type="неизвестно"'), bundle501);
+    expect(badType.valid).toBe(false);
+    expect(formatXsdIssues(badType.issues).join("\n")).toContain("перечне допустимых");
+
+    const missingDocs = validateVorXmlAgainstXsd(
+      xml.replace(/<dt:documentationList>[\s\S]*?<\/dt:documentationList>/, ""),
+      bundle501,
+    );
+    expect(missingDocs.valid).toBe(false);
+    expect(formatXsdIssues(missingDocs.issues).join("\n")).toContain("documentationList");
   });
 });

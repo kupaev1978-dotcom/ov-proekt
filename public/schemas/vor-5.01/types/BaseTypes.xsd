@@ -1,0 +1,101 @@
+<?xml version='1.0' encoding='utf-8'?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:bt="http://types/BaseTypes.xsd"
+  targetNamespace="http://types/BaseTypes.xsd" attributeFormDefault="unqualified"
+  elementFormDefault="qualified" version="5.01">
+
+  <xs:simpleType name="accessLevelCodeType">
+    <xs:annotation>
+      <xs:documentation><text>Классификация информации по грифу ограничения доступа</text></xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="общедоступная информация"/>
+      <xs:enumeration value="для служебного пользования"/>
+      <xs:enumeration value="коммерческая тайна"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="GUIDIDType">
+    <xs:annotation>
+      <xs:documentation><text>GUID v4 для глобального идентификатора файла</text></xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern
+        value="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
+      />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="MD5HashType">
+    <xs:annotation>
+      <xs:documentation>Контрольная сумма по алгоритму MD5</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9A-Fa-f]{32}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="fileInternalIDType">
+    <xs:annotation>
+      <xs:documentation><text>Числовой тип на базе xs:positiveInteger. Допускает только положительные целые идентификаторы больше нуля</text></xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:positiveInteger"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="textCharsType">
+    <xs:annotation>
+      <xs:documentation>Общий базовый тип для текстовых значений. В нем размещаются:
+- общий допустимый набор символов;
+- запрет строки, состоящей только из пробельных символов.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:pattern value="([^\p{C}\p{M}  ]|\r|\n)*[^\p{C}\p{M}\s  ]([^\p{C}\p{M}  ]|\r|\n)*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="singleLineTextType">
+    <xs:annotation>
+      <xs:documentation>Однострочный тип. Наследуется от textCharsType (наследует все ограничения). Дополнительно запрещает перевод строки и возврат каретки, максимальная длина 1024 символа. Поле нельзя оставлять пустым</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="bt:textCharsType">
+      <xs:maxLength value="1024"/>
+      <xs:pattern value="[^\r\n]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="entityIDType">
+    <xs:annotation>
+      <xs:documentation>Однострочный тип. Наследуется от singleLineTextType (наследует все ограничения). Максимальная длина 64 символа</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="bt:singleLineTextType">
+      <xs:maxLength value="64"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="multilineTextType">
+    <xs:annotation>
+      <xs:documentation>Мультистроковый тип. Наследует все ограничения от textCharsType. Имеет другую максимальную длину (4096 символов). Поле нельзя оставлять пустым</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="bt:textCharsType">
+      <xs:maxLength value="4096"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="fileNameType">
+    <xs:annotation>
+      <xs:documentation>Тип для наименования файлов. Наследует все ограничения от textCharsType. 
+Кроме того:
+- запрещает служебные символы и опасные файловые символы;
+- запрещает ведущий пробел;
+- запрещает хвостовую точку и хвостовой пробел.
+Ограничения по длине: 255 символов</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="bt:textCharsType">
+      <xs:maxLength value="255"/>
+      <xs:pattern value="[^ :*\?&quot;&lt;>|]([^:*\?&quot;&lt;>|]{0,253}[^. :*\?&quot;&lt;>|])?"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+
+
+</xs:schema>
