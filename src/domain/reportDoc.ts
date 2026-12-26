@@ -7,6 +7,7 @@ import type { DocBlock } from "../io/docx";
 import { verificationReportLines } from "../norms/verification";
 import { resolveDocForm } from "./docForm";
 import { resolveAirHandling } from "./airTreatment";
+import { buildProjectJournal } from "./projectJournal";
 import type { ProjectData } from "./projectService";
 import {
   buildAcousticsReport,
@@ -55,6 +56,7 @@ export function buildProjectDocBlocks(
   const acousticsReport = buildAcousticsReport(data.acousticsCalcs);
   const naturalReport = buildNaturalVentReport(data.naturalCalcs);
   const hydraulicsReport = buildHydraulicsReport(data.hydraulicsCalcs);
+  const journal = buildProjectJournal(data);
 
   blocks.push({
     type: "title",
@@ -84,8 +86,9 @@ export function buildProjectDocBlocks(
     "11. Акустический расчёт систем вентиляции",
     "12. Естественная вентиляция",
     "13. Гидравлика систем тепло- и холодоснабжения",
-    "14. Принятые допущения и предупреждения",
-    "15. Нормативная база",
+    "14. Журнал проверок проекта",
+    "15. Принятые допущения и предупреждения",
+    "16. Нормативная база",
   ];
   for (const line of toc) blocks.push({ type: "paragraph", text: line, small: true });
   blocks.push({ type: "pageBreak" });
@@ -218,6 +221,37 @@ export function buildProjectDocBlocks(
     }
   }
 
+  blocks.push({ type: "heading", text: "14. Журнал проверок проекта" });
+  blocks.push({ type: "paragraph", text: journal.releaseMessage });
+  blocks.push({
+    type: "paragraph",
+    text: `Пройдено проверок: ${journal.okCount}, предупреждений: ${journal.warnCount}, ошибок: ${journal.errorCount}.`,
+  });
+  if (journal.errorCount > 0) {
+    blocks.push({ type: "heading", text: "Что осталось исправить", level: 2 });
+    for (const item of journal.items.filter((it) => it.status === "error")) {
+      blocks.push({
+        type: "paragraph",
+        text: `— ${item.groupTitle} — ${item.title}: ${item.message} (${item.source})`,
+        small: true,
+      });
+    }
+  }
+  const journalRows: ReportRow[] = [
+    { cells: ["Статус", "Модуль", "Проверка", "Пояснение", "Нормативный источник"], kind: "header" },
+    ...journal.items.map((item) => ({
+      cells: [
+        item.status === "ok" ? "пройдено" : item.status === "warn" ? "предупреждение" : "ошибка",
+        item.groupTitle,
+        item.title,
+        item.message,
+        item.source,
+      ],
+      kind: "data" as const,
+    })),
+  ];
+  blocks.push(rowTable(journalRows));
+
   const assumptions = unique([
     ...air.assumptions,
     ...loads.assumptions,
@@ -231,7 +265,7 @@ export function buildProjectDocBlocks(
     ...naturalReport.assumptions,
     ...hydraulicsReport.assumptions,
   ]);
-  blocks.push({ type: "heading", text: "14. Принятые допущения и предупреждения" });
+  blocks.push({ type: "heading", text: "15. Принятые допущения и предупреждения" });
   for (const a of assumptions) blocks.push({ type: "paragraph", text: `— ${a}`, small: true });
 
   const normatives = unique([
@@ -247,7 +281,7 @@ export function buildProjectDocBlocks(
     ...naturalReport.normatives,
     ...hydraulicsReport.normatives,
   ]);
-  blocks.push({ type: "heading", text: "15. Нормативная база" });
+  blocks.push({ type: "heading", text: "16. Нормативная база" });
   for (const n of normatives) blocks.push({ type: "paragraph", text: `— ${n}`, small: true });
   blocks.push({ type: "heading", text: "Верификация нормативных значений", level: 2 });
   for (const line of verificationReportLines()) blocks.push({ type: "paragraph", text: line, small: true });

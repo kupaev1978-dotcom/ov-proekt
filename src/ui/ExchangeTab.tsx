@@ -6,7 +6,7 @@ import { writeXlsx } from "../io/xlsxWrite";
 import { exportSpacesIfc } from "../io/ifc";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
 import { resolveDocForm, type ProjectDocForm } from "../domain/docForm";
-import { buildReleaseCheck } from "../domain/releaseCheck";
+import { buildProjectJournal } from "../domain/projectJournal";
 import { updateProject } from "../domain/projectService";
 import { parseAcousticsCalc } from "../domain/acousticsData";
 import { acousticSpectrumSvg, floorPlanSvg } from "../report/charts";
@@ -124,7 +124,7 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
   const slug = fileSlug(data.project.name);
   const [form, setForm] = useState<ProjectDocForm>(() => ({ ...resolveDocForm(data.project) }));
   const [savedForm, setSavedForm] = useState<string | null>(null);
-  const release = useMemo(() => buildReleaseCheck(data), [data]);
+  const journal = useMemo(() => buildProjectJournal(data), [data]);
 
   useEffect(() => {
     setForm({ ...resolveDocForm(data.project) });
@@ -231,16 +231,33 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
 
       <h3>Комплектность выпуска</h3>
       <p className="muted small">
-        Готовность к выпуску: {release.ready ? "обязательные разделы заполнены" : "есть критические замечания"} · выполнено{" "}
-        {release.okCount}, предупреждений {release.warnCount}, ошибок {release.failCount}.
+        Готовность к выпуску:{" "}
+        {journal.ready
+          ? journal.warnCount > 0
+            ? "разделы заполнены, есть замечания"
+            : "обязательные разделы заполнены"
+          : "выпуск не готов — есть ошибки"}{" "}
+        · пройдено проверок {journal.okCount}, предупреждений {journal.warnCount}, ошибок {journal.errorCount}.
       </p>
-      <ul className="checks">
-        {release.items.map((it) => (
-          <li key={it.id} className={it.status === "ok" ? "check-ok" : it.status === "fail" ? "check-bad" : ""}>
-            <span>{it.status === "ok" ? "✓" : it.status === "fail" ? "✗" : "!"}</span> {it.title}: {it.message}
-          </li>
-        ))}
-      </ul>
+      {journal.errorCount > 0 ? (
+        <>
+          <p className="warn small">Что осталось исправить:</p>
+          <ul className="checks">
+            {journal.items
+              .filter((it) => it.status === "error")
+              .map((it) => (
+                <li key={it.id} className="check-bad">
+                  <span>✗</span> <strong>{it.groupTitle}</strong> — {it.title}: {it.message}
+                </li>
+              ))}
+          </ul>
+        </>
+      ) : (
+        <p className="ok small">
+          Ошибок нет — выпуск готов{journal.warnCount > 0 ? " с замечаниями" : ""}; полный список проверок — в
+          «Журнале проверок».
+        </p>
+      )}
 
       <h3>Оформление документации</h3>
       <p className="muted small">

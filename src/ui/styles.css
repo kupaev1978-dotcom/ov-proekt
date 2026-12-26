@@ -570,6 +570,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .release-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .ok-text { color: var(--accent); }
 .bad-text { color: var(--danger); }
+.progress-text { color: var(--progress); }
+.checks .check-warn span { color: var(--progress); font-weight: 700; }
+.journal-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.journal-release-bad { border-color: var(--danger); }
 
 @media (min-width: 900px) {
   .app { max-width: 1280px; }

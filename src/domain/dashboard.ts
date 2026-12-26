@@ -1,27 +1,13 @@
 /**
  * Дашборд проекта: группировка экранов по этапам работы, готовность этапов,
- * сводные показатели и агрегированные проверки по выполненным расчётам.
- * Модуль только читает данные проекта и ничего не сохраняет.
+ * сводные показатели и журнал проверок. Модуль только читает данные проекта.
  */
 
-import type { CalculationRow, DuctNetworkRow, RoomRow } from "../db/db";
+import type { RoomRow } from "../db/db";
 import { formatRu } from "../core/units";
-import type { NetworkResult } from "../core/ductNetwork";
-import { calcNetwork } from "./ductNetwork";
-import {
-  AIR_PERIOD_LABELS,
-  AIR_PERIODS,
-  calcRoomAirTreatmentAll,
-  resolveAirHandling,
-  type PeriodResults,
-} from "./airTreatment";
-import { parseAcousticsCalc } from "./acousticsData";
-import { parseHydraulicsCalc } from "./hydraulicsData";
-import { parseNaturalCalc } from "./naturalData";
-import { parsePressCalc } from "./pressurizationData";
-import { parseSmokeCalc } from "./smokeData";
+import { isHvacKind } from "./hvacData";
 import { buildKipSchedule } from "./kip";
-import { buildReleaseCheck, type ReleaseCheckResult } from "./releaseCheck";
+import { buildProjectJournal, type ProjectJournal } from "./projectJournal";
 import type { ProjectData } from "./projectService";
 
 export const DASHBOARD_SCREEN = "dashboard" as const;
@@ -45,6 +31,7 @@ export type ProjectScreenId =
   | "hydraulics"
   | "engineering"
   | "report"
+  | "journal"
   | "exchange"
   | "norms";
 
@@ -154,9 +141,10 @@ export const STAGES: StageDef[] = [
     id: "release",
     title: "Выпуск",
     shortTitle: "Выпуск",
-    hint: "Отчёт, спецификация и ВОР, комплектность выпуска, обмен и нормативы.",
+    hint: "Отчёт, журнал проверок, спецификация и ВОР, обмен и нормативы.",
     screens: [
       { id: "report", title: "Отчёт" },
+      { id: "journal", title: "Журнал проверок" },
       { id: "exchange", title: "Спецификация и обмен" },
       { id: "norms", title: "Нормативы" },
     ],
@@ -191,7 +179,7 @@ const NEXT_HINTS: Record<StageId, string> = {
   equipment: "Подберите оборудование по каталогам и сохраните подбор — он попадёт в спецификацию.",
   fire: "Выполните расчёты дымоудаления и подпора воздуха и проверьте результаты.",
   engineering: "Выполните гидравлический расчёт и проверьте категории, электрику и КИП.",
-  release: "Проверьте спецификацию, отчёт и комплектность выпуска перед печатью.",
+  release: "Проверьте журнал проверок, спецификацию, отчёт и комплектность выпуска перед печатью.",
 };
 
 export interface StageScreenProgress {
@@ -225,18 +213,6 @@ export interface DashboardStats {
   };
 }
 
-export interface DashboardCheckItem {
-  scope: string;
-  title: string;
-  message: string;
-}
-
-export interface DashboardChecks {
-  passed: number;
-  failed: number;
-  items: DashboardCheckItem[];
-}
-
 export interface DashboardNextStep {
   stageId: StageId;
   stageTitle: string;
@@ -248,26 +224,8 @@ export interface DashboardNextStep {
 export interface DashboardModel {
   stats: DashboardStats;
   stages: StageProgress[];
-  checks: DashboardChecks;
-  release: ReleaseCheckResult;
+  journal: ProjectJournal;
   nextStep: DashboardNextStep;
-}
-
-interface CheckLike {
-  title: string;
-  ok: boolean;
-  message: string;
-}
-
-interface SavedCalcEval {
-  label: string;
-  scope: string;
-  checks: CheckLike[] | null;
-}
-
-interface NetworkEval {
-  network: DuctNetworkRow;
-  net: NetworkResult;
 }
 
 function hasLoadsData(room: RoomRow): boolean {
@@ -284,229 +242,32 @@ function hasLoadsData(room: RoomRow): boolean {
   );
 }
 
-const HVAC_SELECTION_KINDS: ReadonlySet<string> = new Set([
-  "split",
-  "precision",
-  "multisplit",
-  "vrf",
-  "chiller",
-  "fanCoil",
-  "curtain",
-]);
-
-function calcInputLabel(row: CalculationRow): string | undefined {
-  try {
-    const input = JSON.parse(row.inputJson) as { systemCode?: unknown; name?: unknown };
-    if (typeof input.systemCode === "string" && input.systemCode.trim()) return input.systemCode.trim();
-    if (typeof input.name === "string" && input.name.trim()) return input.name.trim();
-  } catch {
-    // повреждённый вход — оставляем расчёт без подписи
-  }
-  return undefined;
-}
-
-function extractChecks(parsed: unknown): CheckLike[] | null {
-  if (!parsed || typeof parsed !== "object") return null;
-  const result = (parsed as { result?: unknown }).result;
-  if (!result || typeof result !== "object") return null;
-  const raw = (result as { checks?: unknown }).checks;
-  if (!Array.isArray(raw)) return null;
-  const checks: CheckLike[] = [];
-  for (const c of raw) {
-    if (!c || typeof c !== "object") continue;
-    const obj = c as Record<string, unknown>;
-    checks.push({
-      title: typeof obj.title === "string" ? obj.title : "Проверка",
-      ok: obj.ok === true,
-      message: typeof obj.message === "string" ? obj.message : "",
-    });
-  }
-  return checks;
-}
-
-function evaluateSavedCalcs(data: ProjectData): SavedCalcEval[] {
-  const groups: { label: string; rows: CalculationRow[]; parse: (row: CalculationRow) => unknown }[] = [
-    { label: "Дымоудаление", rows: data.smokeCalcs, parse: parseSmokeCalc },
-    { label: "Подпор и МГН", rows: data.pressCalcs, parse: parsePressCalc },
-    { label: "Акустика", rows: data.acousticsCalcs, parse: parseAcousticsCalc },
-    { label: "Естественная вентиляция", rows: data.naturalCalcs, parse: parseNaturalCalc },
-    { label: "Гидравлика", rows: data.hydraulicsCalcs, parse: parseHydraulicsCalc },
-  ];
-  const out: SavedCalcEval[] = [];
-  for (const group of groups) {
-    for (const row of group.rows) {
-      const code = calcInputLabel(row);
-      out.push({
-        label: group.label,
-        scope: code ? `${group.label} · ${code}` : group.label,
-        checks: extractChecks(group.parse(row)),
-      });
-    }
-  }
-  return out;
-}
-
-function collectChecks(
-  data: ProjectData,
-  networkEvals: NetworkEval[],
-  airRoomNumber: string | null,
-  airResults: PeriodResults | null,
-  calcEvals: SavedCalcEval[],
-): DashboardChecks {
-  let passed = 0;
-  const items: DashboardCheckItem[] = [];
-
-  // Воздухообмен помещений: каждое помещение — отдельная проверка расчёта.
-  for (const entry of data.summary.rooms) {
-    if (entry.result.ok && entry.result.value) {
-      passed++;
-    } else {
-      items.push({
-        scope: "Воздухообмен",
-        title: `${entry.room.number} · ${entry.room.name}`,
-        message: entry.result.errors[0]?.message ?? "Расчёт не выполнен.",
-      });
-    }
-  }
-
-  // Обработка воздуха: проверки по первому помещению с приточным расходом.
-  if (airRoomNumber && airResults) {
-    for (const period of AIR_PERIODS) {
-      const res = airResults[period];
-      const scope = `Обработка воздуха · ${airRoomNumber} · ${AIR_PERIOD_LABELS[period]}`;
-      if (!res.ok || !res.value) {
-        items.push({
-          scope,
-          title: "Расчёт периода",
-          message: res.errors[0]?.message ?? "Расчёт не выполнен.",
-        });
-        continue;
-      }
-      for (const check of res.value.checks) {
-        if (check.ok) passed++;
-        else items.push({ scope, title: check.title, message: check.message });
-      }
-    }
-  }
-
-  // Сети: скорости участков, увязка ветвей и ошибки расчёта.
-  for (const { network, net } of networkEvals) {
-    const scope = `Сеть ${network.systemCode}`;
-    if (net.errors.length > 0) {
-      for (const msg of net.errors) items.push({ scope, title: "Расчёт сети", message: msg });
-      continue;
-    }
-    for (const sec of net.sections) {
-      if (sec.velocityOk) {
-        passed++;
-      } else {
-        items.push({
-          scope,
-          title: `${sec.section.name}: скорость воздуха`,
-          message:
-            sec.warnings[0] ??
-            `Скорость ${formatRu(sec.velocityMs, 2)} м/с выше допустимой ${formatRu(sec.velocityLimitMs, 1)} м/с.`,
-        });
-      }
-    }
-    for (const m of net.mismatches) {
-      if (m.ok) {
-        passed++;
-      } else {
-        items.push({
-          scope,
-          title: `Увязка ветви «${m.name}»`,
-          message: `Невязка ${formatRu(m.mismatchPercent, 1)} % при допуске ${formatRu(net.maxMismatchPercent, 0)} %. ${m.recommendation}`,
-        });
-      }
-    }
-  }
-
-  // Сохранённые расчёты дымоудаления, подпора, акустики, естественной вентиляции и гидравлики.
-  for (const ev of calcEvals) {
-    if (!ev.checks) {
-      items.push({
-        scope: ev.scope,
-        title: "Сохранённый расчёт",
-        message: "Результат расчёта повреждён — пересчитайте и сохраните заново.",
-      });
-      continue;
-    }
-    if (ev.checks.length === 0) {
-      items.push({
-        scope: ev.scope,
-        title: "Сохранённый расчёт",
-        message: "В сохранённом расчёте нет проверок.",
-      });
-      continue;
-    }
-    for (const check of ev.checks) {
-      if (check.ok) passed++;
-      else items.push({ scope: ev.scope, title: check.title, message: check.message });
-    }
-  }
-
-  return { passed, failed: items.length, items };
-}
-
 export function buildDashboard(data: ProjectData): DashboardModel {
   const rooms = data.rooms;
-  const release = buildReleaseCheck(data);
-  const networkEvals: NetworkEval[] = data.networks.map((network) => ({ network, net: calcNetwork(network) }));
-  const airCandidate = data.summary.rooms.find(
-    (r) => r.result.ok && r.result.value !== null && r.result.value.supplyM3h > 0,
-  );
-  const airResults = airCandidate
-    ? calcRoomAirTreatmentAll(airCandidate.room, data.climate, resolveAirHandling(data.project))
-    : null;
-  const calcEvals = evaluateSavedCalcs(data);
-  const checks = collectChecks(
-    data,
-    networkEvals,
-    airCandidate?.room.number ?? null,
-    airResults,
-    calcEvals,
-  );
+  const journal = buildProjectJournal(data);
+  const groupCounts = (id: string): { ok: number; warn: number; error: number } => {
+    const g = journal.groups.find((x) => x.id === id);
+    return g ? { ok: g.ok, warn: g.warn, error: g.error } : { ok: 0, warn: 0, error: 0 };
+  };
 
   const roomsWithLoads = rooms.filter(hasLoadsData).length;
   const supplyRooms = data.summary.rooms.filter(
     (r) => r.result.ok && r.result.value !== null && r.result.value.supplyM3h > 0,
   ).length;
   const planFloors = data.floors.filter((f) => f.planImage).length;
-  const hvacSelections = data.selections.filter((s) => HVAC_SELECTION_KINDS.has(s.kind)).length;
+  const hvacSelections = data.selections.filter((s) => isHvacKind(s.kind)).length;
   const kip = buildKipSchedule(data);
 
-  let airFailed = 0;
-  let airChecked = 0;
-  if (airCandidate && airResults) {
-    for (const period of AIR_PERIODS) {
-      const res = airResults[period];
-      if (!res.ok || !res.value) {
-        airFailed++;
-        continue;
-      }
-      for (const check of res.value.checks) {
-        airChecked++;
-        if (!check.ok) airFailed++;
-      }
-    }
-  }
+  const airGroup = groupCounts("air");
+  const networksGroup = groupCounts("networks");
+  const smokeGroup = groupCounts("smoke");
+  const pressGroup = groupCounts("press");
+  const hydraulicsGroup = groupCounts("hydraulics");
 
   const networksWithSections = data.networks.filter((n) => n.sections.length > 0).length;
   const networkSectionCount = data.networks.reduce((sum, n) => sum + n.sections.length, 0);
-  let networkIssues = 0;
-  for (const { net } of networkEvals) {
-    networkIssues += net.errors.length;
-    networkIssues += net.sections.filter((s) => !s.velocityOk).length;
-    networkIssues += net.mismatches.filter((m) => !m.ok).length;
-  }
-
-  const calcGroupFailed = (label: string): number =>
-    calcEvals.filter(
-      (e) => e.label === label && (e.checks === null || e.checks.length === 0 || e.checks.some((c) => !c.ok)),
-    ).length;
-  const fireFailed = calcGroupFailed("Дымоудаление") + calcGroupFailed("Подпор и МГН");
-  const hydraulicsFailed = calcGroupFailed("Гидравлика");
+  const networkIssues = networksGroup.error + networksGroup.warn;
+  const fireErrors = smokeGroup.error + pressGroup.error;
 
   const initialDone = rooms.length > 0;
   const loadsAll = rooms.length > 0 && roomsWithLoads === rooms.length;
@@ -514,14 +275,16 @@ export function buildDashboard(data: ProjectData): DashboardModel {
     rooms.length > 0 &&
     data.summary.errorCount === 0 &&
     (data.summary.totalSupplyM3h > 0 || data.summary.totalExhaustM3h > 0);
-  const airDone = Boolean(airCandidate && airResults) && airChecked > 0 && airFailed === 0;
-  const networksDone = data.networks.length > 0 && networksWithSections > 0 && networkIssues === 0;
+  const airDone = supplyRooms > 0 && airGroup.error === 0;
+  const networksDone =
+    data.networks.length > 0 && networksWithSections > 0 && networksGroup.error === 0 && networksGroup.warn === 0;
   const equipmentDone = data.selections.length > 0;
-  const fireDone = data.smokeCalcs.length > 0 && data.pressCalcs.length > 0 && fireFailed === 0;
-  const engineeringDone = data.hydraulicsCalcs.length > 0 && hydraulicsFailed === 0;
-  const specItem = release.items.find((i) => i.id === "spec");
+  const fireDone =
+    data.smokeCalcs.length > 0 && data.pressCalcs.length > 0 && smokeGroup.error === 0 && pressGroup.error === 0;
+  const engineeringDone = data.hydraulicsCalcs.length > 0 && hydraulicsGroup.error === 0;
+  const specItem = journal.releaseCheck.items.find((i) => i.id === "spec");
   const specOk = specItem?.status === "ok";
-  const releaseDone = rooms.length > 0 && release.failCount === 0 && specOk;
+  const releaseDone = rooms.length > 0 && journal.errorCount === 0 && specOk;
 
   const stageState: Record<StageId, { status: StageStatus; summary: string }> = {
     initial: {
@@ -547,12 +310,13 @@ export function buildDashboard(data: ProjectData): DashboardModel {
             }.`,
     },
     air: {
-      status: airDone ? "done" : airCandidate ? "progress" : "empty",
-      summary: !airCandidate
-        ? "Нет помещений с приточным расходом — обработка воздуха не рассчитывается."
-        : airFailed === 0
-          ? `Проверено по помещению ${airCandidate.room.number}: все проверки пройдены.`
-          : `Проверено по помещению ${airCandidate.room.number}: не пройдено проверок — ${airFailed}.`,
+      status: airDone ? "done" : supplyRooms > 0 ? "progress" : "empty",
+      summary:
+        supplyRooms === 0
+          ? "Нет помещений с приточным расходом — обработка воздуха не рассчитывается."
+          : airGroup.error === 0
+            ? "Проверки обработки воздуха пройдены."
+            : `Не пройдено проверок обработки воздуха: ${airGroup.error}.`,
     },
     networks: {
       status: data.networks.length === 0 ? "empty" : networksDone ? "done" : "progress",
@@ -572,18 +336,18 @@ export function buildDashboard(data: ProjectData): DashboardModel {
     fire: {
       status: data.smokeCalcs.length + data.pressCalcs.length === 0 ? "empty" : fireDone ? "done" : "progress",
       summary: `Дымоудаление: ${data.smokeCalcs.length} · подпор и МГН: ${data.pressCalcs.length}${
-        fireFailed > 0 ? ` · расчётов с замечаниями: ${fireFailed}` : ""
+        fireErrors > 0 ? ` · непройденных проверок: ${fireErrors}` : ""
       }.`,
     },
     engineering: {
       status: engineeringDone ? "done" : kip.totals.total === 0 && data.hydraulicsCalcs.length === 0 ? "empty" : "progress",
       summary: `Гидравлика: ${data.hydraulicsCalcs.length} расч.${
-        hydraulicsFailed > 0 ? ` (замечаний: ${hydraulicsFailed})` : ""
+        hydraulicsGroup.error > 0 ? ` (ошибок: ${hydraulicsGroup.error})` : ""
       } · точек КИП в ведомости: ${kip.totals.total}.`,
     },
     release: {
       status: rooms.length === 0 ? "empty" : releaseDone ? "done" : "progress",
-      summary: `Комплектность выпуска: пройдено ${release.okCount}, замечаний ${release.warnCount}, ошибок ${release.failCount}${
+      summary: `Журнал проверок: пройдено ${journal.okCount}, предупреждений ${journal.warnCount}, ошибок ${journal.errorCount}${
         specOk ? " · спецификация сформирована" : " · спецификация пуста"
       }.`,
     },
@@ -619,6 +383,12 @@ export function buildDashboard(data: ProjectData): DashboardModel {
         return kip.totals.total > 0 ? `КИП: ${kip.totals.total}` : undefined;
       case "hydraulics":
         return String(data.hydraulicsCalcs.length);
+      case "journal":
+        return journal.errorCount > 0
+          ? `ошибок: ${journal.errorCount}`
+          : journal.warnCount > 0
+            ? `замечаний: ${journal.warnCount}`
+            : "ок";
       default:
         return undefined;
     }
@@ -666,7 +436,10 @@ export function buildDashboard(data: ProjectData): DashboardModel {
     if (stageId === "equipment") return data.selections.length === 0 ? "equipment" : "hvac";
     if (stageId === "fire") return data.smokeCalcs.length === 0 ? "smoke" : "press";
     if (stageId === "engineering") return "hydraulics";
-    if (stageId === "release") return specOk ? "report" : "exchange";
+    if (stageId === "release") {
+      if (journal.errorCount > 0) return "journal";
+      return specOk ? "report" : "exchange";
+    }
     return "rooms";
   };
 
@@ -680,5 +453,5 @@ export function buildDashboard(data: ProjectData): DashboardModel {
     hint: pendingStage ? NEXT_HINTS[pendingStage.id] : "Все этапы готовы — проверьте отчёт и выпустите документацию.",
   };
 
-  return { stats, stages, checks, release, nextStep };
+  return { stats, stages, journal, nextStep };
 }

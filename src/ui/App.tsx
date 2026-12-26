@@ -35,6 +35,7 @@ import NaturalVentTab from "./NaturalVentTab";
 import NormsTab from "./NormsTab";
 import PressurizationTab from "./PressurizationTab";
 import ReportView from "./ReportView";
+import JournalView from "./JournalView";
 import RoomEdit from "./RoomEdit";
 import SmokeTab from "./SmokeTab";
 import { PURPOSES } from "./purposes";
@@ -382,7 +383,8 @@ function ProjectView({
         {screen === "catalogs" && <CatalogsTab />}
         {screen === "import" && <ImportTab data={data} onImported={afterChange} />}
         {screen === "systems" && <SystemsTab data={data} />}
-        {screen === "report" && <ReportView data={data} />}
+        {screen === "report" && <ReportView data={data} onOpenJournal={() => setScreen("journal")} />}
+        {screen === "journal" && <JournalView data={data} onNavigate={(next) => setScreen(next)} />}
         {screen === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} onChanged={afterChange} />}
         {screen === "norms" && <NormsTab />}
 

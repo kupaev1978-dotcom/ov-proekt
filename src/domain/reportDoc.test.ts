@@ -16,8 +16,9 @@ describe("документы отчётности", () => {
     expect(headings).toContain("11. Акустический расчёт систем вентиляции");
     expect(headings).toContain("12. Естественная вентиляция");
     expect(headings).toContain("13. Гидравлика систем тепло- и холодоснабжения");
-    expect(headings).toContain("14. Принятые допущения и предупреждения");
-    expect(headings).toContain("15. Нормативная база");
+    expect(headings).toContain("14. Журнал проверок проекта");
+    expect(headings).toContain("15. Принятые допущения и предупреждения");
+    expect(headings).toContain("16. Нормативная база");
     expect(blocks.some((b) => b.type === "table")).toBe(true);
     expect(blocks.some((b) => b.type === "paragraph" && b.text.includes("требует сверки"))).toBe(true);
   });

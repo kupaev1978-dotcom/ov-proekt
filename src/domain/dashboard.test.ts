@@ -23,6 +23,7 @@ describe("дашборд проекта и этапы", () => {
       "engineering",
       "catalogs",
       "report",
+      "journal",
       "exchange",
       "norms",
     ];
@@ -43,8 +44,10 @@ describe("дашборд проекта и этапы", () => {
     expect(STAGES.every((s) => s.screens.length > 0)).toBe(true);
     expect(stageOfScreen("smoke")?.id).toBe("fire");
     expect(stageOfScreen("rooms")?.id).toBe("initial");
+    expect(stageOfScreen("journal")?.id).toBe("release");
     expect(stageOfScreen("dashboard")).toBeUndefined();
     expect(screenTitle("dashboard")).toBe("Дашборд");
+    expect(screenTitle("journal")).toBe("Журнал проверок");
     expect(screenTitle("exchange")).toContain("обмен");
   });
 
@@ -62,9 +65,10 @@ describe("дашборд проекта и этапы", () => {
     expect(model.stages.find((s) => s.id === "initial")?.status).toBe("empty");
     expect(model.nextStep.stageId).toBe("initial");
     expect(model.nextStep.screen).toBe("rooms");
-    expect(model.checks.passed).toBe(0);
-    expect(model.checks.failed).toBe(0);
-    expect(model.release.ready).toBe(false);
+    expect(model.journal.okCount).toBe(0);
+    expect(model.journal.errorCount).toBeGreaterThan(0);
+    expect(model.journal.ready).toBe(false);
+    expect(model.journal.items.some((i) => i.group === "exchange" && i.status === "error")).toBe(true);
   });
 
   it("проект с помещениями: считает помещения, системы и проверки воздухообмена", () => {
@@ -79,14 +83,19 @@ describe("дашборд проекта и этапы", () => {
     expect(model.stages.find((s) => s.id === "exchange")?.status).toBe("done");
     expect(model.stages.find((s) => s.id === "loads")?.status).toBe("empty");
     expect(model.stages.find((s) => s.id === "equipment")?.status).toBe("empty");
-    expect(model.checks.passed).toBeGreaterThanOrEqual(2);
-    expect(model.checks.failed).toBe(model.checks.items.length);
+    expect(model.journal.items.some((i) => i.group === "exchange" && i.status === "ok")).toBe(true);
+    expect(model.journal.items.length).toBe(
+      model.journal.okCount + model.journal.warnCount + model.journal.errorCount,
+    );
+    expect(
+      model.journal.items.every((i) => i.title.length > 0 && i.message.length > 0 && i.source.length > 0),
+    ).toBe(true);
     expect(model.nextStep.stageId).toBe("loads");
     expect(model.nextStep.screen).toBe("loads");
     expect(model.stages.every((s) => s.screens.every((sc) => sc.title.length > 0))).toBe(true);
   });
 
-  it("повреждённый сохранённый расчёт попадает в непройденные проверки", () => {
+  it("повреждённый сохранённый расчёт попадает в ошибки журнала и мешает выпуску", () => {
     const data = makeTestProjectData();
     const broken: CalculationRow = {
       id: "c1",
@@ -98,10 +107,14 @@ describe("дашборд проекта и этапы", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
     };
     const model = buildDashboard({ ...data, smokeCalcs: [broken] });
-    expect(model.checks.failed).toBeGreaterThanOrEqual(1);
-    expect(model.checks.failed).toBe(model.checks.items.length);
-    expect(model.checks.items.some((i) => i.scope.includes("Дымоудаление"))).toBe(true);
+    expect(model.journal.errorCount).toBeGreaterThanOrEqual(1);
+    expect(
+      model.journal.items.some(
+        (i) => i.group === "smoke" && i.status === "error" && i.title.includes("Сохранённый расчёт"),
+      ),
+    ).toBe(true);
     expect(model.stages.find((s) => s.id === "fire")?.status).toBe("progress");
+    expect(model.journal.ready).toBe(false);
     expect(model.stats.calculations).toBe(1);
   });
 });

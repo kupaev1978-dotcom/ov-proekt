@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { formatRu } from "../core/units";
 import {
   buildDashboard,
+  screenTitle,
   STAGE_STATUS_LABELS,
   type ProjectScreenId,
   type StageStatus,
@@ -22,11 +23,12 @@ export default function Dashboard({
   onNavigate: (screen: ProjectScreenId) => void;
 }) {
   const model = useMemo(() => buildDashboard(data), [data]);
-  const { stats, stages, checks, release, nextStep } = model;
+  const { stats, stages, journal, nextStep } = model;
   const stagesDone = stages.filter((s) => s.status === "done").length;
+  const errors = journal.items.filter((item) => item.status === "error");
 
-  const releaseLabel = release.failCount > 0 ? "Выпуск не готов" : release.warnCount > 0 ? "Выпуск с замечаниями" : "Выпуск готов";
-  const releaseClass = release.failCount > 0 ? "badge-warn" : release.warnCount > 0 ? "badge-progress" : "badge-ok";
+  const releaseLabel = journal.errorCount > 0 ? "Выпуск не готов" : journal.warnCount > 0 ? "Выпуск с замечаниями" : "Выпуск готов";
+  const releaseClass = journal.errorCount > 0 ? "badge-warn" : journal.warnCount > 0 ? "badge-progress" : "badge-ok";
 
   return (
     <>
@@ -107,36 +109,50 @@ export default function Dashboard({
         <h2>Проверки</h2>
         <div className="stat-grid">
           <div className="stat-card">
-            <div className="stat-value ok-text">{formatRu(checks.passed, 0)}</div>
+            <div className="stat-value ok-text">{formatRu(journal.okCount, 0)}</div>
             <div className="muted small">Пройдено проверок</div>
           </div>
           <div className="stat-card">
-            <div className={`stat-value${checks.failed > 0 ? " bad-text" : ""}`}>{formatRu(checks.failed, 0)}</div>
-            <div className="muted small">Не пройдено</div>
+            <div className={`stat-value${journal.warnCount > 0 ? " progress-text" : ""}`}>
+              {formatRu(journal.warnCount, 0)}
+            </div>
+            <div className="muted small">Предупреждений</div>
+          </div>
+          <div className="stat-card">
+            <div className={`stat-value${journal.errorCount > 0 ? " bad-text" : ""}`}>
+              {formatRu(journal.errorCount, 0)}
+            </div>
+            <div className="muted small">Ошибок</div>
           </div>
         </div>
-        {checks.items.length > 0 ? (
+        {errors.length > 0 ? (
           <>
+            <p className="warn small">Что осталось исправить:</p>
             <ul className="checks">
-              {checks.items.slice(0, 8).map((item, idx) => (
-                <li key={`${item.scope}-${item.title}-${idx}`} className="check-bad">
-                  <span>✗</span> <strong>{item.scope}</strong> — {item.title}
-                  {item.message ? `: ${item.message}` : ""}
+              {errors.slice(0, 5).map((item) => (
+                <li key={item.id} className="check-bad">
+                  <span>✗</span> <strong>{item.groupTitle}</strong> — {item.title}: {item.message}{" "}
+                  <button className="link" onClick={() => onNavigate(item.screen)}>
+                    Перейти: {screenTitle(item.screen)}
+                  </button>
                 </li>
               ))}
             </ul>
-            {checks.items.length > 8 && (
-              <p className="muted small">Показаны первые 8 из {checks.items.length} непройденных проверок.</p>
+            {errors.length > 5 && (
+              <p className="muted small">Показаны первые 5 из {errors.length} ошибок — полный список в журнале проверок.</p>
             )}
           </>
         ) : (
-          <p className="ok small">Непройденных проверок нет.</p>
+          <p className="ok small">Ошибок нет — выпуск готов{journal.warnCount > 0 ? " с замечаниями" : ""}.</p>
         )}
         <div className="release-line">
           <span className={releaseClass}>{releaseLabel}</span>
           <span className="muted small">
-            Комплектность: пройдено {release.okCount}, замечаний {release.warnCount}, ошибок {release.failCount}.
+            Журнал: пройдено {journal.okCount}, предупреждений {journal.warnCount}, ошибок {journal.errorCount}.
           </span>
+          <button className="link" onClick={() => onNavigate("journal")}>
+            Открыть журнал проверок
+          </button>
           <button className="link" onClick={() => onNavigate("exchange")}>
             Комплектность и спецификация
           </button>

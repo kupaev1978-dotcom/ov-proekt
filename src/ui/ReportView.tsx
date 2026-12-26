@@ -20,6 +20,7 @@ import { parseAcousticsCalc } from "../domain/acousticsData";
 import { outsideAirPoint } from "../core/climate";
 import { pointFromTRH } from "../core/id";
 import { resolveDocForm } from "../domain/docForm";
+import { buildProjectJournal } from "../domain/projectJournal";
 import { verificationReportLines } from "../norms/verification";
 import { acousticSpectrumSvg, floorPlanSvg } from "../report/charts";
 import IDChart, { type IDChartPoint } from "./IDChart";
@@ -56,8 +57,30 @@ function unique(list: string[]): string[] {
   return [...new Set(list)];
 }
 
-export default function ReportView({ data }: { data: ProjectData }) {
+export default function ReportView({
+  data,
+  onOpenJournal,
+}: {
+  data: ProjectData;
+  onOpenJournal?: () => void;
+}) {
   const form = resolveDocForm(data.project);
+  const journal = buildProjectJournal(data);
+  const journalStatusLabel = (status: "ok" | "warn" | "error"): string =>
+    status === "ok" ? "пройдено" : status === "warn" ? "предупреждение" : "ошибка";
+  const journalRows: ReportRow[] = [
+    { cells: ["Статус", "Модуль", "Проверка", "Пояснение", "Нормативный источник"], kind: "header" },
+    ...journal.items.map((item) => ({
+      cells: [
+        journalStatusLabel(item.status),
+        item.groupTitle,
+        item.title,
+        item.message,
+        item.source,
+      ],
+      kind: "data" as const,
+    })),
+  ];
   const pB = data.climate.pressurePa ?? 101325;
   const idPoints: IDChartPoint[] = [
     { key: "out-warm", label: "Нар. тёплый", state: outsideAirPoint(data.climate.warm, pB), kind: "outdoor" },
@@ -113,6 +136,11 @@ export default function ReportView({ data }: { data: ProjectData }) {
         <button className="primary" onClick={() => window.print()}>
           Печать / PDF (A4)
         </button>
+        {onOpenJournal && (
+          <button onClick={onOpenJournal}>
+            Журнал проверок: ошибок {journal.errorCount}, предупреждений {journal.warnCount}
+          </button>
+        )}
         <p className="muted">Откроется системное окно печати — выберите «Сохранить в PDF» или принтер.</p>
       </div>
 
@@ -145,6 +173,7 @@ export default function ReportView({ data }: { data: ProjectData }) {
             <li>Акустический расчёт систем вентиляции</li>
             <li>Естественная вентиляция</li>
             <li>Гидравлика систем тепло- и холодоснабжения</li>
+            <li>Журнал проверок проекта</li>
             <li>Принятые допущения и предупреждения</li>
             <li>Нормативная база</li>
           </ol>
@@ -379,14 +408,36 @@ export default function ReportView({ data }: { data: ProjectData }) {
           ))
         )}
 
-        <h2>14. Принятые допущения и предупреждения</h2>
+        <h2>14. Журнал проверок проекта</h2>
+        <p>
+          {journal.releaseMessage} Пройдено проверок: {journal.okCount}, предупреждений: {journal.warnCount}, ошибок:{" "}
+          {journal.errorCount}.
+        </p>
+        {journal.errorCount > 0 && (
+          <>
+            <h3>Что осталось исправить</h3>
+            <ul>
+              {journal.items
+                .filter((item) => item.status === "error")
+                .map((item) => (
+                  <li key={item.id}>
+                    {item.groupTitle} — {item.title}: {item.message} ({item.source})
+                  </li>
+                ))}
+            </ul>
+          </>
+        )}
+        <h3>Проверки по модулям</h3>
+        <Table rows={journalRows} />
+
+        <h2>15. Принятые допущения и предупреждения</h2>
         <ul>
           {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>15. Нормативная база</h2>
+        <h2>16. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
             <li key={i}>{n}</li>
