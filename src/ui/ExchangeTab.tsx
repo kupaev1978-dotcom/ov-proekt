@@ -402,6 +402,8 @@ function DiffView({ diff }: { diff: SnapshotDiff }) {
       <EntityChangeLists title="Сохранённые подборы" changes={diff.selections} />
       <EntityChangeLists title="Расчёты дымоудаления" changes={diff.smokeCalcs} />
       <EntityChangeLists title="Расчёты подпора" changes={diff.pressCalcs} />
+      <EntityChangeLists title="Акустические расчёты" changes={diff.acousticsCalcs} />
+      <EntityChangeLists title="Проверки естественной вентиляции" changes={diff.naturalCalcs} />
     </div>
   );
 }
@@ -662,7 +664,7 @@ function TransferPanel({ data, onImported }: { data: ProjectData; onImported: (p
         <h2>Экспорт проекта</h2>
         <p className="muted small">
           ZIP-архив содержит manifest.json с контрольными суммами SHA-256 и project.json — полный снимок проекта (проект,
-          корпус, этажи, помещения, сети, подборы, расчёты дымоудаления и подпора). JSON — тот же снимок одним файлом.
+          корпус, этажи, помещения, сети, подборы, расчёты дымоудаления, подпора, акустики и естественной вентиляции). JSON — тот же снимок одним файлом.
         </p>
         <div className="form-row">
           <button className="primary" disabled={busy} onClick={() => void saveZip()}>

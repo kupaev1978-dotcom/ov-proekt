@@ -24,6 +24,7 @@ import {
 } from "../catalog/io";
 import { formatRu } from "../core/units";
 import { deleteCatalog, loadCatalogs, saveCatalog } from "../domain/catalogService";
+import { computeVirtualWindow } from "./virtual";
 
 function downloadText(filename: string, text: string, mime: string): void {
   const blob = new Blob([text], { type: mime });
@@ -180,6 +181,7 @@ export default function CatalogsTab() {
   const [message, setMessage] = useState<string | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [openCatalogId, setOpenCatalogId] = useState<string | null>(null);
+  const [scrollTops, setScrollTops] = useState<Record<string, number>>({});
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -318,6 +320,16 @@ export default function CatalogsTab() {
         ) : (
           kindCatalogs.map((cat) => {
             const isOpen = openCatalog?.id === cat.id || (!openCatalog && cat === kindCatalogs[0]);
+            const scrollTop = scrollTops[cat.id] ?? 0;
+            const vwin = computeVirtualWindow({
+              count: cat.items.length,
+              rowHeight: 72,
+              scrollTop,
+              viewportHeight: 520,
+              overscan: 6,
+              maxRows: 80,
+            });
+            const visibleItems = vwin.virtualized ? cat.items.slice(vwin.start, vwin.end) : cat.items;
             return (
               <div className="catalog-block" key={cat.id}>
                 <div className="catalog-head">
@@ -355,8 +367,21 @@ export default function CatalogsTab() {
                   </div>
                 </div>
                 {isOpen && (
-                  <div className="table-wrap">
-                    <table className="table">
+                  <div
+                    className="table-wrap"
+                    style={vwin.virtualized ? { maxHeight: 560, overflowY: "auto" } : undefined}
+                    onScroll={
+                      vwin.virtualized
+                        ? (e) => setScrollTops((prev) => ({ ...prev, [cat.id]: e.currentTarget.scrollTop }))
+                        : undefined
+                    }
+                  >
+                    {vwin.virtualized && (
+                      <p className="muted small">
+                        Показаны строки {vwin.start + 1}–{vwin.end} из {cat.items.length} (таблица прокручивается).
+                      </p>
+                    )}
+                    <table className={vwin.virtualized ? "table table-virtual-catalog" : "table"}>
                       <thead>
                         <tr>
                           <th>Модель</th>
@@ -365,19 +390,31 @@ export default function CatalogsTab() {
                         </tr>
                       </thead>
                       <tbody>
-                        {cat.items.map((item) => (
+                        {vwin.virtualized && vwin.topSpacerHeight > 0 && (
+                          <tr aria-hidden="true">
+                            <td colSpan={3} style={{ height: vwin.topSpacerHeight, padding: 0, border: "none" }} />
+                          </tr>
+                        )}
+                        {visibleItems.map((item) => (
                           <tr key={item.id}>
                             <td>
                               <strong>{item.model}</strong>
                               <div className="muted small">{item.brand}</div>
                             </td>
                             <td className="basis">
-                              {itemSpecs(item)}
-                              {item.notes ? <div className="muted small">{item.notes}</div> : null}
+                              <div className="clamp-2">
+                                {itemSpecs(item)}
+                                {item.notes ? <div className="muted small">{item.notes}</div> : null}
+                              </div>
                             </td>
                             <td>{item.priceRub ? formatRu(item.priceRub, 0) : "—"}</td>
                           </tr>
                         ))}
+                        {vwin.virtualized && vwin.bottomSpacerHeight > 0 && (
+                          <tr aria-hidden="true">
+                            <td colSpan={3} style={{ height: vwin.bottomSpacerHeight, padding: 0, border: "none" }} />
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>

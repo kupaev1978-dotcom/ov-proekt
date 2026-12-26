@@ -13,8 +13,10 @@ describe("документы отчётности", () => {
     expect(blocks[0]).toMatchObject({ type: "title", text: "Отчёт по проекту" });
     const headings = blocks.filter((b) => b.type === "heading").map((b) => (b.type === "heading" ? b.text : ""));
     expect(headings).toContain("1. Общие сведения");
-    expect(headings).toContain("11. Принятые допущения и предупреждения");
-    expect(headings).toContain("12. Нормативная база");
+    expect(headings).toContain("11. Акустический расчёт систем вентиляции");
+    expect(headings).toContain("12. Естественная вентиляция");
+    expect(headings).toContain("13. Принятые допущения и предупреждения");
+    expect(headings).toContain("14. Нормативная база");
     expect(blocks.some((b) => b.type === "table")).toBe(true);
     expect(blocks.some((b) => b.type === "paragraph" && b.text.includes("требует сверки"))).toBe(true);
   });
@@ -46,7 +48,9 @@ describe("документы отчётности", () => {
   });
 
   it("листы спецификации формируются для пустого и заполненного проекта", () => {
-    const empty = buildSpecSheets(buildSpecification({ networks: [], selections: [], smokeCalcs: [], pressCalcs: [] }));
+    const empty = buildSpecSheets(
+      buildSpecification({ networks: [], selections: [], smokeCalcs: [], pressCalcs: [], acousticsCalcs: [] }),
+    );
     expect(empty.map((s) => s.name)).toEqual(["Спецификация", "ВОР"]);
     expect(empty[0]?.rows.length).toBeGreaterThan(1);
   });

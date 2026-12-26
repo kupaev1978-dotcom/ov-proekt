@@ -18,6 +18,8 @@ export interface ProjectData {
   selections: SelectionRow[];
   smokeCalcs: CalculationRow[];
   pressCalcs: CalculationRow[];
+  acousticsCalcs: CalculationRow[];
+  naturalCalcs: CalculationRow[];
 }
 
 export async function listProjects(): Promise<ProjectRow[]> {
@@ -89,7 +91,22 @@ export async function getProjectData(projectId: string): Promise<ProjectData | n
   const calculations = await db.calculations.where("projectId").equals(projectId).toArray();
   const smokeCalcs = calculations.filter((c) => c.kind === "smoke");
   const pressCalcs = calculations.filter((c) => c.kind === "pressurization");
-  return { project, building, floors, rooms, summary, climate, networks, selections, smokeCalcs, pressCalcs };
+  const acousticsCalcs = calculations.filter((c) => c.kind === "acoustics");
+  const naturalCalcs = calculations.filter((c) => c.kind === "natural");
+  return {
+    project,
+    building,
+    floors,
+    rooms,
+    summary,
+    climate,
+    networks,
+    selections,
+    smokeCalcs,
+    pressCalcs,
+    acousticsCalcs,
+    naturalCalcs,
+  };
 }
 
 /** Сохранить сеть воздуховодов (создаёт или обновляет). */

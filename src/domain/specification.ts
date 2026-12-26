@@ -10,6 +10,7 @@ import { parseSavedSelection } from "./equipment";
 import { parseHvacSelection } from "./hvacData";
 import { parseSmokeCalc } from "./smokeData";
 import { parsePressCalc } from "./pressurizationData";
+import { parseAcousticsCalc } from "./acousticsData";
 
 export interface SpecItem {
   position: number;
@@ -36,7 +37,10 @@ export interface ProjectSpecification {
   notes: string[];
 }
 
-export type SpecSource = Pick<ProjectData, "networks" | "selections" | "smokeCalcs" | "pressCalcs">;
+export type SpecSource = Pick<
+  ProjectData,
+  "networks" | "selections" | "smokeCalcs" | "pressCalcs" | "acousticsCalcs"
+>;
 
 const DUCT_STEEL_THICKNESS_M = 0.0007;
 const STEEL_DENSITY_KG_M3 = 7850;
@@ -150,6 +154,24 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     addItem("Вентиляторы подпора", "Вентилятор подпора", `${f.model} (${f.brand})`, "шт.", 1, `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date} / система ${parsed.input.systemCode || "ПД"}${f.demo ? " (демо)" : ""}`, f.massKg);
   }
 
+  // Шумоглушители из акустических расчётов
+  for (const row of data.acousticsCalcs) {
+    const parsed = parseAcousticsCalc(row);
+    const sel = parsed?.selectedSilencer;
+    if (!parsed || !sel) continue;
+    const s = sel.item;
+    const count = Math.max(1, Math.round(parsed.input.silencerCount));
+    addItem(
+      "Шумоглушители",
+      "Шумоглушитель",
+      `${s.model} (${s.brand})`,
+      "шт.",
+      count,
+      `${s.catalogName ?? "каталог"} / ${s.source} / ${s.date} / система ${parsed.input.systemCode || "СП"} · Δp ${formatRu(sel.pressureDropPa, 0)} Па${s.demo ? " (демо)" : ""}`,
+      undefined,
+    );
+  }
+
   // Воздуховоды из сетей
   const ducts = new Map<string, { shapeLabel: string; sizeLabel: string; bundle: string; lengthM: number; areaM2: number }>();
   for (const network of data.networks) {
@@ -202,6 +224,7 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     "Фанкойлы",
     "Воздушно-тепловые завесы",
     "Решётки и диффузоры",
+    "Шумоглушители",
     "Воздуховоды",
   ];
   const sorted = [...map.values()].sort((a, b) => {

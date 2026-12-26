@@ -34,6 +34,8 @@ export interface SnapshotData {
   selections: SelectionRow[];
   smokeCalcs: CalculationRow[];
   pressCalcs: CalculationRow[];
+  acousticsCalcs: CalculationRow[];
+  naturalCalcs: CalculationRow[];
 }
 
 export interface SnapshotMetrics {
@@ -48,6 +50,8 @@ export interface SnapshotMetrics {
   selections: number;
   smokeCalcs: number;
   pressCalcs: number;
+  acousticsCalcs: number;
+  naturalCalcs: number;
 }
 
 export function buildSnapshot(data: ProjectData): SnapshotData {
@@ -60,6 +64,24 @@ export function buildSnapshot(data: ProjectData): SnapshotData {
     selections: data.selections,
     smokeCalcs: data.smokeCalcs,
     pressCalcs: data.pressCalcs,
+    acousticsCalcs: data.acousticsCalcs,
+    naturalCalcs: data.naturalCalcs,
+  };
+}
+
+/** Дополнить снимок отсутствующими массивами (совместимость со старыми ревизиями и файлами). */
+function normalizeSnapshot(raw: Partial<SnapshotData> & Pick<SnapshotData, "project" | "building" | "rooms">): SnapshotData {
+  return {
+    project: raw.project,
+    building: raw.building,
+    floors: Array.isArray(raw.floors) ? raw.floors : [],
+    rooms: raw.rooms,
+    networks: Array.isArray(raw.networks) ? raw.networks : [],
+    selections: Array.isArray(raw.selections) ? raw.selections : [],
+    smokeCalcs: Array.isArray(raw.smokeCalcs) ? raw.smokeCalcs : [],
+    pressCalcs: Array.isArray(raw.pressCalcs) ? raw.pressCalcs : [],
+    acousticsCalcs: Array.isArray(raw.acousticsCalcs) ? raw.acousticsCalcs : [],
+    naturalCalcs: Array.isArray(raw.naturalCalcs) ? raw.naturalCalcs : [],
   };
 }
 
@@ -76,6 +98,8 @@ export function getMetrics(data: ProjectData): SnapshotMetrics {
     selections: data.selections.length,
     smokeCalcs: data.smokeCalcs.length,
     pressCalcs: data.pressCalcs.length,
+    acousticsCalcs: data.acousticsCalcs.length,
+    naturalCalcs: data.naturalCalcs.length,
   };
 }
 
@@ -93,6 +117,8 @@ export function computeSnapshotMetrics(snapshot: SnapshotData): SnapshotMetrics 
     selections: snapshot.selections.length,
     smokeCalcs: snapshot.smokeCalcs.length,
     pressCalcs: snapshot.pressCalcs.length,
+    acousticsCalcs: snapshot.acousticsCalcs.length,
+    naturalCalcs: snapshot.naturalCalcs.length,
   };
 }
 
@@ -169,11 +195,12 @@ export function parseRevisionContent(row: RevisionRow): RevisionContent | null {
     const parsed = JSON.parse(row.snapshotJson) as Partial<RevisionContent> & Partial<SnapshotData>;
     if (!parsed || typeof parsed !== "object") return null;
     if (parsed.snapshot && typeof parsed.snapshot === "object") {
-      const snapshot = parsed.snapshot as SnapshotData;
+      const snapRaw = parsed.snapshot as Partial<SnapshotData> & Pick<SnapshotData, "project" | "building" | "rooms">;
+      const snapshot = normalizeSnapshot(snapRaw);
       return { snapshot, metrics: parsed.metrics ?? computeSnapshotMetrics(snapshot) };
     }
     if (Array.isArray(parsed.rooms) && parsed.project && parsed.building) {
-      const snapshot = parsed as SnapshotData;
+      const snapshot = normalizeSnapshot(parsed as Partial<SnapshotData> & Pick<SnapshotData, "project" | "building" | "rooms">);
       return { snapshot, metrics: computeSnapshotMetrics(snapshot) };
     }
     return null;
@@ -213,6 +240,8 @@ export interface SnapshotDiff {
   selections: EntityChanges;
   smokeCalcs: EntityChanges;
   pressCalcs: EntityChanges;
+  acousticsCalcs: EntityChanges;
+  naturalCalcs: EntityChanges;
   hasChanges: boolean;
 }
 
@@ -228,6 +257,8 @@ const METRIC_DEFS: { key: keyof SnapshotMetrics; label: string; unit: string }[]
   { key: "selections", label: "Сохранённых подборов", unit: "шт." },
   { key: "smokeCalcs", label: "Расчётов дымоудаления", unit: "шт." },
   { key: "pressCalcs", label: "Расчётов подпора", unit: "шт." },
+  { key: "acousticsCalcs", label: "Акустических расчётов", unit: "шт." },
+  { key: "naturalCalcs", label: "Проверок естественной вентиляции", unit: "шт." },
 ];
 
 function ruCompare(a: string, b: string): number {
@@ -317,7 +348,7 @@ function entityLabelOf(key: string, value: unknown): string {
     const roomId = obj?.roomId ? ` · ${String(obj.roomId).slice(0, 8)}` : "";
     return `${String(obj?.kind ?? "подбор")}${obj?.systemCode ? ` · ${String(obj.systemCode)}` : ""}${roomId}`;
   }
-  if (key === "smokeCalcs" || key === "pressCalcs") {
+  if (key === "smokeCalcs" || key === "pressCalcs" || key === "acousticsCalcs" || key === "naturalCalcs") {
     try {
       const input = JSON.parse(String(obj?.inputJson ?? "{}")) as { systemCode?: string; name?: string };
       const code = input.systemCode || "расчёт";
@@ -364,17 +395,19 @@ export function diffSnapshots(
   const selections = diffEntities(a.selections, b.selections, entityLabel("selections"));
   const smokeCalcs = diffEntities(a.smokeCalcs, b.smokeCalcs, entityLabel("smokeCalcs"));
   const pressCalcs = diffEntities(a.pressCalcs, b.pressCalcs, entityLabel("pressCalcs"));
+  const acousticsCalcs = diffEntities(a.acousticsCalcs, b.acousticsCalcs, entityLabel("acousticsCalcs"));
+  const naturalCalcs = diffEntities(a.naturalCalcs, b.naturalCalcs, entityLabel("naturalCalcs"));
 
   const hasChanges =
     metrics.length > 0 ||
     rooms.added.length > 0 ||
     rooms.removed.length > 0 ||
     rooms.changed.length > 0 ||
-    [networks, selections, smokeCalcs, pressCalcs].some(
+    [networks, selections, smokeCalcs, pressCalcs, acousticsCalcs, naturalCalcs].some(
       (e) => e.added.length > 0 || e.removed.length > 0 || e.changed.length > 0,
     );
 
-  return { metrics, rooms, networks, selections, smokeCalcs, pressCalcs, hasChanges };
+  return { metrics, rooms, networks, selections, smokeCalcs, pressCalcs, acousticsCalcs, naturalCalcs, hasChanges };
 }
 
 // --- Экспорт / импорт проекта ---------------------------------------------------
@@ -498,16 +531,7 @@ export async function parseProjectJson(text: string): Promise<ParsedProject> {
   if (typeof file.checksum !== "string" || expected !== file.checksum) {
     throw new Error("Проверка целостности не пройдена: контрольная сумма SHA-256 не совпадает.");
   }
-  const snapshot: SnapshotData = {
-    project: projectRaw,
-    building: buildingRaw,
-    floors: Array.isArray(raw.floors) ? raw.floors : [],
-    rooms: roomsRaw,
-    networks: Array.isArray(raw.networks) ? raw.networks : [],
-    selections: Array.isArray(raw.selections) ? raw.selections : [],
-    smokeCalcs: Array.isArray(raw.smokeCalcs) ? raw.smokeCalcs : [],
-    pressCalcs: Array.isArray(raw.pressCalcs) ? raw.pressCalcs : [],
-  };
+  const snapshot = normalizeSnapshot({ ...raw, project: projectRaw, building: buildingRaw, rooms: roomsRaw });
   const metrics = file.metrics ?? computeSnapshotMetrics(snapshot);
   return { snapshot, metrics, exportedAt: file.exportedAt ?? "" };
 }
@@ -640,6 +664,18 @@ export async function importSnapshot(snapshot: SnapshotData): Promise<string> {
     projectId: newProjectId,
     createdAt: now,
   }));
+  const newAcousticsCalcs: CalculationRow[] = snapshot.acousticsCalcs.map((c) => ({
+    ...c,
+    id: crypto.randomUUID(),
+    projectId: newProjectId,
+    createdAt: now,
+  }));
+  const newNaturalCalcs: CalculationRow[] = snapshot.naturalCalcs.map((c) => ({
+    ...c,
+    id: crypto.randomUUID(),
+    projectId: newProjectId,
+    createdAt: now,
+  }));
 
   await db.transaction(
     "rw",
@@ -651,7 +687,7 @@ export async function importSnapshot(snapshot: SnapshotData): Promise<string> {
       if (newRooms.length > 0) await db.rooms.bulkAdd(newRooms);
       if (newNetworks.length > 0) await db.networks.bulkAdd(newNetworks);
       if (newSelections.length > 0) await db.selections.bulkAdd(newSelections);
-      const calcs = [...newSmokeCalcs, ...newPressCalcs];
+      const calcs = [...newSmokeCalcs, ...newPressCalcs, ...newAcousticsCalcs, ...newNaturalCalcs];
       if (calcs.length > 0) await db.calculations.bulkAdd(calcs);
     },
   );

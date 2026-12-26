@@ -19,6 +19,8 @@ import { calcNetwork } from "./ductNetwork";
 import { parseSavedSelection } from "./equipment";
 import { parseSmokeCalc } from "./smokeData";
 import { parsePressCalc } from "./pressurizationData";
+import { parseAcousticsCalc } from "./acousticsData";
+import { parseNaturalCalc } from "./naturalData";
 import { summarizeHvacSelections } from "./hvacData";
 import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
@@ -1017,4 +1019,197 @@ export function buildHvacReport(selections: SelectionRow[], summary: BuildingSum
   ];
 
   return { title: "Кондиционирование и холодоснабжение", intro, tables, assumptions, normatives };
+}
+
+
+export interface AcousticsReportEntry {
+  title: string;
+  intro: string[];
+  octaveRows: ReportRow[];
+  checksRows: ReportRow[];
+  silencerRows: ReportRow[];
+}
+
+export interface AcousticsReport {
+  title: string;
+  entries: AcousticsReportEntry[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Акустический расчёт» по сохранённым расчётам шума. */
+export function buildAcousticsReport(calcs: CalculationRow[]): AcousticsReport {
+  const entries: AcousticsReportEntry[] = [];
+
+  for (const row of calcs) {
+    const parsed = parseAcousticsCalc(row);
+    if (!parsed) continue;
+    const { input, result, selectedSilencer, silencerAlternatives } = parsed;
+    const title = `${input.systemCode || "СП"} — ${input.name || "Акустический расчёт"}`;
+    const intro = [
+      `Источник шума: L_A = ${formatRu(result.sourceDba, 1)} дБА`,
+      `Предельный уровень: ${result.presetLabel}${input.applyHvacCorrection ? " (поправка −5 дБ для систем вентиляции)" : ""} — ${formatRu(result.limitDba, 0)} дБА`,
+      `Расчётный уровень в точке: ${formatRu(result.estimatedDba, 1)} дБА; запас ${formatRu(result.marginDba, 1)} дБ`,
+      result.requiredReductionDb > 0.05 || result.requiredReductionDba > 0.05
+        ? `Требуется дополнительное снижение: ${formatRu(result.requiredReductionDb, 1)} дБ по октавам / ${formatRu(result.requiredReductionDba, 1)} дБА`
+        : "Предельные уровни выполняются",
+    ];
+    if (selectedSilencer) {
+      intro.push(
+        `Выбранный шумоглушитель: ${selectedSilencer.item.model} (${selectedSilencer.item.brand}); снижение ${formatRu(selectedSilencer.item.noiseReductionDba ?? 0, 1)} дБА × ${input.silencerCount}; Δp = ${formatRu(selectedSilencer.pressureDropPa, 1)} Па; расчётный уровень ${selectedSilencer.estimatedDba !== null ? formatRu(selectedSilencer.estimatedDba, 1) : "—"} дБА`,
+      );
+    }
+
+    const octaveRows: ReportRow[] = [
+      {
+        cells: [
+          "Частота, Гц",
+          "L_w источника, дБ",
+          "Затухание в воздуховоде, дБ",
+          "Глушитель, дБ",
+          "Прочее, дБ",
+          "L_w на выпуске, дБ",
+          "L_p расчётный, дБ",
+          "Предел, дБ",
+          "Запас, дБ",
+        ],
+        kind: "header",
+      },
+    ];
+    result.bandsHz.forEach((freq, i) => {
+      octaveRows.push({
+        cells: [
+          String(freq),
+          formatRu(result.sourcePowerDb[i] ?? 0, 1),
+          formatRu(result.ductAttenuationDb[i] ?? 0, 1),
+          formatRu(result.silencerAttenuationDb[i] ?? 0, 1),
+          formatRu(result.extraAttenuationDb[i] ?? 0, 1),
+          formatRu(result.terminalPowerDb[i] ?? 0, 1),
+          formatRu(result.estimatedLpDb[i] ?? 0, 1),
+          formatRu(result.limitDb[i] ?? 0, 1),
+          formatRu(result.marginDb[i] ?? 0, 1),
+        ],
+        kind: "data",
+      });
+    });
+
+    const checksRows: ReportRow[] = [{ cells: ["Проверка", "Результат", "Сообщение"], kind: "header" }];
+    for (const c of result.checks) {
+      checksRows.push({ cells: [c.title, c.ok ? "проходит" : "не проходит", c.message], kind: "data" });
+    }
+
+    const silencerRows: ReportRow[] = [
+      {
+        cells: ["Модель", "Каталог / источник", "Снижение, дБА", "Δp, Па", "Скорость, м/с", "L_A расч., дБА", "Статус"],
+        kind: "header",
+      },
+    ];
+    const cands = [
+      ...(selectedSilencer ? [selectedSilencer] : []),
+      ...silencerAlternatives.filter((a) => a.item.id !== selectedSilencer?.item.id),
+    ];
+    for (const c of cands) {
+      silencerRows.push({
+        cells: [
+          `${c.item.model} (${c.item.brand})`,
+          `${c.item.catalogName ?? "каталог"} / ${c.item.source} / ${c.item.date}${c.item.demo ? " (демо)" : ""}`,
+          formatRu(c.item.noiseReductionDba ?? 0, 1),
+          formatRu(c.pressureDropPa, 1),
+          c.velocityMs !== null ? formatRu(c.velocityMs, 2) : "—",
+          c.estimatedDba !== null ? formatRu(c.estimatedDba, 1) : "—",
+          c.ok ? "подобран" : c.issues[0] ?? "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    }
+
+    entries.push({ title, intro, octaveRows, checksRows, silencerRows });
+  }
+
+  const assumptions = [
+    "Октавный спектр вентилятора восстановлен по паспортному уровню звука по справочной форме спектра; при наличии октавных уровней источника расчёт уточнить.",
+    "Естественное затухание в воздуховодах и распределение снижения шумоглушителя по октавам — справочные значения; уточнить по СП 271.1325800.2016 и паспортам.",
+    "Учтено затухание по длине воздуховода, глушителю и дополнительное затухание; шум дросселей, отводов и генерация в решётках не рассчитываются.",
+    "Предельные уровни приняты по СП 51.13330.2011, таблица 1, с поправкой −5 дБ для оборудования систем вентиляции и кондиционирования (примечание 3); перед проектом сверить редакцию.",
+    "Уровень звука в расчётной точке оценён по сферическому распространению от выпусков; отражения и звукопоглощение помещения не учитываются.",
+  ];
+
+  const normatives = [
+    "СП 51.13330.2011 «Защита от шума» — таблица 1, допустимые уровни звукового давления и звука, примечания 3–4 (сверить редакцию).",
+    "СП 271.1325800.2016 «Системы шумоглушения воздушного отопления, вентиляции и кондиционирования воздуха» — проектирование шумоглушения (сверить).",
+    "СП 60.13330.2020 — вентиляторы, воздуховоды, требования к шуму в помещениях.",
+  ];
+
+  return { title: "Акустический расчёт систем вентиляции", entries, assumptions, normatives };
+}
+
+export interface NaturalVentReportEntry {
+  title: string;
+  intro: string[];
+  paramsRows: ReportRow[];
+  checksRows: ReportRow[];
+}
+
+export interface NaturalVentReport {
+  title: string;
+  entries: NaturalVentReportEntry[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Естественная вентиляция» по сохранённым проверкам тяги. */
+export function buildNaturalVentReport(calcs: CalculationRow[]): NaturalVentReport {
+  const entries: NaturalVentReportEntry[] = [];
+
+  for (const row of calcs) {
+    const parsed = parseNaturalCalc(row);
+    if (!parsed) continue;
+    const { input, result } = parsed;
+    const title = `${input.systemCode || "ЕВ"} — ${input.name || "Естественная вентиляция"}`;
+    const intro = [
+      `Высота между проёмами: ${formatRu(input.heightM, 2)} м; температуры наружного/внутреннего воздуха: ${formatRu(input.outdoorTempC, 1)} / ${formatRu(input.indoorTempC, 1)} °C`,
+      `Тепловой напор: ${formatRu(result.thermalPressurePa, 2)} Па; ветровой напор: ${formatRu(result.windPressurePa, 2)} Па; всего: ${formatRu(result.totalPressurePa, 2)} Па`,
+      `Расчётный расход через проёмы: ${formatRu(result.flowM3h, 0)} м³/ч; требуемый: ${formatRu(result.requiredFlowM3h, 0)} м³/ч`,
+      result.meetsRequirements ? "Проверка выполнена: требования обеспечиваются" : "Проверка не выполнена: см. проверки ниже",
+    ];
+
+    const paramsRows: ReportRow[] = [{ cells: ["Параметр", "Значение"], kind: "header" }];
+    const add = (p: string, v: string) => paramsRows.push({ cells: [p, v], kind: "data" });
+    add("Плотность наружного воздуха", `${formatRu(result.outdoorDensityKgM3, 3)} кг/м³`);
+    add("Плотность внутреннего воздуха", `${formatRu(result.indoorDensityKgM3, 3)} кг/м³`);
+    add("Тепловой (стековый) напор", `${formatRu(result.thermalPressurePa, 2)} Па`);
+    add("Ветровой напор", `${formatRu(result.windPressurePa, 2)} Па`);
+    add("Располагаемый напор", `${formatRu(result.totalPressurePa, 2)} Па`);
+    add("Напор на проёмы", `${formatRu(result.openingPressurePa, 2)} Па`);
+    add("Площадь приточного проёма", `${formatRu(input.inletAreaM2, 3)} м²`);
+    add("Площадь вытяжного проёма", `${formatRu(input.outletAreaM2, 3)} м²`);
+    add("Эквивалентная площадь проёмов", `${formatRu(result.equivalentAreaM2, 3)} м²`);
+    add("Требуемая эквивалентная площадь", result.requiredEquivalentAreaM2 !== null ? `${formatRu(result.requiredEquivalentAreaM2, 3)} м²` : "—");
+    add("Расчётный расход", `${formatRu(result.flowM3h, 0)} м³/ч`);
+    add("Требуемый расход", `${formatRu(result.requiredFlowM3h, 0)} м³/ч`);
+    add("Сопротивление тракта", `${formatRu(result.networkLossPa, 2)} Па`);
+    add("Запас по напору", `${formatRu(result.pressureMarginPa, 2)} Па`);
+
+    const checksRows: ReportRow[] = [{ cells: ["Проверка", "Результат", "Сообщение"], kind: "header" }];
+    for (const c of result.checks) {
+      checksRows.push({ cells: [c.title, c.ok ? "проходит" : "не проходит", c.message], kind: "data" });
+    }
+
+    entries.push({ title, intro, paramsRows, checksRows });
+  }
+
+  const assumptions = [
+    "Располагаемый напор определён по тепловому (стековому) и ветровому давлению; аэродинамические коэффициенты и распределение давления по фасадам требуют уточнения по СП 60.13330.2020 и проекту.",
+    "Расход через проёмы определён по формуле истечения с эквивалентной площадью последовательно соединённых приточного и вытяжного проёмов.",
+    "Сопротивление тракта учитывается как постоянная величина при требуемом расходе; при существенном отклонении расхода уточнить по аэродинамическому расчёту сети.",
+    "Расчёт является оценочной проверкой возможности естественной тяги и не заменяет расчёт аэрации с учётом ветрового давления по фасадам и теплового баланса помещений.",
+  ];
+
+  const normatives = [
+    "СП 60.13330.2020 «Отопление, вентиляция и кондиционирование воздуха» — естественная вентиляция, воздухообмен (сверить редакцию).",
+    "СП 131.13330.2020 «Строительная климатология» — расчётные параметры наружного воздуха (сверка).",
+    "СП 20.13330.2016 «Нагрузки и воздействия» — ветровое давление (справочно).",
+  ];
+
+  return { title: "Естественная вентиляция", entries, assumptions, normatives };
 }

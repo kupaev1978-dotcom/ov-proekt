@@ -1,10 +1,12 @@
 import type { ProjectData } from "../domain/projectService";
 import {
+  buildAcousticsReport,
   buildAirExchangeReport,
   buildAirTreatmentReport,
   buildEquipmentReport,
   buildHvacReport,
   buildLoadsReport,
+  buildNaturalVentReport,
   buildNetworkReport,
   buildPressurizationReport,
   buildSmokeReport,
@@ -47,6 +49,8 @@ export default function ReportView({ data }: { data: ProjectData }) {
   const smokeReport = buildSmokeReport(data.smokeCalcs);
   const pressReport = buildPressurizationReport(data.pressCalcs);
   const hvacReport = buildHvacReport(data.selections, data.summary);
+  const acousticsReport = buildAcousticsReport(data.acousticsCalcs);
+  const naturalReport = buildNaturalVentReport(data.naturalCalcs);
   const assumptions = unique([
     ...air.assumptions,
     ...loads.assumptions,
@@ -56,6 +60,8 @@ export default function ReportView({ data }: { data: ProjectData }) {
     ...smokeReport.assumptions,
     ...pressReport.assumptions,
     ...hvacReport.assumptions,
+    ...acousticsReport.assumptions,
+    ...naturalReport.assumptions,
   ]);
   const normatives = unique([
     ...air.normatives,
@@ -66,6 +72,8 @@ export default function ReportView({ data }: { data: ProjectData }) {
     ...smokeReport.normatives,
     ...pressReport.normatives,
     ...hvacReport.normatives,
+    ...acousticsReport.normatives,
+    ...naturalReport.normatives,
   ]);
 
   return (
@@ -214,14 +222,58 @@ export default function ReportView({ data }: { data: ProjectData }) {
           </>
         )}
 
-        <h2>11. Принятые допущения и предупреждения</h2>
+        <h2>11. Акустический расчёт систем вентиляции</h2>
+        {acousticsReport.entries.length === 0 ? (
+          <p>Акустические расчёты не выполнялись.</p>
+        ) : (
+          acousticsReport.entries.map((entry) => (
+            <div key={entry.title}>
+              <h3>{entry.title}</h3>
+              <ul>
+                {entry.intro.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+              <Table rows={entry.octaveRows} />
+              <h3>Проверки — {entry.title}</h3>
+              <Table rows={entry.checksRows} />
+              {entry.silencerRows.length > 1 && (
+                <>
+                  <h3>Подбор шумоглушителей — {entry.title}</h3>
+                  <Table rows={entry.silencerRows} />
+                </>
+              )}
+            </div>
+          ))
+        )}
+
+        <h2>12. Естественная вентиляция</h2>
+        {naturalReport.entries.length === 0 ? (
+          <p>Проверки естественной вентиляции не выполнялись.</p>
+        ) : (
+          naturalReport.entries.map((entry) => (
+            <div key={entry.title}>
+              <h3>{entry.title}</h3>
+              <ul>
+                {entry.intro.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+              <Table rows={entry.paramsRows} />
+              <h3>Проверки — {entry.title}</h3>
+              <Table rows={entry.checksRows} />
+            </div>
+          ))
+        )}
+
+        <h2>13. Принятые допущения и предупреждения</h2>
         <ul>
           {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>12. Нормативная база</h2>
+        <h2>14. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
             <li key={i}>{n}</li>

@@ -7,11 +7,13 @@ import type { DocBlock } from "../io/docx";
 import { resolveAirHandling } from "./airTreatment";
 import type { ProjectData } from "./projectService";
 import {
+  buildAcousticsReport,
   buildAirExchangeReport,
   buildAirTreatmentReport,
   buildEquipmentReport,
   buildHvacReport,
   buildLoadsReport,
+  buildNaturalVentReport,
   buildNetworkReport,
   buildPressurizationReport,
   buildSmokeReport,
@@ -41,6 +43,8 @@ export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
   const smokeReport = buildSmokeReport(data.smokeCalcs);
   const pressReport = buildPressurizationReport(data.pressCalcs);
   const hvacReport = buildHvacReport(data.selections, data.summary);
+  const acousticsReport = buildAcousticsReport(data.acousticsCalcs);
+  const naturalReport = buildNaturalVentReport(data.naturalCalcs);
 
   blocks.push({
     type: "title",
@@ -129,6 +133,36 @@ export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
     }
   }
 
+  blocks.push({ type: "heading", text: "11. Акустический расчёт систем вентиляции" });
+  if (acousticsReport.entries.length === 0) {
+    blocks.push({ type: "paragraph", text: "Акустические расчёты не выполнялись." });
+  } else {
+    for (const entry of acousticsReport.entries) {
+      blocks.push({ type: "heading", text: entry.title, level: 2 });
+      pushLines(blocks, entry.intro);
+      blocks.push(rowTable(entry.octaveRows));
+      blocks.push({ type: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push(rowTable(entry.checksRows));
+      if (entry.silencerRows.length > 1) {
+        blocks.push({ type: "heading", text: `Подбор шумоглушителей — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.silencerRows));
+      }
+    }
+  }
+
+  blocks.push({ type: "heading", text: "12. Естественная вентиляция" });
+  if (naturalReport.entries.length === 0) {
+    blocks.push({ type: "paragraph", text: "Проверки естественной вентиляции не выполнялись." });
+  } else {
+    for (const entry of naturalReport.entries) {
+      blocks.push({ type: "heading", text: entry.title, level: 2 });
+      pushLines(blocks, entry.intro);
+      blocks.push(rowTable(entry.paramsRows));
+      blocks.push({ type: "heading", text: `Проверки — ${entry.title}`, level: 2 });
+      blocks.push(rowTable(entry.checksRows));
+    }
+  }
+
   const assumptions = unique([
     ...air.assumptions,
     ...loads.assumptions,
@@ -138,8 +172,10 @@ export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
     ...smokeReport.assumptions,
     ...pressReport.assumptions,
     ...hvacReport.assumptions,
+    ...acousticsReport.assumptions,
+    ...naturalReport.assumptions,
   ]);
-  blocks.push({ type: "heading", text: "11. Принятые допущения и предупреждения" });
+  blocks.push({ type: "heading", text: "13. Принятые допущения и предупреждения" });
   for (const a of assumptions) blocks.push({ type: "paragraph", text: `— ${a}`, small: true });
 
   const normatives = unique([
@@ -151,8 +187,10 @@ export function buildProjectDocBlocks(data: ProjectData): DocBlock[] {
     ...smokeReport.normatives,
     ...pressReport.normatives,
     ...hvacReport.normatives,
+    ...acousticsReport.normatives,
+    ...naturalReport.normatives,
   ]);
-  blocks.push({ type: "heading", text: "12. Нормативная база" });
+  blocks.push({ type: "heading", text: "14. Нормативная база" });
   for (const n of normatives) blocks.push({ type: "paragraph", text: `— ${n}`, small: true });
 
   blocks.push({ type: "paragraph", text: "Разработал: ______________________", bold: false });

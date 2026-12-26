@@ -17,18 +17,22 @@ import { purposeLabel } from "../norms/purposes";
 import { formatRu } from "../core/units";
 import { ENGINE_VERSION } from "../core/result";
 import { DEMO_ROOMS } from "../demo/demoProject";
+import { createFullDemoProject } from "../demo/fullDemo";
 import AirTreatmentTab from "./AirTreatmentTab";
+import AcousticsTab from "./AcousticsTab";
 import CatalogsTab from "./CatalogsTab";
 import DuctNetworkTab from "./DuctNetworkTab";
 import EquipmentTab from "./EquipmentTab";
 import ExchangeTab from "./ExchangeTab";
 import HvacTab from "./HvacTab";
 import LoadsTab from "./LoadsTab";
+import NaturalVentTab from "./NaturalVentTab";
 import PressurizationTab from "./PressurizationTab";
 import ReportView from "./ReportView";
 import RoomEdit from "./RoomEdit";
 import SmokeTab from "./SmokeTab";
 import { PURPOSES } from "./purposes";
+import { computeVirtualWindow } from "./virtual";
 
 type View = "home" | "project";
 type Tab =
@@ -42,14 +46,22 @@ type Tab =
   | "smoke"
   | "press"
   | "hvac"
+  | "acoustics"
+  | "natural"
   | "catalogs"
   | "report"
   | "exchange";
+
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
 
 export default function App() {
   const [view, setView] = useState<View>("home");
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
 
   const refreshProjects = useCallback(async () => {
     setProjects(await listProjects());
@@ -58,6 +70,27 @@ export default function App() {
   useEffect(() => {
     void refreshProjects();
   }, [refreshProjects]);
+
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as InstallPromptEvent);
+    };
+    const onInstalled = () => setInstallPrompt(null);
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const installApp = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
 
   const handleCreate = async (name: string, city: string) => {
     const id = await createProject(name.trim() || `Проект ${projects.length + 1}`, city);
@@ -92,12 +125,28 @@ export default function App() {
           <h1>ОВ-Проект</h1>
           <p className="subtitle">Рабочее место инженера-проектировщика ОВ</p>
         </div>
-        <span className="version">ядро {ENGINE_VERSION}</span>
+        <div className="header-side">
+          <span className="version">ядро {ENGINE_VERSION}</span>
+          {installPrompt && (
+            <button className="install" onClick={() => void installApp()} title="Установить приложение на устройство">
+              Установить приложение
+            </button>
+          )}
+        </div>
       </header>
 
       <main className="app-main">
         {view === "home" ? (
-          <Home projects={projects} onOpen={handleOpen} onCreate={handleCreate} />
+          <Home
+            projects={projects}
+            onOpen={handleOpen}
+            onCreate={handleCreate}
+            onCreateDemo={async () => {
+              const id = await createFullDemoProject();
+              await refreshProjects();
+              handleOpen(id);
+            }}
+          />
         ) : activeId ? (
           <ProjectView
             key={activeId}
@@ -116,13 +165,16 @@ function Home({
   projects,
   onOpen,
   onCreate,
+  onCreateDemo,
 }: {
   projects: ProjectRow[];
   onOpen: (id: string) => void;
   onCreate: (name: string, city: string) => void;
+  onCreateDemo: () => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [city, setCity] = useState("");
+  const [demoBusy, setDemoBusy] = useState(false);
 
   return (
     <>
@@ -142,9 +194,25 @@ function Home({
             <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Москва" />
           </label>
         </div>
-        <button className="primary" onClick={() => onCreate(name, city)}>
-          Создать проект
-        </button>
+        <div className="form-row">
+          <button className="primary" onClick={() => onCreate(name, city)}>
+            Создать проект
+          </button>
+          <button
+            disabled={demoBusy}
+            onClick={() => {
+              setDemoBusy(true);
+              void onCreateDemo().finally(() => setDemoBusy(false));
+            }}
+          >
+            {demoBusy ? "Создание…" : "Создать полный демо-проект"}
+          </button>
+        </div>
+        <p className="muted small">
+          Полный демо-проект заполняется помещениями с нагрузками, сетями П1/П2/В1/В2, подборами вентилятора и
+          сплит-системы, расчётами дымоудаления, подпора, акустики с шумоглушителем и проверкой естественной вентиляции —
+          удобно изучить все вкладки и отчёты.
+        </p>
       </section>
 
       <section className="card">
@@ -228,6 +296,8 @@ function ProjectView({
         <button className={tab === "smoke" ? "active" : ""} onClick={() => setTab("smoke")}>Дымоудаление</button>
         <button className={tab === "press" ? "active" : ""} onClick={() => setTab("press")}>Подпор и МГН</button>
         <button className={tab === "hvac" ? "active" : ""} onClick={() => setTab("hvac")}>Кондиционирование</button>
+        <button className={tab === "acoustics" ? "active" : ""} onClick={() => setTab("acoustics")}>Акустика</button>
+        <button className={tab === "natural" ? "active" : ""} onClick={() => setTab("natural")}>Естественная вентиляция</button>
         <button className={tab === "catalogs" ? "active" : ""} onClick={() => setTab("catalogs")}>Каталоги</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
         <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
@@ -245,6 +315,8 @@ function ProjectView({
       {tab === "smoke" && <SmokeTab data={data} onChanged={afterChange} />}
       {tab === "press" && <PressurizationTab data={data} onChanged={afterChange} />}
       {tab === "hvac" && <HvacTab data={data} onChanged={afterChange} />}
+      {tab === "acoustics" && <AcousticsTab data={data} onChanged={afterChange} />}
+      {tab === "natural" && <NaturalVentTab data={data} onChanged={afterChange} />}
       {tab === "catalogs" && <CatalogsTab />}
       {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
       {tab === "systems" && <SystemsTab data={data} />}
@@ -267,8 +339,18 @@ function RoomsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Pro
   const [newArea, setNewArea] = useState("");
   const [newHeight, setNewHeight] = useState("3");
   const [newPeople, setNewPeople] = useState("");
+  const [scrollTop, setScrollTop] = useState(0);
 
   const editingRoom = editingId ? rooms.find((r) => r.id === editingId) : undefined;
+  const virtual = computeVirtualWindow({
+    count: summary.rooms.length,
+    rowHeight: 48,
+    scrollTop,
+    viewportHeight: 520,
+    overscan: 8,
+    maxRows: 120,
+  });
+  const visibleRoomRows = virtual.virtualized ? summary.rooms.slice(virtual.start, virtual.end) : summary.rooms;
 
   const addRoom = async () => {
     const area = Number(newArea.replace(/\s/g, "").replace(",", "."));
@@ -293,8 +375,17 @@ function RoomsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Pro
   return (
     <section className="card">
       <h2>Помещения</h2>
-      <div className="table-wrap">
-        <table className="table">
+      {virtual.virtualized && (
+        <p className="muted small">
+          Показаны строки {virtual.start + 1}–{virtual.end} из {summary.rooms.length} (таблица прокручивается).
+        </p>
+      )}
+      <div
+        className="table-wrap"
+        style={virtual.virtualized ? { maxHeight: 560, overflowY: "auto" } : undefined}
+        onScroll={virtual.virtualized ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}
+      >
+        <table className={virtual.virtualized ? "table table-virtual" : "table"}>
           <thead>
             <tr>
               <th>Эт.</th>
@@ -309,7 +400,12 @@ function RoomsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Pro
             </tr>
           </thead>
           <tbody>
-            {summary.rooms.map(({ room, floor, result }) => (
+            {virtual.virtualized && virtual.topSpacerHeight > 0 && (
+              <tr aria-hidden="true">
+                <td colSpan={9} style={{ height: virtual.topSpacerHeight, padding: 0, border: "none" }} />
+              </tr>
+            )}
+            {visibleRoomRows.map(({ room, floor, result }) => (
               <tr key={room.id} className={result.ok ? "" : "row-error"}>
                 <td>{floor?.number ?? "—"}</td>
                 <td>{room.number}</td>
@@ -340,6 +436,11 @@ function RoomsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Pro
                 </td>
               </tr>
             ))}
+            {virtual.virtualized && virtual.bottomSpacerHeight > 0 && (
+              <tr aria-hidden="true">
+                <td colSpan={9} style={{ height: virtual.bottomSpacerHeight, padding: 0, border: "none" }} />
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

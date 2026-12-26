@@ -63,6 +63,9 @@ html, body {
   white-space: nowrap;
 }
 
+.header-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+button.install { padding: 5px 10px; font-size: 12px; border-radius: 999px; }
+
 .card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -165,6 +168,13 @@ textarea { resize: vertical; }
 .table .row-error td { color: var(--danger); }
 .table .actions { white-space: nowrap; }
 .table .actions button { padding: 4px 8px; margin-right: 4px; font-size: 13px; }
+
+/* Виртуализация длинных таблиц (фаза 10) */
+.table-virtual td,
+.table-virtual th { height: 48px; max-height: 48px; padding-top: 4px; padding-bottom: 4px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
+.table-virtual td.basis { white-space: nowrap; max-width: 280px; min-width: 160px; }
+.table-virtual-catalog td { height: 72px; max-height: 72px; padding-top: 4px; padding-bottom: 4px; vertical-align: middle; overflow: hidden; }
+.clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 .modal-overlay {
   position: fixed;

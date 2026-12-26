@@ -31,6 +31,8 @@ export function makeTestProjectData(): ProjectData {
     selections: [],
     smokeCalcs: [],
     pressCalcs: [],
+    acousticsCalcs: [],
+    naturalCalcs: [],
   };
 }
 

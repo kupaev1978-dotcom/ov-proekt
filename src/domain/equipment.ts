@@ -3,7 +3,8 @@
  * преобразование позиций каталогов в кандидатов и типы сохранённых подборов.
  */
 
-import type { AhuItem, CatalogRecord, FanItem, GrilleItem, ChillerItem, CurtainItem, FanCoilItem, SplitItem, VrfItem } from "../catalog/schema";
+import type { AhuItem, CatalogRecord, FanItem, GrilleItem, ChillerItem, CurtainItem, FanCoilItem, SilencerItem, SplitItem, VrfItem } from "../catalog/schema";
+import type { SilencerCandidate } from "../core/acoustics";
 import type {
   AhuCandidate,
   AhuCandidateResult,
@@ -76,6 +77,38 @@ export function curtainCandidatesFromCatalogs(catalogs: CatalogRecord[]): Curtai
     for (const raw of cat.items) {
       if (raw.kind !== "curtain") continue;
       out.push({ ...(raw as CurtainItem), catalogName: cat.name });
+    }
+  }
+  return out;
+}
+
+export function silencerCandidatesFromCatalogs(catalogs: CatalogRecord[]): SilencerCandidate[] {
+  const out: SilencerCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "silencers") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "silencer") continue;
+      const s = raw as SilencerItem;
+      out.push({
+        id: s.id,
+        brand: s.brand,
+        model: s.model,
+        name: s.name,
+        shape: s.shape,
+        diameterMm: s.diameterMm,
+        widthMm: s.widthMm,
+        heightMm: s.heightMm,
+        lengthMm: s.lengthMm,
+        ratedFlowM3h: s.ratedFlowM3h,
+        pressureDropPa: s.pressureDropPa,
+        noiseReductionDba: s.noiseReductionDba,
+        maxVelocityMs: s.maxVelocityMs,
+        priceRub: s.priceRub,
+        source: s.source,
+        date: s.date,
+        demo: s.demo,
+        catalogName: cat.name,
+      });
     }
   }
   return out;

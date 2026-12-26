@@ -11,6 +11,8 @@ import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
 import { purposeLabel } from "../norms/purposes";
 import { calcNetwork } from "./ductNetwork";
+import { parseAcousticsCalc } from "./acousticsData";
+import { parseNaturalCalc } from "./naturalData";
 import { parsePressCalc } from "./pressurizationData";
 import type { ProjectData } from "./projectService";
 import { roomVolumeM3 } from "./roomCalc";
@@ -84,6 +86,8 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     ["Сохранённых подборов", data.selections.length, "шт."],
     ["Расчётов дымоудаления", data.smokeCalcs.length, "шт."],
     ["Расчётов подпора", data.pressCalcs.length, "шт."],
+    ["Акустических расчётов", data.acousticsCalcs.length, "шт."],
+    ["Проверок естественной вентиляции", data.naturalCalcs.length, "шт."],
     [],
     ["Наружный воздух", "Значение"],
     [
@@ -352,6 +356,69 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     ]);
   }
   if (pressCount > 0) sheets.push({ name: "Подпор", rows: pressRows });
+
+  // 8а. Акустика
+  const acousticsRows: Cell[][] = [
+    [
+      "Система",
+      "Источник, дБА",
+      "Предел, дБА",
+      "Расчётный уровень, дБА",
+      "Требуемое снижение, дБ",
+      "Шумоглушитель",
+      "Статус",
+    ],
+  ];
+  let acousticsCount = 0;
+  for (const row of data.acousticsCalcs) {
+    const parsed = parseAcousticsCalc(row);
+    if (!parsed) continue;
+    acousticsCount++;
+    const ok = parsed.result.checks.every((c) => c.ok);
+    acousticsRows.push([
+      parsed.input.systemCode || "СП",
+      num(parsed.result.sourceDba, 1),
+      num(parsed.result.limitDba, 0),
+      num(parsed.result.estimatedDba, 1),
+      num(Math.max(parsed.result.requiredReductionDb, parsed.result.requiredReductionDba), 1),
+      parsed.selectedSilencer
+        ? `${parsed.selectedSilencer.item.model} (${parsed.selectedSilencer.item.brand})`
+        : "—",
+      ok ? "в пределах" : "превышение",
+    ]);
+  }
+  if (acousticsCount > 0) sheets.push({ name: "Акустика", rows: acousticsRows });
+
+  // 8б. Естественная вентиляция
+  const naturalRows: Cell[][] = [
+    [
+      "Система",
+      "Тепловой напор, Па",
+      "Ветровой напор, Па",
+      "Располагаемый напор, Па",
+      "Расчётный расход, м³/ч",
+      "Требуемый расход, м³/ч",
+      "Эквивалентная площадь, м²",
+      "Статус",
+    ],
+  ];
+  let naturalCount = 0;
+  for (const row of data.naturalCalcs) {
+    const parsed = parseNaturalCalc(row);
+    if (!parsed) continue;
+    naturalCount++;
+    naturalRows.push([
+      parsed.input.systemCode || "ЕВ",
+      num(parsed.result.thermalPressurePa, 2),
+      num(parsed.result.windPressurePa, 2),
+      num(parsed.result.totalPressurePa, 2),
+      num(parsed.result.flowM3h, 0),
+      num(parsed.result.requiredFlowM3h, 0),
+      num(parsed.result.equivalentAreaM2, 3),
+      parsed.result.meetsRequirements ? "требования выполняются" : "не выполняется",
+    ]);
+  }
+  if (naturalCount > 0) sheets.push({ name: "Естественная вентиляция", rows: naturalRows });
 
   // 9. Спецификация и ВОР
   const spec = buildSpecification(data);
