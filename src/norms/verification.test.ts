@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { NORM_REGISTRY, findNormDocument, registryCoverage } from "./registry";
+import { CLIMATE_CITIES, CLIMATE_REGIONS } from "./climate";
 import { buildVerificationReport, VERIFICATION_BENCHMARKS, verificationPercent, verificationReportLines } from "./verification";
 
 describe("реестр нормативов и отчёт о верификации", () => {
@@ -135,13 +136,51 @@ describe("реестр нормативов и отчёт о верификац�
     expect(fire.items.find((i) => i.name.includes("ГОСТ") || i.name.includes("Приёмо-сдаточные"))?.status).toBe("verified");
 
     const climate = report.groups.find((g) => g.id === "climate")!;
-    expect(climate.verified).toBeGreaterThanOrEqual(21);
+    expect(climate.items).toHaveLength(551);
+    expect(climate.verified).toBeGreaterThanOrEqual(546);
     expect(climate.items.find((i) => i.name.includes("Москва"))?.status).toBe("verified");
-    expect(climate.items.find((i) => i.name.includes("Красноярск"))?.status).toBe("needs_check");
+    expect(climate.items.find((i) => i.name.includes("Красноярск"))?.status).toBe("verified");
+    expect(climate.items.find((i) => i.name.includes("Мариуполь"))?.status).toBe("needs_check");
+    expect(climate.items.find((i) => i.name.includes("Биробиджан"))?.status).toBe("needs_check");
     expect(report.groups.find((g) => g.id === "hydraulics")).toBeDefined();
     const lines = verificationReportLines(report);
     expect(lines[0]).toContain("Верификация нормативных значений");
     expect(lines.join("\n")).toContain("СП 131.13330.2025");
     expect(lines.join("\n")).toContain("2026-12-26");
+    expect(lines.join("\n")).toContain("проверено: 551 позиций");
+    expect(lines.join("\n")).toContain("требуют сверки: Мариуполь");
+  });
+
+  it("справочник климата содержит 551 пункт таблиц 5.1 и 6.1 СП 131.13330.2025", () => {
+    expect(CLIMATE_CITIES).toHaveLength(551);
+    expect(new Set(CLIMATE_CITIES.map((c) => c.city)).size).toBe(551);
+    expect(CLIMATE_REGIONS.length).toBeGreaterThan(50);
+    for (const c of CLIMATE_CITIES) {
+      expect(c.region).toBeTruthy();
+      expect(Number.isFinite(c.cold.tC)).toBe(true);
+      expect(Number.isFinite(c.cold.hKJkg)).toBe(true);
+      expect(Number.isFinite(c.warm.tC)).toBe(true);
+      expect(Number.isFinite(c.warm.hKJkg)).toBe(true);
+      expect(Number.isFinite(c.pressurePa)).toBe(true);
+      expect(c.cold.windMs).toBeGreaterThanOrEqual(1);
+      expect(c.warm.windMs).toBeGreaterThanOrEqual(1);
+    }
+    const needsCheck = CLIMATE_CITIES.filter((c) => c.status === "needs_check")
+      .map((c) => c.city)
+      .sort();
+    expect(needsCheck).toEqual(["Аскания-Нова", "Биробиджан", "Запорожье", "Мариуполь", "Облучье"].sort());
+    for (const c of CLIMATE_CITIES.filter((x) => x.status === "needs_check")) {
+      expect(c.comment).toBeTruthy();
+    }
+    const moscow = CLIMATE_CITIES.find((c) => c.city === "Москва")!;
+    expect(moscow.cold.tC).toBe(-23);
+    expect(moscow.warm.tC).toBe(23);
+    expect(moscow.pressurePa).toBe(99700);
+    expect(moscow.status).toBe("verified");
+    expect(CLIMATE_CITIES.find((c) => c.city === "Сургут")!.cold.windMs).toBe(4.5);
+    expect(CLIMATE_CITIES.find((c) => c.city === "Якутск")!.warm.windMs).toBe(2.5);
+    expect(CLIMATE_CITIES.find((c) => c.city === "Красноярск")!.status).toBe("verified");
+    expect(CLIMATE_CITIES.find((c) => c.city === "Октябрьское (ХМАО — Югра)")).toBeDefined();
+    expect(CLIMATE_CITIES.find((c) => c.city === "Октябрьское (Челябинская область)")).toBeDefined();
   });
 });

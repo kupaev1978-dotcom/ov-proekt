@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ProjectData } from "../domain/projectService";
 import { updateProjectClimate, updateRoom } from "../domain/projectService";
 import { outsideAirPoint } from "../core/climate";
 import { DEFAULT_PRESSURE_PA } from "../core/id";
 import { formatRu } from "../core/units";
 import type { RoomLoads } from "../db/db";
-import { CLIMATE_CITIES, type ClimateParams } from "../norms/climate";
+import { CLIMATE_CITIES, CLIMATE_REGIONS, type ClimateParams } from "../norms/climate";
 import RoomLoadsEdit from "./RoomLoadsEdit";
 
 function toNum(value: string, fallback: number): number {
@@ -26,6 +26,7 @@ export default function LoadsTab({
 }) {
   const climate = data.climate;
   const [city, setCity] = useState(climate.city);
+  const [cityQuery, setCityQuery] = useState("");
   const [coldT, setColdT] = useState(toStr(climate.cold.tC));
   const [coldH, setColdH] = useState(toStr(climate.cold.hKJkg));
   const [coldWind, setColdWind] = useState(toStr(climate.cold.windMs));
@@ -55,6 +56,26 @@ export default function LoadsTab({
   const coldPoint = outsideAirPoint(preview.cold, preview.pressurePa);
   const warmPoint = outsideAirPoint(preview.warm, preview.pressurePa);
   const currentCity = CLIMATE_CITIES.find((c) => c.city === city);
+  const cityGroups = useMemo(() => {
+    const q = cityQuery.trim().toLowerCase();
+    const list = q
+      ? CLIMATE_CITIES.filter(
+          (c) => c.city.toLowerCase().includes(q) || (c.region ?? "").toLowerCase().includes(q),
+        )
+      : CLIMATE_CITIES;
+    const byRegion = new Map<string, ClimateParams[]>();
+    for (const c of list) {
+      const region = c.region ?? "Прочие";
+      const arr = byRegion.get(region);
+      if (arr) arr.push(c);
+      else byRegion.set(region, [c]);
+    }
+    const order = new Map(CLIMATE_REGIONS.map((r, i) => [r, i]));
+    return Array.from(byRegion.entries()).sort(
+      (a, b) =>
+        (order.get(a[0]) ?? Number.MAX_SAFE_INTEGER) - (order.get(b[0]) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }, [cityQuery]);
 
   const selectCity = (name: string) => {
     const found = CLIMATE_CITIES.find((c) => c.city === name);
@@ -86,21 +107,46 @@ export default function LoadsTab({
         <h2>Климат города (СП 131.13330)</h2>
         <p className="muted">
           Параметры А — тёплый период, Б — холодный период по СП 131.13330.2025 (раздел 16, таблицы 5.1 и 6.1).
-          Значения городов сверены с первоисточником; после ручного редактирования они считаются требующими сверки.
+          Справочник содержит все 551 пункт таблиц; значения сверены с первоисточником, после ручного редактирования
+          они считаются требующими сверки.
         </p>
         <div className="form-row">
           <label>
-            Город
+            Поиск по городам и регионам
+            <input
+              value={cityQuery}
+              onChange={(e) => setCityQuery(e.target.value)}
+              placeholder="Например, Москва или Татарстан"
+            />
+          </label>
+          <label>
+            Город / населённый пункт
             <select value={currentCity ? city : ""} onChange={(e) => selectCity(e.target.value)}>
               {!currentCity && <option value="">{city || "— выберите город —"}</option>}
-              {CLIMATE_CITIES.map((c) => (
-                <option key={c.city} value={c.city}>
-                  {c.city}
+              {cityGroups.length === 0 && (
+                <option value="" disabled>
+                  — не найдено —
                 </option>
+              )}
+              {cityGroups.map(([region, cities]) => (
+                <optgroup key={region} label={region}>
+                  {cities.map((c) => (
+                    <option key={c.city} value={c.city}>
+                      {c.city}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </label>
         </div>
+        {currentCity && (
+          <p className="muted small">
+            Регион: {currentCity.region ?? "—"} · статус:{" "}
+            {currentCity.status === "needs_check" ? "требует сверки" : "проверено по СП 131.13330.2025"}
+            {currentCity.comment ? ` — ${currentCity.comment}` : ""}
+          </p>
+        )}
 
         <h3>Холодный период (Б)</h3>
         <div className="form-row">
@@ -151,9 +197,10 @@ export default function LoadsTab({
         </button>
         {climateSaved && <span className="ok"> · сохранено</span>}
         <p className="muted small">
-          Статус значений: справочник городов — «проверено» по СП 131.13330.2025 (раздел 16, таблицы 5.1 и 6.1); после
-          редактирования значения помечаются «требует сверки». Для Красноярска скорость ветра тёплого периода требует
-          сверки.
+          Статус значений: 546 городов и населённых пунктов из 551 проверены по СП 131.13330.2025 (раздел 16,
+          таблицы 5.1 и 6.1); 5 пунктов требуют сверки (Мариуполь, Запорожье, Аскания-Нова — скорость ветра принята
+          1,0 м/с по правилу раздела 16; Биробиджан и Облучье — давление принято 1005 гПа по ближайшему пункту
+          региона). После редактирования значения помечаются «требует сверки».
         </p>
       </section>
 

@@ -394,7 +394,7 @@ function buildGroups(): VerificationGroup[] {
         c.comment,
       ),
     );
-    groups.push(group("climate", "Климатические данные городов", items));
+    groups.push(group("climate", "Климатические данные городов и населённых пунктов", items));
   }
 
   // 7. Воздуховоды и арматура
@@ -1301,6 +1301,21 @@ export function verificationReportLines(report: VerificationReport = buildVerifi
   ];
   for (const g of report.groups) {
     lines.push(`Группа «${g.title}»: проверено ${g.verified} из ${g.items.length}.`);
+    if (g.items.length > 50) {
+      const first = g.items.find((it) => it.status === "verified");
+      if (first) {
+        lines.push(
+          `  проверено: ${g.items.length} позиций — ${first.document}, ред. ${first.edition}, ${first.clause}; источник: ${first.source}; дата сверки: ${first.date}.`,
+        );
+      }
+      const failed = g.items.filter((it) => it.status !== "verified");
+      if (failed.length > 0) {
+        lines.push(
+          `  требуют сверки: ${failed.map((it) => it.name.replace(/^Климат — /, "")).join(", ")} (пояснения — на вкладке «Нормативы»).`,
+        );
+      }
+      continue;
+    }
     for (const it of g.items) {
       if (it.status !== "verified") continue;
       lines.push(
