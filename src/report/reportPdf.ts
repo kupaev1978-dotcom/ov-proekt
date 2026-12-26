@@ -6,7 +6,10 @@
 
 import { A4_HEIGHT_PT, A4_WIDTH_PT, PdfDocument, PdfPage, type PdfImageAsset } from "../io/pdf";
 import { loadPdfFontBytes } from "../io/pdfFont";
+import { loadPdfIccProfileBytes } from "../io/pdfIcc";
+import { validatePdfA2b, type PdfA2bValidationResult } from "../io/pdfA";
 import { imageDataUrlToJpeg } from "../io/pdfImage";
+import { resolveDocForm } from "../domain/docForm";
 import type { ProjectData } from "../domain/projectService";
 import { buildReportDocument, type ReportBlock, type ReportDocumentModel } from "../domain/reportModel";
 import type { ReportRow } from "../domain/report";
@@ -78,20 +81,36 @@ function fitText(page: PdfPage, text: string, maxWidth: number, size: number): s
   return `${chars.join("")}…`;
 }
 
+export interface ReportPdfStamp {
+  organization: string;
+  objectName: string;
+  docCode: string;
+  stage: string;
+  sheet: string;
+  totalSheets: string;
+}
+
 class ReportPdfLayout {
   private readonly doc: PdfDocument;
   private readonly model: ReportDocumentModel;
   private readonly images: Map<string, PdfImageAsset>;
+  private readonly stamp: ReportPdfStamp;
   private readonly pages: PdfPage[] = [];
   private page!: PdfPage;
   private y = TOP_Y;
   private readonly headingPages = new Map<string, number>();
   private readonly tocPage: PdfPage;
 
-  constructor(doc: PdfDocument, model: ReportDocumentModel, images: Map<string, PdfImageAsset>) {
+  constructor(
+    doc: PdfDocument,
+    model: ReportDocumentModel,
+    images: Map<string, PdfImageAsset>,
+    stamp: ReportPdfStamp,
+  ) {
     this.doc = doc;
     this.model = model;
     this.images = images;
+    this.stamp = stamp;
     const titlePage = doc.addPage();
     this.pages.push(titlePage);
     this.drawTitlePage(titlePage);
@@ -134,11 +153,77 @@ class ReportPdfLayout {
     }
     y += 6;
     page.text(`Дата: ${t.date}`, PAGE_W / 2, y, { size: 10, color: COLOR_MUTED, align: "center" });
+    this.drawStamp(page);
     page.text(`ОВ-Проект · ядро ${t.engineVersion}`, PAGE_W / 2, PAGE_H - 96, {
       size: 9,
       color: COLOR_MUTED,
       align: "center",
     });
+  }
+
+  private drawBoxText(
+    page: PdfPage,
+    text: string,
+    x: number,
+    yTop: number,
+    maxW: number,
+    maxH: number,
+    size: number,
+    bold: boolean,
+    align: "left" | "center",
+  ): void {
+    const lineH = size * 1.25;
+    const lines = wrapText(page, text, maxW, size, bold);
+    const maxLines = Math.max(1, Math.floor(maxH / lineH));
+    const shown = lines.slice(0, maxLines);
+    if (lines.length > maxLines && shown.length > 0) {
+      const last = shown[shown.length - 1] ?? "";
+      shown[shown.length - 1] = fitText(page, `${last.replace(/…$/, "")}…`, maxW, size);
+    }
+    for (let i = 0; i < shown.length; i++) {
+      const line = shown[i] ?? "";
+      if (!line) continue;
+      const yy = yTop + size + i * lineH;
+      page.text(line, align === "center" ? x + maxW / 2 : x, yy, {
+        size,
+        bold,
+        color: COLOR_TEXT,
+        align: align === "center" ? "center" : "left",
+      });
+    }
+  }
+
+  private drawStamp(page: PdfPage): void {
+    page.raw("% ov-stamp");
+    const x = MARGIN_X;
+    const y = 560;
+    const w = CONTENT_W;
+    const row1 = 26;
+    const row2 = 28;
+    const row3 = 16;
+    const row4 = 26;
+    const total = row1 + row2 + row3 + row4;
+    page.rect(x, y, w, total, { stroke: COLOR_TEXT, lineWidth: 0.8 });
+    page.line(x, y + row1, x + w, y + row1, { color: COLOR_TEXT, width: 0.6 });
+    page.line(x, y + row1 + row2, x + w, y + row1 + row2, { color: COLOR_TEXT, width: 0.6 });
+    page.line(x, y + row1 + row2 + row3, x + w, y + row1 + row2 + row3, { color: COLOR_TEXT, width: 0.6 });
+    this.drawBoxText(page, `Организация: ${this.stamp.organization}`, x + 6, y + 5, w - 12, row1 - 8, 9, true, "left");
+    this.drawBoxText(page, `Объект: ${this.stamp.objectName}`, x + 6, y + row1 + 5, w - 12, row2 - 8, 8.5, false, "left");
+    const widths = [w * 0.52, w * 0.16, w * 0.16, w * 0.16];
+    const labels = ["Шифр", "Стадия", "Лист", "Листов"];
+    const values = [this.stamp.docCode, this.stamp.stage, this.stamp.sheet, this.stamp.totalSheets];
+    let cx = x;
+    for (let i = 0; i < 4; i++) {
+      if (i > 0) page.line(cx, y + row1 + row2, cx, y + total, { color: COLOR_TEXT, width: 0.6 });
+      const cw = widths[i] ?? w / 4;
+      page.text(labels[i] ?? "", cx + cw / 2, y + row1 + row2 + 11, {
+        size: 7.5,
+        color: COLOR_MUTED,
+        align: "center",
+      });
+      this.drawBoxText(page, values[i] ?? "—", cx + 4, y + row1 + row2 + row3 + 3, cw - 8, row4 - 5, 9, true, "center");
+      cx += cw;
+    }
   }
 
   private renderToc(): void {
@@ -203,7 +288,10 @@ class ReportPdfLayout {
     const after = level === 1 ? 5 : 3;
     this.ensureSpace(before + lines.length * lineH + (level === 1 ? 44 : 22));
     if (level === 1 && this.y > TOP_Y + 2) this.y += 4;
-    if (level === 1) this.headingPages.set(text, this.pages.length);
+    if (level === 1) {
+      this.headingPages.set(text, this.pages.length);
+      this.doc.addBookmark(text, this.pages.length - 1);
+    }
     this.y += before;
     for (const line of lines) {
       this.page.text(line, MARGIN_X, this.y + size, { size, bold: true, color: COLOR_TEXT });
@@ -411,17 +499,59 @@ class ReportPdfLayout {
     this.y += 4;
   }
 
+  private drawRowCells(cells: string[], widths: number[], height: number, isHeader: boolean): void {
+    const x = MARGIN_X;
+    const totalW = widths.reduce((a, b) => a + b, 0);
+    if (isHeader) this.page.rect(x, this.y, totalW, height, { fill: "#f1f5f9", stroke: COLOR_BORDER, lineWidth: 0.5 });
+    else this.page.rect(x, this.y, totalW, height, { stroke: COLOR_BORDER, lineWidth: 0.5 });
+    let cx = x;
+    const size = isHeader ? 7.5 : 8.5;
+    for (let i = 0; i < cells.length; i++) {
+      const cw = widths[i] ?? totalW / Math.max(1, cells.length);
+      if (i > 0) this.page.line(cx, this.y, cx, this.y + height, { color: COLOR_BORDER, width: 0.5 });
+      const text = cells[i] ?? "";
+      if (text) {
+        const lines = wrapText(this.page, text, cw - 8, size, isHeader);
+        const lineH = size * 1.2;
+        const maxLines = Math.max(1, Math.floor((height - 5) / lineH));
+        for (let li = 0; li < Math.min(lines.length, maxLines); li++) {
+          const line = lines[li] ?? "";
+          if (!line) continue;
+          this.page.text(line, cx + 4, this.y + 4 + size + li * lineH, {
+            size,
+            bold: isHeader,
+            color: isHeader ? COLOR_MUTED : COLOR_TEXT,
+          });
+        }
+      }
+      cx += cw;
+    }
+    this.y += height;
+  }
+
   private signatures(): void {
     if (this.model.signatures.length === 0 && !this.model.organization) return;
-    this.ensureSpace(this.model.signatures.length * 18 + 30);
-    this.y += 18;
-    for (const s of this.model.signatures) {
-      this.ensureSpace(18);
-      this.page.text(`${s.role}: ${s.name ?? ""} ______________________`, MARGIN_X, this.y + 9, {
-        size: 9.5,
-        color: COLOR_TEXT,
-      });
-      this.y += 18;
+    if (this.model.signatures.length > 0) {
+      this.ensureSpace(44);
+      this.page.raw("% ov-signatures");
+      this.page.text("Подписи", MARGIN_X, this.y + 11, { size: 11, bold: true, color: COLOR_TEXT });
+      this.y += 16;
+      const widths = [CONTENT_W * 0.28, CONTENT_W * 0.30, CONTENT_W * 0.27, CONTENT_W * 0.15];
+      const headers = ["Должность / роль", "Ф.И.О.", "Подпись", "Дата"];
+      const rowH = 22;
+      const headerH = 18;
+      const drawHeader = () => {
+        if (this.y + headerH + rowH > BOTTOM_Y) this.newPage();
+        this.drawRowCells(headers, widths, headerH, true);
+      };
+      drawHeader();
+      for (const s of this.model.signatures) {
+        if (this.y + rowH > BOTTOM_Y) {
+          this.newPage();
+          drawHeader();
+        }
+        this.drawRowCells([s.role, s.name ?? "", "", this.model.title.date], widths, rowH, false);
+      }
     }
     if (this.model.organization) {
       this.ensureSpace(14);
@@ -446,22 +576,55 @@ class ReportPdfLayout {
 
 export interface ReportPdfOptions {
   fontBytes?: Uint8Array;
+  iccProfileBytes?: Uint8Array;
   loadImage?: (dataUrl: string) => Promise<PdfImageAsset | null>;
 }
 
-export function reportPdfFileName(projectName: string): string {
-  const slug =
+export interface PdfAReportResult {
+  bytes: Uint8Array;
+  fileName: string;
+  validation: PdfA2bValidationResult;
+}
+
+function reportSlug(projectName: string): string {
+  return (
     projectName
       .trim()
       .replace(/[\\/:*?"<>|\s]+/g, "-")
       .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "") || "project";
-  return `ov-proekt-${slug}-report.pdf`;
+      .replace(/^-|-$/g, "") || "project"
+  );
 }
 
-export async function buildReportPdf(data: ProjectData, opts: ReportPdfOptions = {}): Promise<Uint8Array> {
+export function reportPdfFileName(projectName: string): string {
+  return `ov-proekt-${reportSlug(projectName)}-report.pdf`;
+}
+
+export function reportPdfAFileName(projectName: string): string {
+  return `ov-proekt-${reportSlug(projectName)}-report-pdfa2b.pdf`;
+}
+
+function buildReportStamp(data: ProjectData): ReportPdfStamp {
+  const form = resolveDocForm(data.project);
+  return {
+    organization: form.organization || "ОВ-Проект",
+    objectName: form.objectName || data.project.name,
+    docCode: form.docCode || "—",
+    stage: form.stage || "—",
+    sheet: form.sheet || "—",
+    totalSheets: form.totalSheets || "—",
+  };
+}
+
+async function buildReportPdfInternal(
+  data: ProjectData,
+  opts: ReportPdfOptions,
+  pdfa: boolean,
+): Promise<{ bytes: Uint8Array; fontBytes: Uint8Array; iccProfileBytes?: Uint8Array; model: ReportDocumentModel }> {
   const model = buildReportDocument(data);
   const fontBytes = opts.fontBytes ?? (await loadPdfFontBytes());
+  const iccProfileBytes = pdfa ? (opts.iccProfileBytes ?? (await loadPdfIccProfileBytes())) : opts.iccProfileBytes;
+  if (pdfa && !iccProfileBytes) throw new Error("Для PDF/A-2b не загружен ICC-профиль sRGB.");
   const loadImage = opts.loadImage ?? imageDataUrlToJpeg;
   const images = new Map<string, PdfImageAsset>();
   for (const block of model.blocks) {
@@ -470,13 +633,32 @@ export async function buildReportPdf(data: ProjectData, opts: ReportPdfOptions =
       if (asset) images.set(block.imageDataUrl, asset);
     }
   }
-  const doc = new PdfDocument(fontBytes, {
-    title: `${model.title.heading} — ${data.project.name}`,
-    author: model.title.organization,
-    subject: model.title.objectLine,
-    creator: "ОВ-Проект",
-  });
-  const layout = new ReportPdfLayout(doc, model, images);
+  const doc = new PdfDocument(
+    fontBytes,
+    {
+      title: `${model.title.heading} — ${data.project.name}`,
+      author: model.title.organization,
+      subject: model.title.objectLine,
+      creator: "ОВ-Проект",
+    },
+    pdfa && iccProfileBytes ? { subsetFonts: true, pdfa: { iccProfileBytes } } : {},
+  );
+  const layout = new ReportPdfLayout(doc, model, images, buildReportStamp(data));
   layout.render();
-  return doc.build();
+  const bytes = await doc.build();
+  return { bytes, fontBytes, iccProfileBytes, model };
+}
+
+export async function buildReportPdf(data: ProjectData, opts: ReportPdfOptions = {}): Promise<Uint8Array> {
+  return (await buildReportPdfInternal(data, opts, false)).bytes;
+}
+
+export async function buildReportPdfA(data: ProjectData, opts: ReportPdfOptions = {}): Promise<PdfAReportResult> {
+  const built = await buildReportPdfInternal(data, opts, true);
+  const validation = await validatePdfA2b(built.bytes, {
+    originalFontBytes: built.fontBytes,
+    iccProfileBytes: built.iccProfileBytes,
+    minBookmarks: built.model.toc.length,
+  });
+  return { bytes: built.bytes, fileName: reportPdfAFileName(data.project.name), validation };
 }

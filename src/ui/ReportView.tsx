@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import type { ProjectData } from "../domain/projectService";
 import type { ReportRow } from "../domain/report";
 import { buildReportDocument, type ReportBlock } from "../domain/reportModel";
-import { buildReportPdf, reportPdfFileName } from "../report/reportPdf";
+import { buildReportPdf, buildReportPdfA, reportPdfFileName } from "../report/reportPdf";
+import { PDF_A2B_LIMITATIONS, type PdfA2bValidationResult } from "../io/pdfA";
 
 function Table({ rows }: { rows: ReportRow[] }) {
   return (
@@ -82,6 +83,10 @@ export default function ReportView({
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfMessage, setPdfMessage] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState(false);
+  const [pdfaBusy, setPdfaBusy] = useState(false);
+  const [pdfaMessage, setPdfaMessage] = useState<string | null>(null);
+  const [pdfaError, setPdfaError] = useState(false);
+  const [pdfaValidation, setPdfaValidation] = useState<PdfA2bValidationResult | null>(null);
 
   const savePdf = async () => {
     setPdfBusy(true);
@@ -100,6 +105,27 @@ export default function ReportView({
     }
   };
 
+  const savePdfA = async () => {
+    setPdfaBusy(true);
+    setPdfaMessage(null);
+    setPdfaError(false);
+    setPdfaValidation(null);
+    try {
+      const result = await buildReportPdfA(data);
+      downloadPdf(result.bytes, result.fileName);
+      setPdfaValidation(result.validation);
+      setPdfaError(!result.validation.conforms);
+      setPdfaMessage(
+        `PDF/A-2b сформирован: ${result.fileName} (${Math.max(1, Math.round(result.bytes.byteLength / 1024))} КБ). ${result.validation.summary}`,
+      );
+    } catch (e) {
+      setPdfaError(true);
+      setPdfaMessage(`Не удалось сформировать PDF/A: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setPdfaBusy(false);
+    }
+  };
+
   return (
     <section className="card report">
       <div className="report-actions no-print">
@@ -109,17 +135,43 @@ export default function ReportView({
         <button className="primary" disabled={pdfBusy} onClick={() => void savePdf()}>
           {pdfBusy ? "Формирование PDF…" : "Скачать PDF"}
         </button>
+        <button className="primary" disabled={pdfaBusy} onClick={() => void savePdfA()}>
+          {pdfaBusy ? "Формирование PDF/A…" : "PDF/A для экспертизы"}
+        </button>
         {onOpenJournal && (
           <button onClick={onOpenJournal}>
             Журнал проверок: ошибок {model.journalSummary.errorCount}, предупреждений {model.journalSummary.warnCount}
           </button>
         )}
         <p className="muted">
-          «Скачать PDF» формирует файл A4 со шрифтом, таблицами, графикой и номерами страниц офлайн. «Печать / PDF» открывает
+          «Скачать PDF» формирует файл A4 со шрифтом, таблицами, графикой, штампом и подписями офлайн. «PDF/A для
+          экспертизы» дополнительно включает XMP-метаданные, цветовой профиль sRGB (OutputIntent), подмножество
+          встроенного шрифта, закладки по разделам и автоматическую проверку соответствия. «Печать / PDF» открывает
           системное окно печати.
+        </p>
+        <p className="muted small">
+          Ограничения PDF/A для экспертизы: {PDF_A2B_LIMITATIONS.join(" ")}
         </p>
       </div>
       {pdfMessage && <p className={pdfError ? "warn" : "ok"}>{pdfMessage}</p>}
+      {pdfaMessage && <p className={pdfaError ? "warn" : "ok"}>{pdfaMessage}</p>}
+      {pdfaValidation && (
+        <details className="no-print" open={!pdfaValidation.conforms}>
+          <summary>
+            Проверка соответствия PDF/A-2b:{" "}
+            {pdfaValidation.conforms
+              ? `пройдено ${pdfaValidation.checks.length} из ${pdfaValidation.checks.length}`
+              : `не пройдено ${pdfaValidation.checks.filter((c) => c.status === "fail").length} из ${pdfaValidation.checks.length}`}
+          </summary>
+          <ul className="checks">
+            {pdfaValidation.checks.map((c) => (
+              <li key={c.id} className={c.status === "fail" ? "check-warn" : ""}>
+                <strong>{c.status === "ok" ? "✓" : "✗"} {c.title}:</strong> {c.detail}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <article className="report-body">
         <header className="report-title">

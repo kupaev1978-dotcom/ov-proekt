@@ -1,10 +1,12 @@
 /**
  * Собственный офлайн-генератор PDF (без внешних библиотек):
- * страницы A4, внедрённый TrueType-шрифт с кириллицей (Type0 / Identity-H, полный файл шрифта),
- * текст, векторная графика, JPEG-изображения, сжатие потоков Flate.
+ * страницы A4, внедрённый TrueType-шрифт с кириллицей (Type0 / Identity-H; полный файл
+ * или подмножество для PDF/A-2b), текст, векторная графика, JPEG-изображения, сжатие Flate,
+ * XMP-метаданные, OutputIntent sRGB, закладки и идентификатор файла.
  */
 
 import { parseTrueTypeFont, type TrueTypeFont } from "./ttf";
+import { subsetTrueTypeFont } from "./ttfSubset";
 
 export const A4_WIDTH_PT = 595.28;
 export const A4_HEIGHT_PT = 841.89;
@@ -54,6 +56,23 @@ export interface PdfDocumentMeta {
   author?: string;
   subject?: string;
   creator?: string;
+}
+
+export interface PdfBookmark {
+  title: string;
+  pageIndex: number;
+}
+
+export interface PdfAOptions {
+  iccProfileBytes: Uint8Array;
+  outputConditionIdentifier?: string;
+}
+
+export interface PdfDocumentOptions {
+  /** Подмножество встроенного шрифта (включается автоматически для PDF/A). */
+  subsetFonts?: boolean;
+  /** Параметры PDF/A-2b: XMP, OutputIntent sRGB, ID, подмножество шрифта. */
+  pdfa?: PdfAOptions;
 }
 
 const FALLBACK_CHARS: Record<string, string> = {
@@ -187,17 +206,124 @@ async function deflate(data: Uint8Array): Promise<Uint8Array | null> {
   }
 }
 
-/** Встроенный шрифт: кодирует текст в глифы, ведёт таблицу ширин и ToUnicode. */
+function xmlEscape(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function formatPdfDate(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `D:${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
+}
+
+function formatXmpDate(d: Date): string {
+  return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+function hash32(text: string, seed: number): number {
+  let h = (0x811c9dc5 ^ seed) >>> 0;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function makePdfId(seed: string, salt: number): string {
+  let out = "";
+  for (let k = 0; k < 4; k++) {
+    const h = hash32(seed, (Math.imul(salt + 1, 0x9e3779b9) + Math.imul(k + 1, 0x85ebca6b)) >>> 0);
+    out += h.toString(16).padStart(8, "0").toUpperCase();
+  }
+  return out;
+}
+
+function buildXmp(info: {
+  title: string;
+  author: string;
+  subject: string;
+  creator: string;
+  producer: string;
+  dateXmp: string;
+}): string {
+  const esc = xmlEscape;
+  return `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">
+   <pdfaid:part>2</pdfaid:part>
+   <pdfaid:conformance>B</pdfaid:conformance>
+  </rdf:Description>
+  <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">
+   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">${esc(info.title)}</rdf:li></rdf:Alt></dc:title>
+   <dc:creator><rdf:Seq><rdf:li>${esc(info.author)}</rdf:li></rdf:Seq></dc:creator>
+   <dc:description><rdf:Alt><rdf:li xml:lang="x-default">${esc(info.subject)}</rdf:li></rdf:Alt></dc:description>
+   <dc:language><rdf:Bag><rdf:li>ru-RU</rdf:li></rdf:Bag></dc:language>
+   <xmp:CreatorTool>${esc(info.creator)}</xmp:CreatorTool>
+   <xmp:CreateDate>${info.dateXmp}</xmp:CreateDate>
+   <xmp:ModifyDate>${info.dateXmp}</xmp:ModifyDate>
+   <pdf:Producer>${esc(info.producer)}</pdf:Producer>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
+`;
+}
+
+function buildCidSet(glyphCount: number): Uint8Array {
+  const bytes = new Uint8Array(Math.ceil(glyphCount / 8));
+  for (let i = 0; i < glyphCount; i++) {
+    const idx = i >> 3;
+    bytes[idx] = (bytes[idx] ?? 0) | (0x80 >> (i & 7));
+  }
+  return bytes;
+}
+
+/** Встроенный шрифт: кодирует текст в глифы (или компактные CID для подмножества), ведёт ширины и ToUnicode. */
 class EmbeddedPdfFont {
   readonly font: TrueTypeFont;
-  readonly used = new Map<number, number>();
+  readonly subset: boolean;
   private readonly spaceGid: number;
   private readonly questionGid: number;
+  private readonly emittedToOrig = new Map<number, number>();
+  private readonly emittedToUnicode = new Map<number, number>();
+  private readonly origToEmitted = new Map<number, number>();
+  private nextCid = 1;
 
-  constructor(font: TrueTypeFont) {
+  constructor(font: TrueTypeFont, subset: boolean) {
     this.font = font;
+    this.subset = subset;
     this.spaceGid = font.glyphId(0x20);
     this.questionGid = font.glyphId(0x3f);
+  }
+
+  private addGlyph(origGid: number, cp: number): number {
+    if (!this.subset) {
+      if (!this.emittedToOrig.has(origGid)) {
+        this.emittedToOrig.set(origGid, origGid);
+        this.emittedToUnicode.set(origGid, cp);
+      }
+      return origGid;
+    }
+    if (origGid === 0) {
+      if (!this.emittedToOrig.has(0)) {
+        this.emittedToOrig.set(0, 0);
+        this.emittedToUnicode.set(0, cp);
+      }
+      return 0;
+    }
+    let cid = this.origToEmitted.get(origGid);
+    if (cid === undefined) {
+      cid = this.nextCid++;
+      this.origToEmitted.set(origGid, cid);
+      this.emittedToOrig.set(cid, origGid);
+      this.emittedToUnicode.set(cid, cp);
+    }
+    return cid;
   }
 
   private mapCodePoint(cp: number, out: number[]): void {
@@ -210,8 +336,7 @@ class EmbeddedPdfFont {
           const rcp = c.codePointAt(0) ?? 0x3f;
           let rgid = this.font.glyphId(rcp);
           if (rgid === 0) rgid = this.questionGid || this.spaceGid;
-          out.push(rgid);
-          if (!this.used.has(rgid)) this.used.set(rgid, rcp);
+          out.push(this.addGlyph(rgid, rcp));
         }
         return;
       }
@@ -220,8 +345,7 @@ class EmbeddedPdfFont {
       else gid = this.questionGid;
       if (gid === 0) gid = this.spaceGid;
     }
-    out.push(gid);
-    if (!this.used.has(gid)) this.used.set(gid, cp);
+    out.push(this.addGlyph(gid, cp));
   }
 
   encode(text: string): { glyphs: number[]; width1000: number } {
@@ -237,12 +361,36 @@ class EmbeddedPdfFont {
       this.mapCodePoint(cp, glyphs);
     }
     let advance = 0;
-    for (const gid of glyphs) advance += this.font.advanceWidth(gid);
+    for (const id of glyphs) {
+      const orig = this.emittedToOrig.get(id) ?? id;
+      advance += this.font.advanceWidth(orig);
+    }
     return { glyphs, width1000: (advance * 1000) / this.font.unitsPerEm };
   }
 
   width(text: string, size: number): number {
     return (this.encode(text).width1000 * size) / 1000;
+  }
+
+  usedIds(): number[] {
+    return [...this.emittedToOrig.keys()].sort((a, b) => a - b);
+  }
+
+  origGidFor(emittedId: number): number {
+    return this.emittedToOrig.get(emittedId) ?? emittedId;
+  }
+
+  unicodeFor(emittedId: number): number {
+    return this.emittedToUnicode.get(emittedId) ?? 0x3f;
+  }
+
+  unicodeByOrigGid(): Map<number, number> {
+    const map = new Map<number, number>();
+    for (const [emittedId, origGid] of this.emittedToOrig) {
+      const cp = this.emittedToUnicode.get(emittedId);
+      if (cp !== undefined && !map.has(origGid)) map.set(origGid, cp);
+    }
+    return map;
   }
 }
 
@@ -438,6 +586,9 @@ export class PdfDocument {
   private readonly embeddedFont: EmbeddedPdfFont;
   private readonly store = new PdfObjectStore();
   private readonly meta: PdfDocumentMeta;
+  private readonly options: PdfDocumentOptions;
+  private readonly subset: boolean;
+  private readonly bookmarks: PdfBookmark[] = [];
   private readonly catalogId: number;
   private readonly pagesId: number;
   private readonly infoId: number;
@@ -449,11 +600,13 @@ export class PdfDocument {
   private imageCounter = 0;
   private readonly fontBytes: Uint8Array;
 
-  constructor(fontBytes: Uint8Array, meta: PdfDocumentMeta = {}) {
+  constructor(fontBytes: Uint8Array, meta: PdfDocumentMeta = {}, options: PdfDocumentOptions = {}) {
     this.fontBytes = fontBytes;
     this.meta = meta;
+    this.options = options;
+    this.subset = options.subsetFonts ?? Boolean(options.pdfa);
     this.font = parseTrueTypeFont(fontBytes);
-    this.embeddedFont = new EmbeddedPdfFont(this.font);
+    this.embeddedFont = new EmbeddedPdfFont(this.font, this.subset);
     this.catalogId = this.store.alloc();
     this.pagesId = this.store.alloc();
     this.infoId = this.store.alloc();
@@ -468,6 +621,13 @@ export class PdfDocument {
     const page = new PdfPage(this);
     this.pages.push(page);
     return page;
+  }
+
+  addBookmark(title: string, pageIndex: number): void {
+    const text = title.trim();
+    if (!text || this.pages.length === 0) return;
+    const idx = Math.max(0, Math.min(this.pages.length - 1, Math.round(pageIndex)));
+    this.bookmarks.push({ title: text, pageIndex: idx });
   }
 
   encode(text: string): { glyphs: number[]; width1000: number } {
@@ -498,19 +658,43 @@ export class PdfDocument {
   private finalizeFontObjects(): void {
     const f = this.font;
     const scale = (v: number) => (v * 1000) / f.unitsPerEm;
-    const usedGids = [...this.embeddedFont.used.keys()].sort((a, b) => a - b);
+    const usedIds = this.embeddedFont.usedIds();
     const widths: string[] = [];
-    for (const gid of usedGids) {
-      const w = Math.round(scale(f.advanceWidth(gid)));
-      widths.push(`${gid} [${w}]`);
+    for (const id of usedIds) {
+      const w = Math.round(scale(f.advanceWidth(this.embeddedFont.origGidFor(id))));
+      widths.push(`${id} [${w}]`);
     }
     const wArray = widths.length > 0 ? `[${widths.join(" ")}]` : "[]";
     const bbox = f.bbox.map((v) => Math.round(scale(v))).join(" ");
-    const fontName = `/${f.postScriptName}`;
-    this.store.set(this.fontId, `<< /Type /Font /Subtype /Type0 /BaseFont ${fontName} /Encoding /Identity-H /DescendantFonts [${this.cidFontId} 0 R] /ToUnicode ${this.toUnicodeId} 0 R >>`);
+
+    let fontName = `/${f.postScriptName}`;
+    let fontProgram: Uint8Array = this.fontBytes;
+    let subsetGlyphCount = 0;
+    if (this.subset) {
+      const prefix = "OVPROJ";
+      const subsetName = `${prefix}+${f.postScriptName}`;
+      fontName = `/${subsetName}`;
+      const maxCid = usedIds.reduce((m, id) => Math.max(m, id), 0);
+      const order: number[] = [0];
+      for (let cid = 1; cid <= maxCid; cid++) order.push(this.embeddedFont.origGidFor(cid));
+      const subset = subsetTrueTypeFont(this.fontBytes, order, subsetName, this.embeddedFont.unicodeByOrigGid());
+      fontProgram = subset.bytes;
+      subsetGlyphCount = subset.glyphOrder.length;
+    }
+    let cidSetRef = "";
+    if (this.subset && subsetGlyphCount > 0) {
+      const cidSetId = this.store.alloc();
+      this.store.set(cidSetId, { kind: "stream", dict: "", data: buildCidSet(subsetGlyphCount), compress: true });
+      cidSetRef = ` /CIDSet ${cidSetId} 0 R`;
+    }
+
+    this.store.set(
+      this.fontId,
+      `<< /Type /Font /Subtype /Type0 /BaseFont ${fontName} /Encoding /Identity-H /DescendantFonts [${this.cidFontId} 0 R] /ToUnicode ${this.toUnicodeId} 0 R >>`,
+    );
     this.store.set(
       this.cidFontId,
-      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont ${fontName} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${this.descriptorId} 0 R /CIDToGIDMap /Identity /DW 1000 /W ${wArray} >>`,
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont ${fontName} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${this.descriptorId} 0 R /CIDToGIDMap /Identity /DW 1000 /W ${wArray}${cidSetRef} >>`,
     );
     this.store.set(
       this.descriptorId,
@@ -518,17 +702,17 @@ export class PdfDocument {
     );
     this.store.set(this.fontFileId, {
       kind: "stream",
-      dict: `/Length1 ${this.fontBytes.byteLength}`,
-      data: this.fontBytes,
+      dict: `/Length1 ${fontProgram.byteLength}`,
+      data: fontProgram,
       compress: true,
     });
     const cmapLines: string[] = [];
-    for (let i = 0; i < usedGids.length; i += 100) {
-      const chunk = usedGids.slice(i, i + 100);
+    for (let i = 0; i < usedIds.length; i += 100) {
+      const chunk = usedIds.slice(i, i + 100);
       cmapLines.push(`${chunk.length} beginbfchar`);
-      for (const gid of chunk) {
-        const cp = this.embeddedFont.used.get(gid) ?? 0x3f;
-        cmapLines.push(`<${gid.toString(16).padStart(4, "0").toUpperCase()}> <${utf16Hex(cp)}>`);
+      for (const id of chunk) {
+        const cp = this.embeddedFont.unicodeFor(id);
+        cmapLines.push(`<${id.toString(16).padStart(4, "0").toUpperCase()}> <${utf16Hex(cp)}>`);
       }
       cmapLines.push("endbfchar");
     }
@@ -573,18 +757,97 @@ export class PdfDocument {
       );
       pageIds.push(pageId);
     }
-    this.store.set(this.pagesId, `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`);
-    this.store.set(this.catalogId, `<< /Type /Catalog /Pages ${this.pagesId} 0 R >>`);
+    this.store.set(
+      this.pagesId,
+      `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`,
+    );
+
+    let outlinesRef = "";
+    if (this.bookmarks.length > 0 && pageIds.length > 0) {
+      const rootId = this.store.alloc();
+      const itemIds = this.bookmarks.map(() => this.store.alloc());
+      this.bookmarks.forEach((bm, i) => {
+        const id = itemIds[i]!;
+        const pageIndex = Math.max(0, Math.min(pageIds.length - 1, bm.pageIndex));
+        const prev = i > 0 ? ` /Prev ${itemIds[i - 1]!} 0 R` : "";
+        const next = i < itemIds.length - 1 ? ` /Next ${itemIds[i + 1]!} 0 R` : "";
+        this.store.set(
+          id,
+          `<< /Title ${pdfTextString(bm.title)} /Parent ${rootId} 0 R${prev}${next} /Dest [${pageIds[pageIndex]!} 0 R /Fit] >>`,
+        );
+      });
+      this.store.set(
+        rootId,
+        `<< /Type /Outlines /First ${itemIds[0]!} 0 R /Last ${itemIds[itemIds.length - 1]!} 0 R /Count ${itemIds.length} >>`,
+      );
+      outlinesRef = ` /Outlines ${rootId} 0 R /PageMode /UseOutlines`;
+    }
+
     const now = new Date();
-    const dateStr = `D:${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}${String(now.getUTCDate()).padStart(2, "0")}${String(now.getUTCHours()).padStart(2, "0")}${String(now.getUTCMinutes()).padStart(2, "0")}${String(now.getUTCSeconds()).padStart(2, "0")}Z`;
+    const pdfDate = formatPdfDate(now);
+    const xmpDate = formatXmpDate(now);
+    const pdfa = this.options.pdfa;
+    let pdfaRefs = "";
+    let title = this.meta.title;
+    let author = this.meta.author;
+    let subject = this.meta.subject;
+    const creator = this.meta.creator ?? "ОВ-Проект";
+    const producer = "ОВ-Проект — собственный генератор PDF";
     const infoEntries: string[] = [];
-    if (this.meta.title) infoEntries.push(`/Title ${pdfTextString(this.meta.title)}`);
-    if (this.meta.author) infoEntries.push(`/Author ${pdfTextString(this.meta.author)}`);
-    if (this.meta.subject) infoEntries.push(`/Subject ${pdfTextString(this.meta.subject)}`);
-    infoEntries.push(`/Creator ${pdfTextString(this.meta.creator ?? "ОВ-Проект")}`);
-    infoEntries.push(`/Producer ${pdfTextString("ОВ-Проект — собственный генератор PDF")}`);
-    infoEntries.push(`/CreationDate (${dateStr})`);
+
+    if (pdfa) {
+      title = title?.trim() || "Документ";
+      author = author?.trim() || "ОВ-Проект";
+      subject = subject?.trim() || "Отчёт по проекту";
+      if (!pdfa.iccProfileBytes || pdfa.iccProfileBytes.byteLength < 128) {
+        throw new Error("Для PDF/A-2b требуется ICC-профиль sRGB.");
+      }
+      const condition = pdfa.outputConditionIdentifier ?? "sRGB IEC61966-2.1";
+      const metadataId = this.store.alloc();
+      const xmp = buildXmp({ title, author, subject, creator, producer, dateXmp: xmpDate });
+      this.store.set(metadataId, {
+        kind: "stream",
+        dict: "/Type /Metadata /Subtype /XML",
+        data: ascii(xmp),
+        compress: false,
+      });
+      const iccId = this.store.alloc();
+      this.store.set(iccId, {
+        kind: "stream",
+        dict: "/N 3 /Alternate /DeviceRGB",
+        data: pdfa.iccProfileBytes,
+        compress: false,
+      });
+      const outputIntentId = this.store.alloc();
+      this.store.set(
+        outputIntentId,
+        `<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier ${pdfTextString(condition)} /Info ${pdfTextString(condition)} /RegistryName (http://www.color.org) /DestOutputProfile ${iccId} 0 R >>`,
+      );
+      pdfaRefs = ` /Metadata ${metadataId} 0 R /OutputIntents [${outputIntentId} 0 R]`;
+      infoEntries.push(
+        `/Title ${pdfTextString(title)}`,
+        `/Author ${pdfTextString(author)}`,
+        `/Subject ${pdfTextString(subject)}`,
+        `/Creator ${pdfTextString(creator)}`,
+        `/Producer ${pdfTextString(producer)}`,
+        `/CreationDate (${pdfDate})`,
+        `/ModDate (${pdfDate})`,
+      );
+    } else {
+      if (title) infoEntries.push(`/Title ${pdfTextString(title)}`);
+      if (author) infoEntries.push(`/Author ${pdfTextString(author)}`);
+      if (subject) infoEntries.push(`/Subject ${pdfTextString(subject)}`);
+      infoEntries.push(`/Creator ${pdfTextString(creator)}`);
+      infoEntries.push(`/Producer ${pdfTextString(producer)}`);
+      infoEntries.push(`/CreationDate (${pdfDate})`);
+    }
     this.store.set(this.infoId, `<< ${infoEntries.join(" ")} >>`);
+
+    const catalogEntries = ["/Type /Catalog", `/Pages ${this.pagesId} 0 R`];
+    if (outlinesRef) catalogEntries.push(outlinesRef.trim());
+    if (pdfaRefs) catalogEntries.push(pdfaRefs.trim());
+    if (pdfa) catalogEntries.push("/Lang (ru-RU)");
+    this.store.set(this.catalogId, `<< ${catalogEntries.join(" ")} >>`);
 
     const chunks: Uint8Array[] = [];
     let offset = 0;
@@ -628,8 +891,11 @@ export class PdfDocument {
     for (let id = 1; id <= objects.length; id++) {
       pushText(`${String(offsets[id] ?? 0).padStart(10, "0")} 00000 n \n`);
     }
+    const trailerId = pdfa
+      ? ` /ID [<${makePdfId(`${title ?? ""}|${author ?? ""}|${pdfDate}`, 0)}> <${makePdfId(`${title ?? ""}|${author ?? ""}|${pdfDate}`, 1)}>]`
+      : "";
     pushText(
-      `trailer\n<< /Size ${objects.length + 1} /Root ${this.catalogId} 0 R /Info ${this.infoId} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
+      `trailer\n<< /Size ${objects.length + 1} /Root ${this.catalogId} 0 R /Info ${this.infoId} 0 R${trailerId} >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
     );
     const total = chunks.reduce((s, c) => s + c.byteLength, 0);
     const out = new Uint8Array(total);
