@@ -132,6 +132,7 @@ export function silencerCandidatesFromCatalogs(catalogs: CatalogRecord[]): Silen
     for (const raw of cat.items) {
       if (raw.kind !== "silencer") continue;
       const s = raw as SilencerItem;
+      if (s.noiseReductionDba === undefined && !s.insertionLossDb) continue;
       out.push({
         id: s.id,
         brand: s.brand,
@@ -221,7 +222,12 @@ export function ahuCandidatesFromCatalogs(catalogs: CatalogRecord[]): AhuCandida
         maxPressurePa: item.maxPressurePa,
         faceAreaM2: item.faceAreaM2,
         maxSectionVelocityMs: item.maxSectionVelocityMs,
-        sections: item.sections.map((s) => ({ kind: s.kind, label: s.label, pressureAtRatedPa: s.pressureAtRatedPa })),
+        sections: item.sections.map((s) => ({
+          kind: s.kind,
+          label: s.label,
+          pressureAtRatedPa: s.pressureAtRatedPa,
+          note: s.note,
+        })),
         fanPowerKw: item.fanPowerKw,
         heatingPowerKw: item.heatingPowerKw,
         coolingPowerKw: item.coolingPowerKw,

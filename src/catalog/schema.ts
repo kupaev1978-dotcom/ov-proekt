@@ -146,18 +146,23 @@ export const AHU_SECTION_LABELS: Record<AhuSectionKind, string> = {
 export interface AhuSectionSpec {
   kind: AhuSectionKind;
   label: string;
-  pressureAtRatedPa: number;
+  /** Потери давления при номинальном расходе, Па; undefined — «нет данных». */
+  pressureAtRatedPa?: number;
   note?: string;
 }
 
 export interface AhuItem extends CatalogBaseItem {
   kind: "ahu";
-  ratedFlowM3h: number;
+  /** Номинальный расход, м³/ч; undefined — «нет данных». */
+  ratedFlowM3h?: number;
   flowMinM3h: number;
   flowMaxM3h: number;
-  maxPressurePa: number;
-  faceAreaM2: number;
-  maxSectionVelocityMs: number;
+  /** Максимальное давление, Па; undefined — «нет данных». */
+  maxPressurePa?: number;
+  /** Площадь сечения, м²; undefined — «нет данных». */
+  faceAreaM2?: number;
+  /** Макс. скорость в сечении, м/с; undefined — «нет данных». */
+  maxSectionVelocityMs?: number;
   sections: AhuSectionSpec[];
   widthMm?: number;
   heightMm?: number;
@@ -226,13 +231,13 @@ export interface ValveItem extends CatalogBaseItem {
 export interface FilterItem extends CatalogBaseItem {
   kind: "filter";
   filterClass: string;
-  widthMm: number;
-  heightMm: number;
+  widthMm?: number;
+  heightMm?: number;
   depthMm?: number;
-  faceAreaM2: number;
-  ratedFlowM3h: number;
-  initialPressurePa: number;
-  finalPressurePa: number;
+  faceAreaM2?: number;
+  ratedFlowM3h?: number;
+  initialPressurePa?: number;
+  finalPressurePa?: number;
   dustCapacityG?: number;
   maxVelocityMs?: number;
 }
@@ -241,13 +246,13 @@ export interface FilterItem extends CatalogBaseItem {
 
 export interface SilencerItem extends CatalogBaseItem {
   kind: "silencer";
-  shape: "round" | "rect";
+  shape?: "round" | "rect";
   diameterMm?: number;
   widthMm?: number;
   heightMm?: number;
   lengthMm: number;
-  ratedFlowM3h: number;
-  pressureDropPa: number;
+  ratedFlowM3h?: number;
+  pressureDropPa?: number;
   noiseReductionDba?: number;
   /** Паспортное вносимое снижение по октавам 63…8000 Гц, дБ (если есть). */
   insertionLossDb?: number[];

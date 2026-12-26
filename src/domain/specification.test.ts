@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { DEMO_CATALOGS } from "../catalog/demo";
-import { selectFans } from "../core/equipmentSelection";
+import { VERIFIED_CATALOGS } from "../catalog/verified";
+import { selectAhus, selectFans } from "../core/equipmentSelection";
 import type { SelectionRow } from "../db/db";
-import { fanCandidatesFromCatalogs } from "./equipment";
+import { ahuCandidatesFromCatalogs, fanCandidatesFromCatalogs } from "./equipment";
 import {
   buildSpecification,
   specToSheetRows,
@@ -117,5 +118,44 @@ describe("спецификация и ВОР", () => {
     expect(item.note).toContain("Демонстрационный");
     expect(item.note).toContain("демо");
     expect(item.note).toContain("требует сверки");
+  });
+
+  it("спецификация выводит установку «Интех» с производителем, источником и пометкой «нет данных»", () => {
+    const ahus = VERIFIED_CATALOGS.find((c) => c.id === "intech-ahus")!;
+    const selected = selectAhus(ahuCandidatesFromCatalogs([ahus]), {
+      flowM3h: 5000,
+      requiredPressurePa: 800,
+      sectionKinds: ["filter", "heater", "cooler"],
+    }).find((r) => r.ok);
+    expect(selected).toBeDefined();
+    const selection: SelectionRow = {
+      id: "sel-ahu-intech",
+      projectId: "p1",
+      kind: "ahu",
+      createdAt: "",
+      payloadJson: JSON.stringify({
+        kind: "ahu",
+        systemCode: "П1",
+        requiredFlowM3h: 5000,
+        requiredPressurePa: 800,
+        sectionKinds: ["filter", "heater", "cooler"],
+        selected,
+        alternatives: [],
+      }),
+    };
+    const spec = buildSpecification({
+      networks: [],
+      selections: [selection],
+      smokeCalcs: [],
+      pressCalcs: [],
+      acousticsCalcs: [],
+      hydraulicsCalcs: [],
+    });
+    const item = spec.items.find((i) => i.category === "Центральные установки")!;
+    expect(item).toBeDefined();
+    expect(item.model).toContain("Интех");
+    expect(item.note).toContain("intechvent.ru");
+    expect(item.note).toContain("проверено");
+    expect(item.note).toContain("нет данных");
   });
 });

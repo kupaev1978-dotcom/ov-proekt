@@ -352,7 +352,8 @@ export function selectFans(fans: FanCandidate[], opts: FanSelectionOptions): Fan
 export interface AhuSectionCandidate {
   kind: string;
   label: string;
-  pressureAtRatedPa: number;
+  pressureAtRatedPa?: number;
+  note?: string;
 }
 
 export interface AhuCandidate extends CatalogItemMeta {
@@ -360,12 +361,12 @@ export interface AhuCandidate extends CatalogItemMeta {
   brand: string;
   model: string;
   name: string;
-  ratedFlowM3h: number;
+  ratedFlowM3h?: number;
   flowMinM3h: number;
   flowMaxM3h: number;
-  maxPressurePa: number;
-  faceAreaM2: number;
-  maxSectionVelocityMs: number;
+  maxPressurePa?: number;
+  faceAreaM2?: number;
+  maxSectionVelocityMs?: number;
   sections: AhuSectionCandidate[];
   fanPowerKw?: number;
   heatingPowerKw?: number;
@@ -391,7 +392,8 @@ export interface AhuSelectionOptions {
 export interface AhuSectionResult {
   kind: string;
   label: string;
-  pressurePa: number;
+  pressurePa: number | null;
+  note?: string;
 }
 
 export interface AhuCandidateResult {
@@ -399,8 +401,8 @@ export interface AhuCandidateResult {
   ok: boolean;
   issues: string[];
   warnings: string[];
-  sectionVelocityMs: number;
-  estimatedPressurePa: number;
+  sectionVelocityMs: number | null;
+  estimatedPressurePa: number | null;
   pressureMarginPercent: number | null;
   sections: AhuSectionResult[];
   steps: CalcStep[];
@@ -421,31 +423,51 @@ export function evaluateAhu(ahu: AhuCandidate, opts: AhuSelectionOptions): AhuCa
     );
   }
 
-  const sectionVelocityMs = ahu.faceAreaM2 > 0 ? flow / 3600 / ahu.faceAreaM2 : 0;
-  if (ahu.faceAreaM2 > 0 && sectionVelocityMs > ahu.maxSectionVelocityMs + 1e-9) {
-    issues.push(
-      `Скорость в сечении ${formatRu(sectionVelocityMs, 2)} м/с выше допустимой ${formatRu(ahu.maxSectionVelocityMs, 1)} м/с.`,
-    );
+  let sectionVelocityMs: number | null = null;
+  if (ahu.faceAreaM2 !== undefined && ahu.faceAreaM2 > 0) {
+    sectionVelocityMs = flow / 3600 / ahu.faceAreaM2;
+    if (ahu.maxSectionVelocityMs === undefined) {
+      warnings.push("Допустимая скорость в сечении: нет данных — проверка скорости не выполнена.");
+    } else if (sectionVelocityMs > ahu.maxSectionVelocityMs + 1e-9) {
+      issues.push(
+        `Скорость в сечении ${formatRu(sectionVelocityMs, 2)} м/с выше допустимой ${formatRu(ahu.maxSectionVelocityMs, 1)} м/с.`,
+      );
+    }
+  } else {
+    warnings.push("Площадь сечения: нет данных — скорость в сечении не определена.");
   }
 
-  const scale = ahu.ratedFlowM3h > 0 ? Math.pow(flow / ahu.ratedFlowM3h, 2) : 0;
+  const scale = ahu.ratedFlowM3h !== undefined && ahu.ratedFlowM3h > 0 ? Math.pow(flow / ahu.ratedFlowM3h, 2) : null;
   const sections: AhuSectionResult[] = ahu.sections
     .filter((s) => selectedKinds.has(s.kind))
     .map((s) => ({
       kind: s.kind,
       label: s.label,
-      pressurePa: s.pressureAtRatedPa * scale,
+      note: s.note,
+      pressurePa: s.pressureAtRatedPa !== undefined && scale !== null ? s.pressureAtRatedPa * scale : null,
     }));
-  const estimatedPressurePa = sections.reduce((sum, s) => sum + s.pressurePa, 0);
+  const hasSectionPressure = sections.some((s) => s.pressurePa !== null);
+  const estimatedPressurePa = hasSectionPressure
+    ? sections.reduce((sum, s) => sum + (s.pressurePa ?? 0), 0)
+    : null;
+  if (sections.length > 0 && estimatedPressurePa === null) {
+    warnings.push("Потери секций: нет данных — подтвердить по паспорту установки или конструктору производителя.");
+  } else if (sections.some((s) => s.pressurePa === null)) {
+    warnings.push("Потери части секций: нет данных.");
+  }
 
   let pressureMarginPercent: number | null = null;
-  if (requiredP > 0) {
-    pressureMarginPercent = ((ahu.maxPressurePa - requiredP) / requiredP) * 100;
-    if (ahu.maxPressurePa + 1e-6 < requiredP) {
-      issues.push(
-        `Максимальный напор установки ${formatRu(ahu.maxPressurePa, 0)} Па ниже требуемого ${formatRu(requiredP, 0)} Па.`,
-      );
+  if (ahu.maxPressurePa !== undefined && ahu.maxPressurePa > 0) {
+    if (requiredP > 0) {
+      pressureMarginPercent = ((ahu.maxPressurePa - requiredP) / requiredP) * 100;
+      if (ahu.maxPressurePa + 1e-6 < requiredP) {
+        issues.push(
+          `Максимальный напор установки ${formatRu(ahu.maxPressurePa, 0)} Па ниже требуемого ${formatRu(requiredP, 0)} Па.`,
+        );
+      }
     }
+  } else {
+    warnings.push("Максимальный напор установки: нет данных — проверка по напору не выполнена.");
   }
   if (warnings.length === 0 && sections.length === 0) {
     warnings.push("Секции не заданы.");
@@ -453,20 +475,26 @@ export function evaluateAhu(ahu: AhuCandidate, opts: AhuSelectionOptions): AhuCa
 
   steps.push({
     formula: "v_сеч = L / (3600 · F_сеч)",
-    substitution: `${formatRu(flow, 0)} м³/ч / (3600 · ${formatRu(ahu.faceAreaM2, 3)} м²)`,
-    result: formatRu(sectionVelocityMs, 2),
+    substitution: `${formatRu(flow, 0)} м³/ч / (3600 · ${
+      ahu.faceAreaM2 !== undefined ? `${formatRu(ahu.faceAreaM2, 3)} м²` : "нет данных"
+    })`,
+    result: sectionVelocityMs !== null ? formatRu(sectionVelocityMs, 2) : "нет данных",
     unit: "м/с",
   });
   steps.push({
     formula: "ΣΔp_секций = Σ Δp_ном · (L/L_ном)²",
-    substitution: `${formatRu(ahu.ratedFlowM3h, 0)} м³/ч; секций: ${sections.length}`,
-    result: formatRu(estimatedPressurePa, 0),
+    substitution: `${
+      ahu.ratedFlowM3h !== undefined ? `${formatRu(ahu.ratedFlowM3h, 0)} м³/ч` : "Lном: нет данных"
+    }; секций: ${sections.length}`,
+    result: estimatedPressurePa !== null ? formatRu(estimatedPressurePa, 0) : "нет данных",
     unit: "Па",
   });
   steps.push({
     formula: "Запас по напору = (p_макс − p_треб)/p_треб · 100 %",
-    substitution: `${formatRu(ahu.maxPressurePa, 0)} Па / ${formatRu(requiredP, 0)} Па`,
-    result: pressureMarginPercent === null ? "—" : formatRu(pressureMarginPercent, 0),
+    substitution: `${
+      ahu.maxPressurePa !== undefined ? `${formatRu(ahu.maxPressurePa, 0)} Па` : "pмакс: нет данных"
+    } / ${formatRu(requiredP, 0)} Па`,
+    result: pressureMarginPercent === null ? "нет данных" : formatRu(pressureMarginPercent, 0),
     unit: "%",
   });
 

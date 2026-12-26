@@ -641,9 +641,13 @@ function parseSections(v: string): AhuSectionSpec[] {
     const pieces = chunk.split(":").map((x) => x.trim());
     const kind = pieces[0] as AhuSectionKind;
     if (!(kind in AHU_SECTION_LABELS)) continue;
-    const pressure = parseNum(pieces[1]) ?? 0;
-    if (pressure < 0) continue;
-    out.push({ kind, label: AHU_SECTION_LABELS[kind], pressureAtRatedPa: pressure });
+    const pressure = parseNum(pieces[1]);
+    if (pressure !== null && pressure < 0) continue;
+    out.push({
+      kind,
+      label: AHU_SECTION_LABELS[kind],
+      pressureAtRatedPa: pressure !== null ? pressure : undefined,
+    });
   }
   return out;
 }
@@ -754,7 +758,7 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem, catalog?: Ca
     case "silencer":
       return {
         ...base,
-        shape: item.shape === "round" ? "Круглый" : "Прямоугольный",
+        shape: item.shape === "round" ? "Круглый" : item.shape === "rect" ? "Прямоугольный" : "",
         diameterMm: numOut(item.diameterMm),
         widthMm: numOut(item.widthMm),
         heightMm: numOut(item.heightMm),
@@ -969,13 +973,18 @@ function buildAhuFromRecord(rec: Record<string, string>, defaults: BuildDefaults
     issues.push(`${label}: не указана модель — строка пропущена.`);
     return null;
   }
-  const ratedFlow = parseNum(rec.ratedFlowM3h);
-  const maxPressure = parseNum(rec.maxPressurePa);
-  const faceArea = parseNum(rec.faceAreaM2);
-  if (ratedFlow === null || ratedFlow <= 0 || maxPressure === null || maxPressure <= 0 || faceArea === null || faceArea <= 0) {
-    issues.push(`${label} (${common.model}): нужны номинальный расход, максимальный напор и площадь сечения — строка пропущена.`);
+  const ratedFlowRaw = parseNum(rec.ratedFlowM3h);
+  const ratedFlow = ratedFlowRaw !== null && ratedFlowRaw > 0 ? ratedFlowRaw : null;
+  const flowMin = parseNum(rec.flowMinM3h);
+  const flowMax = parseNum(rec.flowMaxM3h);
+  if ((ratedFlow === null && (flowMin === null || flowMax === null)) || (flowMin !== null && flowMax !== null && flowMax < flowMin)) {
+    issues.push(`${label} (${common.model}): нужны диапазон расхода (мин/макс) или номинальный расход — строка пропущена.`);
     return null;
   }
+  const resolvedMin = flowMin ?? (ratedFlow !== null ? Math.round(ratedFlow * 0.5) : (flowMax as number));
+  const resolvedMax = flowMax ?? (ratedFlow !== null ? Math.round(ratedFlow * 1.25) : (flowMin as number));
+  const maxPressure = parseNum(rec.maxPressurePa);
+  const faceArea = parseNum(rec.faceAreaM2);
   const sections = parseSections(rec.sections ?? "");
   if (sections.length === 0) {
     issues.push(`${label} (${common.model}): не заданы секции (формат «filter:150; heater:90; …») — строка пропущена.`);
@@ -986,12 +995,12 @@ function buildAhuFromRecord(rec: Record<string, string>, defaults: BuildDefaults
     id: newId(),
     kind: "ahu",
     ...common,
-    ratedFlowM3h: ratedFlow,
-    flowMinM3h: parseNum(rec.flowMinM3h) ?? Math.round(ratedFlow * 0.5),
-    flowMaxM3h: parseNum(rec.flowMaxM3h) ?? Math.round(ratedFlow * 1.25),
-    maxPressurePa: maxPressure,
-    faceAreaM2: faceArea,
-    maxSectionVelocityMs: parseNum(rec.maxSectionVelocityMs) ?? 2.5,
+    ratedFlowM3h: ratedFlow ?? undefined,
+    flowMinM3h: resolvedMin,
+    flowMaxM3h: resolvedMax,
+    maxPressurePa: maxPressure !== null && maxPressure > 0 ? maxPressure : undefined,
+    faceAreaM2: faceArea !== null && faceArea > 0 ? faceArea : undefined,
+    maxSectionVelocityMs: parseNum(rec.maxSectionVelocityMs) ?? undefined,
     sections,
     widthMm: parseNum(rec.widthMm) ?? undefined,
     heightMm: parseNum(rec.heightMm) ?? undefined,
@@ -1087,27 +1096,30 @@ function buildFilterFromRecord(rec: Record<string, string>, defaults: BuildDefau
   const width = parseNum(rec.widthMm);
   const height = parseNum(rec.heightMm);
   const filterClass = (rec.filterClass ?? "").trim();
+  if (!filterClass) {
+    issues.push(`${label} (${common.model}): не указан класс фильтрации — строка пропущена.`);
+    return null;
+  }
   let faceArea = parseNum(rec.faceAreaM2);
-  if (faceArea === null && width !== null && height !== null) faceArea = (width / 1000) * (height / 1000);
+  if (faceArea !== null && faceArea <= 0) faceArea = null;
+  if (faceArea === null && width !== null && height !== null && width > 0 && height > 0) {
+    faceArea = (width / 1000) * (height / 1000);
+  }
   const ratedFlow = parseNum(rec.ratedFlowM3h);
   const initial = parseNum(rec.initialPressurePa);
   const final = parseNum(rec.finalPressurePa);
-  if (!filterClass || faceArea === null || faceArea <= 0 || ratedFlow === null || initial === null || final === null) {
-    issues.push(`${label} (${common.model}): нужны класс фильтрации, площадь, расход и сопротивления — строка пропущена.`);
-    return null;
-  }
   return {
     id: newId(),
     kind: "filter",
     ...common,
     filterClass,
-    widthMm: width ?? Math.round(Math.sqrt(faceArea) * 1000),
-    heightMm: height ?? Math.round(Math.sqrt(faceArea) * 1000),
+    widthMm: width !== null && width > 0 ? width : undefined,
+    heightMm: height !== null && height > 0 ? height : undefined,
     depthMm: parseNum(rec.depthMm) ?? undefined,
-    faceAreaM2: faceArea,
-    ratedFlowM3h: ratedFlow,
-    initialPressurePa: initial,
-    finalPressurePa: final,
+    faceAreaM2: faceArea !== null && faceArea > 0 ? faceArea : undefined,
+    ratedFlowM3h: ratedFlow !== null && ratedFlow > 0 ? ratedFlow : undefined,
+    initialPressurePa: initial !== null && initial >= 0 ? initial : undefined,
+    finalPressurePa: final !== null && final >= 0 ? final : undefined,
     dustCapacityG: parseNum(rec.dustCapacityG) ?? undefined,
     maxVelocityMs: parseNum(rec.maxVelocityMs) ?? undefined,
   };
@@ -1119,18 +1131,17 @@ function buildSilencerFromRecord(rec: Record<string, string>, defaults: BuildDef
     issues.push(`${label}: не указана модель — строка пропущена.`);
     return null;
   }
-  const shape = parseSilencerShape(rec.shape);
-  if (!shape) {
-    issues.push(`${label} (${common.model}): не указана форма (круглый/прямоугольный) — строка пропущена.`);
-    return null;
+  const shape = parseSilencerShape(rec.shape) ?? undefined;
+  if ((rec.shape ?? "").trim() && !shape) {
+    issues.push(`${label} (${common.model}): неизвестная форма «${rec.shape}» — принята «нет данных».`);
   }
   const length = parseNum(rec.lengthMm);
-  const ratedFlow = parseNum(rec.ratedFlowM3h);
-  const pressureDrop = parseNum(rec.pressureDropPa);
-  if (length === null || length <= 0 || ratedFlow === null || ratedFlow <= 0 || pressureDrop === null || pressureDrop < 0) {
-    issues.push(`${label} (${common.model}): нужны длина, номинальный расход и сопротивление — строка пропущена.`);
+  if (length === null || length <= 0) {
+    issues.push(`${label} (${common.model}): нужна длина — строка пропущена.`);
     return null;
   }
+  const ratedFlow = parseNum(rec.ratedFlowM3h);
+  const pressureDrop = parseNum(rec.pressureDropPa);
   return {
     id: newId(),
     kind: "silencer",
@@ -1140,8 +1151,8 @@ function buildSilencerFromRecord(rec: Record<string, string>, defaults: BuildDef
     widthMm: parseNum(rec.widthMm) ?? undefined,
     heightMm: parseNum(rec.heightMm) ?? undefined,
     lengthMm: length,
-    ratedFlowM3h: ratedFlow,
-    pressureDropPa: pressureDrop,
+    ratedFlowM3h: ratedFlow !== null && ratedFlow > 0 ? ratedFlow : undefined,
+    pressureDropPa: pressureDrop !== null && pressureDrop >= 0 ? pressureDrop : undefined,
     noiseReductionDba: parseNum(rec.noiseReductionDba) ?? undefined,
     insertionLossDb: parseNumberList(rec.insertionLossDb, 8),
     maxVelocityMs: parseNum(rec.maxVelocityMs) ?? undefined,
@@ -1586,9 +1597,14 @@ function rawValueToString(key: string, value: unknown): string {
       if (!raw || typeof raw !== "object") continue;
       const o = raw as Record<string, unknown>;
       const kind = String(o.kind ?? "") as AhuSectionKind;
-      const pressure = Number(o.pressureAtRatedPa);
-      if (!(kind in AHU_SECTION_LABELS) || !Number.isFinite(pressure)) continue;
-      sections.push({ kind, label: AHU_SECTION_LABELS[kind], pressureAtRatedPa: pressure });
+      if (!(kind in AHU_SECTION_LABELS)) continue;
+      const pressureRaw = o.pressureAtRatedPa;
+      const pressure = pressureRaw === undefined || pressureRaw === null || pressureRaw === "" ? undefined : Number(pressureRaw);
+      sections.push({
+        kind,
+        label: AHU_SECTION_LABELS[kind],
+        pressureAtRatedPa: pressure !== undefined && Number.isFinite(pressure) ? pressure : undefined,
+      });
     }
     return serializeSections(sections);
   }
@@ -1602,6 +1618,10 @@ function rawValueToString(key: string, value: unknown): string {
       if (Number.isFinite(q) && Number.isFinite(h) && q >= 0 && h >= 0) pts.push({ qM3h: q, hM: h });
     }
     return serializePumpCurve(pts);
+  }
+  if (key === "sections") {
+    // Секции уже обработаны в виде массива выше; сюда попадает только неожиданный формат.
+    return typeof value === "string" ? value : "";
   }
   if ((key === "soundPowerByOctaveDb" || key === "insertionLossDb") && Array.isArray(value)) {
     const nums = value.map((v) => Number(v)).filter((v) => Number.isFinite(v) && v >= 0);

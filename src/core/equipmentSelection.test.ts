@@ -178,10 +178,12 @@ describe("подбор центральной установки", () => {
   it("установка подходит по расходу, напору и скорости в сечении", () => {
     const r = evaluateAhu(ahu, { flowM3h: 2500, requiredPressurePa: 800, sectionKinds: ["filter", "heater"] });
     expect(r.ok).toBe(true);
-    expect(r.sectionVelocityMs).toBeCloseTo(2500 / 3600 / 0.347, 2);
-    expect(r.sectionVelocityMs).toBeLessThanOrEqual(2.5);
+    expect(r.sectionVelocityMs).not.toBeNull();
+    expect(r.sectionVelocityMs!).toBeCloseTo(2500 / 3600 / 0.347, 2);
+    expect(r.sectionVelocityMs!).toBeLessThanOrEqual(2.5);
     // клапан + вентилятор + фильтр + калорифер = 30 + 350 + 150 + 90 = 620 Па
-    expect(r.estimatedPressurePa).toBeCloseTo(620, 3);
+    expect(r.estimatedPressurePa).not.toBeNull();
+    expect(r.estimatedPressurePa!).toBeCloseTo(620, 3);
     expect(r.sections.map((s) => s.kind).sort()).toEqual(["fan", "filter", "heater", "valve"]);
     expect(r.pressureMarginPercent).toBeCloseTo(12.5, 1);
   });
@@ -196,6 +198,33 @@ describe("подбор центральной установки", () => {
     const r = evaluateAhu(ahu, { flowM3h: 2000, requiredPressurePa: 1000, sectionKinds: [] });
     expect(r.ok).toBe(false);
     expect(r.issues.some((i) => i.includes("ниже требуемого"))).toBe(true);
+  });
+
+  it("отсутствующие характеристики помечаются «нет данных» и не выдумываются", () => {
+    const incomplete: AhuCandidate = {
+      id: "a2",
+      brand: "Интех",
+      model: "Тест 1000-2000",
+      name: "Установка без опубликованного напора",
+      flowMinM3h: 1000,
+      flowMaxM3h: 2000,
+      sections: [
+        { kind: "valve", label: "Клапан" },
+        { kind: "filter", label: "Фильтр", note: "нет данных о потерях" },
+        { kind: "fan", label: "Вентилятор" },
+      ],
+      source: "test",
+      date: "2026-01-01",
+    };
+    const r = evaluateAhu(incomplete, { flowM3h: 1500, requiredPressurePa: 600, sectionKinds: ["filter"] });
+    expect(r.ok).toBe(true);
+    expect(r.sectionVelocityMs).toBeNull();
+    expect(r.estimatedPressurePa).toBeNull();
+    expect(r.pressureMarginPercent).toBeNull();
+    expect(r.warnings.join(" ")).toContain("Площадь сечения: нет данных");
+    expect(r.warnings.join(" ")).toContain("Потери секций: нет данных");
+    expect(r.warnings.join(" ")).toContain("Максимальный напор установки: нет данных");
+    expect(r.sections.every((s) => s.pressurePa === null)).toBe(true);
   });
 });
 

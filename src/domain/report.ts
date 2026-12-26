@@ -32,6 +32,10 @@ export interface ReportRow {
   kind?: "header" | "data";
 }
 
+function optRu(v: number | null | undefined, digits: number): string {
+  return v !== null && v !== undefined && Number.isFinite(v) ? formatRu(v, digits) : "нет данных";
+}
+
 export interface AirExchangeReport {
   title: string;
   intro: string[];
@@ -577,6 +581,7 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
     } else if (parsed.kind === "ahu") {
       ahuCount++;
       const a = parsed.selected.ahu;
+      const hasNoData = parsed.selected.warnings.some((w) => w.includes("нет данных"));
       ahuRows.push({
         cells: [
           parsed.systemCode,
@@ -584,10 +589,10 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
           formatRu(parsed.requiredPressurePa, 0),
           `${a.model} (${catalogManufacturer(a)})`,
           catalogSourceText(a),
-          formatRu(parsed.selected.sectionVelocityMs, 2),
-          formatRu(parsed.selected.estimatedPressurePa, 0),
-          parsed.selected.pressureMarginPercent !== null ? formatRu(parsed.selected.pressureMarginPercent, 0) : "—",
-          parsed.selected.ok ? "подобрана" : "не проходит проверки",
+          optRu(parsed.selected.sectionVelocityMs, 2),
+          optRu(parsed.selected.estimatedPressurePa, 0),
+          optRu(parsed.selected.pressureMarginPercent, 0),
+          parsed.selected.ok ? (hasNoData ? "подобрана; часть характеристик — нет данных" : "подобрана") : "не проходит проверки",
         ],
         kind: "data",
       });
@@ -627,6 +632,7 @@ export function buildEquipmentReport(selections: SelectionRow[]): EquipmentRepor
     "Мощность двигателя проверена по формуле N = Q·p/(3600·η·η_пр·1000) с коэффициентом запаса; при отсутствии данных о передаче η_пр принят равным 1.",
     "Подбор решёток и диффузоров — по живому сечению и допустимой скорости; дальнобойность приведена справочно по каталогу и требует проверки расчётом струй.",
     "Подбор является проектным предложением; окончательные характеристики подтверждаются по актуальному каталогу производителя.",
+    "Характеристики, отсутствующие в открытых материалах производителя (например, напор, площадь сечения, потери секций, габариты и масса), не рассчитываются и помечаются «нет данных»; подбор по таким позициям выполняется по опубликованному диапазону расхода с проверкой по паспорту или конструктору производителя.",
   ];
 
   const normatives = [

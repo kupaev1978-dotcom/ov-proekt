@@ -386,13 +386,13 @@ export interface SilencerCandidate extends CatalogItemMeta {
   brand: string;
   model: string;
   name: string;
-  shape: "round" | "rect";
+  shape?: "round" | "rect";
   diameterMm?: number;
   widthMm?: number;
   heightMm?: number;
   lengthMm: number;
-  ratedFlowM3h: number;
-  pressureDropPa: number;
+  ratedFlowM3h?: number;
+  pressureDropPa?: number;
   noiseReductionDba?: number;
   /** Паспортное вносимое снижение по октавам 63…8000 Гц, дБ (если есть). */
   insertionLossDb?: number[];
@@ -459,7 +459,10 @@ function evaluateSilencer(
     velocityMs === null || item.maxVelocityMs === undefined || item.maxVelocityMs <= 0
       ? true
       : velocityMs <= item.maxVelocityMs + 1e-6;
-  const flowOk = item.ratedFlowM3h > 0 ? options.flowM3h <= item.ratedFlowM3h * 1.2 + 1e-6 : true;
+  const flowOk =
+    item.ratedFlowM3h !== undefined && item.ratedFlowM3h > 0
+      ? options.flowM3h <= item.ratedFlowM3h * 1.2 + 1e-6
+      : true;
 
   let sizeMatchOk = true;
   if (
@@ -485,7 +488,7 @@ function evaluateSilencer(
       `Скорость в глушителе ${formatRu(velocityMs, 2)} м/с выше допустимой ${formatRu(item.maxVelocityMs ?? 0, 1)} м/с.`,
     );
   }
-  if (!flowOk) {
+  if (!flowOk && item.ratedFlowM3h !== undefined) {
     issues.push(
       `Расход ${formatRu(options.flowM3h, 0)} м³/ч выше номинального ${formatRu(item.ratedFlowM3h, 0)} м³/ч более чем на 20 %.`,
     );
@@ -510,7 +513,7 @@ function evaluateSilencer(
   const achievedReductionDba =
     baseEstimatedDba !== null && estimatedDba !== null ? Math.max(0, baseEstimatedDba - estimatedDba) : 0;
   const ok = reduction > 0 && acoustics !== null && acoustics.checks.every((c) => c.ok) && velocityOk && flowOk;
-  const pressureDropPa = Math.max(0, item.pressureDropPa) * count;
+  const pressureDropPa = Math.max(0, item.pressureDropPa ?? 0) * count;
 
   if (acoustics) {
     warnings.push(...acoustics.warnings.filter((w) => !warnings.includes(w)));

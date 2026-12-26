@@ -59,6 +59,13 @@ function downloadText(filename: string, text: string, mime: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const NO_DATA = "нет данных";
+
+function optRu(v: number | undefined | null, digits: number, unit = ""): string {
+  if (v === undefined || v === null || !Number.isFinite(v)) return NO_DATA;
+  return `${formatRu(v, digits)}${unit ? ` ${unit}` : ""}`;
+}
+
 function itemSpecs(item: CatalogItem): string {
   switch (item.kind) {
     case "fan":
@@ -77,13 +84,15 @@ function itemSpecs(item: CatalogItem): string {
         .join(" · ");
     case "ahu":
       return [
-        `Lном ${formatRu(item.ratedFlowM3h, 0)} м³/ч (${formatRu(item.flowMinM3h, 0)}…${formatRu(item.flowMaxM3h, 0)})`,
-        `pмакс ${formatRu(item.maxPressurePa, 0)} Па`,
-        `F ${formatRu(item.faceAreaM2, 3)} м²`,
-        `v ≤ ${formatRu(item.maxSectionVelocityMs, 1)} м/с`,
+        `диапазон расхода ${optRu(item.flowMinM3h, 0)}…${optRu(item.flowMaxM3h, 0, "м³/ч")}`,
+        `Lном: ${optRu(item.ratedFlowM3h, 0, "м³/ч")}`,
+        `pмакс: ${optRu(item.maxPressurePa, 0, "Па")}`,
+        `F: ${optRu(item.faceAreaM2, 3, "м²")}`,
+        `v ≤ ${optRu(item.maxSectionVelocityMs, 1, "м/с")}`,
         `секций: ${item.sections.length}`,
+        item.recoveryEfficiency !== undefined ? `КПД рекуперации ${formatRu(item.recoveryEfficiency * 100, 0)} %` : "",
         item.massKg ? `${formatRu(item.massKg, 0)} кг` : "",
-        item.priceRub ? `${formatRu(item.priceRub, 0)} ₽` : "",
+        item.priceRub !== undefined ? `${formatRu(item.priceRub, 0)} ₽` : "",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -103,31 +112,46 @@ function itemSpecs(item: CatalogItem): string {
     case "valve":
       return [
         VALVE_TYPE_LABELS[item.valveType],
-        item.diameterMm ? `⌀${item.diameterMm} мм` : item.widthMm && item.heightMm ? `${item.widthMm}×${item.heightMm} мм` : "",
+        item.diameterMm
+          ? `⌀${item.diameterMm} мм`
+          : item.widthMm && item.heightMm
+            ? `${item.widthMm}×${item.heightMm} мм`
+            : "размеры: нет данных",
         item.fireResistanceClass ? `класс ${item.fireResistanceClass}` : "",
-        item.pressureDropPa !== undefined ? `Δp ${formatRu(item.pressureDropPa, 0)} Па` : "",
+        item.pressureDropPa !== undefined ? `Δp ${formatRu(item.pressureDropPa, 0)} Па` : "Δp: нет данных",
         item.actuator ?? "",
       ]
         .filter(Boolean)
         .join(" · ");
-    case "filter":
+    case "filter": {
+      const dims =
+        item.widthMm && item.heightMm
+          ? `${item.widthMm}×${item.heightMm}${item.depthMm ? `×${item.depthMm}` : ""} мм`
+          : "габариты: нет данных";
       return [
         `класс ${item.filterClass}`,
-        `${item.widthMm}×${item.heightMm}×${item.depthMm ?? "—"} мм`,
-        `F ${formatRu(item.faceAreaM2, 3)} м²`,
-        `Lном ${formatRu(item.ratedFlowM3h, 0)} м³/ч`,
-        `Δp ${formatRu(item.initialPressurePa, 0)}/${formatRu(item.finalPressurePa, 0)} Па`,
+        dims,
+        `F ${optRu(item.faceAreaM2, 3, "м²")}`,
+        `Lном ${optRu(item.ratedFlowM3h, 0, "м³/ч")}`,
+        item.initialPressurePa !== undefined || item.finalPressurePa !== undefined
+          ? `Δp ${optRu(item.initialPressurePa, 0)}/${optRu(item.finalPressurePa, 0)} Па`
+          : "Δp: нет данных",
         item.dustCapacityG ? `пылеёмкость ${formatRu(item.dustCapacityG, 0)} г` : "",
       ]
         .filter(Boolean)
         .join(" · ");
+    }
     case "silencer":
       return [
-        item.shape === "round" ? `круглый ⌀${item.diameterMm ?? "—"} мм` : `прямоугольный ${item.widthMm ?? "—"}×${item.heightMm ?? "—"} мм`,
+        item.shape === "round"
+          ? `круглый ⌀${item.diameterMm ?? "—"} мм`
+          : item.shape === "rect"
+            ? `прямоугольный ${item.widthMm ?? "—"}×${item.heightMm ?? "—"} мм`
+            : "форма: нет данных",
         `L ${item.lengthMm} мм`,
-        `Lном ${formatRu(item.ratedFlowM3h, 0)} м³/ч`,
-        `Δp ${formatRu(item.pressureDropPa, 0)} Па`,
-        item.noiseReductionDba ? `−${formatRu(item.noiseReductionDba, 0)} дБА` : "",
+        `Lном ${optRu(item.ratedFlowM3h, 0, "м³/ч")}`,
+        `Δp ${optRu(item.pressureDropPa, 0, "Па")}`,
+        item.noiseReductionDba !== undefined ? `−${formatRu(item.noiseReductionDba, 0)} дБА` : "снижение шума: нет данных",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -552,7 +576,7 @@ export default function CatalogsTab() {
                                 {item.notes ? <div className="muted small">{item.notes}</div> : null}
                               </div>
                             </td>
-                            <td>{item.priceRub ? formatRu(item.priceRub, 0) : "—"}</td>
+                            <td>{item.priceRub !== undefined ? formatRu(item.priceRub, 0) : NO_DATA}</td>
                           </tr>
                         ))}
                         {vwin.virtualized && vwin.bottomSpacerHeight > 0 && (

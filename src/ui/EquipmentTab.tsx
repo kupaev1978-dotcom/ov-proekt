@@ -44,6 +44,11 @@ function parseOptNum(s: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+function optText(v: number | undefined | null, digits: number, unit = ""): string {
+  if (v === undefined || v === null || !Number.isFinite(v)) return "нет данных";
+  return `${formatRu(v, digits)}${unit ? ` ${unit}` : ""}`;
+}
+
 function networkKey(code: string, kind: string): string {
   return `${kind}:${code}`;
 }
@@ -558,19 +563,19 @@ function AhuPicker({
                       <td>
                         <strong>{r.ahu.model}</strong>
                         <div className="muted small">
-                          {catalogSourceText(r.ahu)} · {r.ahu.ratedFlowM3h} м³/ч ном.
+                          {catalogSourceText(r.ahu)} · Lном: {optText(r.ahu.ratedFlowM3h, 0, "м³/ч")}
                         </div>
                       </td>
                       <td>
-                        {formatRu(r.ahu.flowMinM3h, 0)}…{formatRu(r.ahu.flowMaxM3h, 0)}
+                        {optText(r.ahu.flowMinM3h, 0)}…{optText(r.ahu.flowMaxM3h, 0)}
                       </td>
-                      <td>{formatRu(r.ahu.maxPressurePa, 0)}</td>
-                      <td>{formatRu(r.sectionVelocityMs, 2)}</td>
-                      <td>{formatRu(r.estimatedPressurePa, 0)}</td>
+                      <td>{optText(r.ahu.maxPressurePa, 0)}</td>
+                      <td>{optText(r.sectionVelocityMs, 2)}</td>
+                      <td>{optText(r.estimatedPressurePa, 0)}</td>
                       <td className={r.pressureMarginPercent !== null && r.pressureMarginPercent < 0 ? "warn" : ""}>
-                        {r.pressureMarginPercent !== null ? formatRu(r.pressureMarginPercent, 0) : "—"}
+                        {r.pressureMarginPercent !== null ? formatRu(r.pressureMarginPercent, 0) : "нет данных"}
                       </td>
-                      <td>{r.ahu.priceRub ? formatRu(r.ahu.priceRub, 0) : "—"}</td>
+                      <td>{r.ahu.priceRub !== undefined ? formatRu(r.ahu.priceRub, 0) : "нет данных"}</td>
                       <td className="actions">
                         <button onClick={() => setFocusId(r.ahu.id)} title="Подробнее">👁</button>
                         <button className="primary" disabled={!r.ok} onClick={() => void choose(r)}>
@@ -595,12 +600,19 @@ function AhuPicker({
             Производитель: <strong>{catalogManufacturer(focus.ahu)}</strong> · {catalogSourceText(focus.ahu)}
           </p>
           <p className="muted small">
-            {focus.ahu.dimensions ? `Габариты: ${focus.ahu.dimensions} · ` : ""}
-            {focus.ahu.massKg ? `масса ${formatRu(focus.ahu.massKg, 0)} кг · ` : ""}
-            {focus.ahu.fanPowerKw ? `вентилятор ${formatRu(focus.ahu.fanPowerKw, 1)} кВт · ` : ""}
-            {focus.ahu.heatingPowerKw ? `нагрев ${formatRu(focus.ahu.heatingPowerKw, 1)} кВт · ` : ""}
-            {focus.ahu.coolingPowerKw ? `охлаждение ${formatRu(focus.ahu.coolingPowerKw, 1)} кВт · ` : ""}
-            {focus.ahu.recoveryEfficiency ? `КПД рекуперации ${formatRu(focus.ahu.recoveryEfficiency * 100, 0)} %` : ""}
+            Диапазон расхода: {formatRu(focus.ahu.flowMinM3h, 0)}…{formatRu(focus.ahu.flowMaxM3h, 0)} м³/ч · Lном:{" "}
+            {optText(focus.ahu.ratedFlowM3h, 0, "м³/ч")} · макс. напор: {optText(focus.ahu.maxPressurePa, 0, "Па")} ·
+            площадь сечения: {optText(focus.ahu.faceAreaM2, 3, "м²")} · допустимая скорость:{" "}
+            {optText(focus.ahu.maxSectionVelocityMs, 1, "м/с")} · скорость в сечении:{" "}
+            {optText(focus.sectionVelocityMs, 2, "м/с")} · потери секций: {optText(focus.estimatedPressurePa, 0, "Па")}
+          </p>
+          <p className="muted small">
+            Габариты: {focus.ahu.dimensions ?? "нет данных"} · масса: {optText(focus.ahu.massKg, 0, "кг")} · вентилятор:{" "}
+            {optText(focus.ahu.fanPowerKw, 1, "кВт")} · нагрев: {optText(focus.ahu.heatingPowerKw, 1, "кВт")} · охлаждение:{" "}
+            {optText(focus.ahu.coolingPowerKw, 1, "кВт")} · КПД рекуперации:{" "}
+            {focus.ahu.recoveryEfficiency !== undefined
+              ? `${formatRu(focus.ahu.recoveryEfficiency * 100, 0)} %`
+              : "нет данных"}
           </p>
           <h3>Состав секций и потери при рабочем расходе</h3>
           <div className="table-wrap">
@@ -609,13 +621,15 @@ function AhuPicker({
                 <tr>
                   <th>Секция</th>
                   <th>Потери, Па</th>
+                  <th>Характеристика / источник данных</th>
                 </tr>
               </thead>
               <tbody>
                 {focus.sections.map((s) => (
                   <tr key={s.kind}>
                     <td>{s.label}</td>
-                    <td>{formatRu(s.pressurePa, 1)}</td>
+                    <td>{s.pressurePa !== null ? formatRu(s.pressurePa, 1) : "нет данных"}</td>
+                    <td className="basis">{s.note ?? "нет данных"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -624,6 +638,13 @@ function AhuPicker({
           {focus.issues.length > 0 && (
             <ul className="issues">
               {focus.issues.map((i, idx) => (
+                <li key={idx}>{i}</li>
+              ))}
+            </ul>
+          )}
+          {focus.warnings.length > 0 && (
+            <ul className="issues">
+              {focus.warnings.map((i, idx) => (
                 <li key={idx}>{i}</li>
               ))}
             </ul>

@@ -84,7 +84,21 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
         addItem("Вентиляторы", "Вентилятор", `${f.model} (${catalogManufacturer(f)})`, "шт.", 1, catalogSourceText(f), f.massKg);
       } else if (parsed.kind === "ahu") {
         const a = parsed.selected.ahu;
-        addItem("Центральные установки", "Установка вентиляционная", `${a.model} (${catalogManufacturer(a)})`, "шт.", 1, catalogSourceText(a), a.massKg);
+        const noData = [
+          a.ratedFlowM3h === undefined ? "номинальный расход" : null,
+          a.maxPressurePa === undefined ? "максимальный напор" : null,
+          a.faceAreaM2 === undefined ? "площадь сечения" : null,
+          parsed.selected.estimatedPressurePa === null ? "потери секций" : null,
+        ].filter(Boolean);
+        addItem(
+          "Центральные установки",
+          "Установка вентиляционная",
+          `${a.model} (${catalogManufacturer(a)})`,
+          "шт.",
+          1,
+          `${catalogSourceText(a)}${noData.length > 0 ? ` · нет данных: ${noData.join(", ")}` : ""}`,
+          a.massKg,
+        );
       } else {
         const g = parsed.selected.grille;
         addItem("Решётки и диффузоры", "Решётка / диффузор", `${g.model} (${catalogManufacturer(g)})`, "шт.", parsed.selected.count, catalogSourceText(g));

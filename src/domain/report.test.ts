@@ -8,8 +8,9 @@ import { defaultMgnZone, defaultPressInput } from "./pressurizationData";
 import { calcSmoke } from "../core/smoke";
 import { calcPressurization } from "../core/pressurization";
 import { DEMO_CATALOGS } from "../catalog/demo";
-import { splitCandidatesFromCatalogs, fanCandidatesFromCatalogs } from "./equipment";
-import { selectFans } from "../core/equipmentSelection";
+import { VERIFIED_CATALOGS } from "../catalog/verified";
+import { ahuCandidatesFromCatalogs, splitCandidatesFromCatalogs, fanCandidatesFromCatalogs } from "./equipment";
+import { selectAhus, selectFans } from "../core/equipmentSelection";
 import { evaluateSplit } from "../core/hvac";
 import { defaultClimate } from "../norms/climate";
 import type { CalculationRow, DuctNetworkRow, FloorRow, RoomRow, SelectionRow } from "../db/db";
@@ -317,6 +318,41 @@ describe("отчёт по кондиционированию", () => {
     expect(table.rows[1]!.cells[4]).toContain("Демонстрационный");
     expect(table.rows[1]!.cells[4]).toContain("демо");
     expect(table.rows[1]!.cells[4]).toContain("требует сверки");
+  });
+
+  it("отчёт по подбору установки «Интех» показывает производителя, источник и «нет данных»", () => {
+    const ahus = VERIFIED_CATALOGS.find((c) => c.id === "intech-ahus")!;
+    const selected = selectAhus(ahuCandidatesFromCatalogs([ahus]), {
+      flowM3h: 5000,
+      requiredPressurePa: 800,
+      sectionKinds: ["filter", "heater", "cooler"],
+    }).find((r) => r.ok);
+    expect(selected).toBeDefined();
+    const row: SelectionRow = {
+      id: "sel-ahu-report-intech",
+      projectId: "p1",
+      kind: "ahu",
+      createdAt: "",
+      payloadJson: JSON.stringify({
+        kind: "ahu",
+        systemCode: "П1",
+        requiredFlowM3h: 5000,
+        requiredPressurePa: 800,
+        sectionKinds: ["filter", "heater", "cooler"],
+        selected,
+        alternatives: [],
+      }),
+    };
+    const equipmentReport = buildEquipmentReport([row]);
+    const table = equipmentReport.tables.find((t) => t.title === "Центральные установки")!;
+    expect(table).toBeDefined();
+    expect(table.rows[1]!.cells[3]).toContain("Интех");
+    expect(table.rows[1]!.cells[4]).toContain("intechvent.ru");
+    expect(table.rows[1]!.cells[4]).toContain("проверено");
+    expect(table.rows[1]!.cells[5]).toBe("нет данных");
+    expect(table.rows[1]!.cells[6]).toBe("нет данных");
+    expect(table.rows[1]!.cells[7]).toBe("нет данных");
+    expect(table.rows[1]!.cells[8]).toContain("нет данных");
   });
 
   it("допущения и нормативы заполнены", () => {

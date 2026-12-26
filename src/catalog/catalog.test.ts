@@ -191,7 +191,8 @@ describe("импорт и экспорт каталогов", () => {
     const imported = parsed.catalog!.items[0] as AhuItem;
     expect(imported.sections.length).toBe(orig.sections.length);
     expect(imported.sections.map((s) => s.kind)).toEqual(orig.sections.map((s) => s.kind));
-    expect(imported.ratedFlowM3h).toBeCloseTo(orig.ratedFlowM3h, 1);
+    expect(orig.ratedFlowM3h).toBeDefined();
+    expect(imported.ratedFlowM3h).toBeCloseTo(orig.ratedFlowM3h!, 1);
   });
 
   it("JSON и CSV сохраняют паспорт источника проверенного каталога и контрольную сумму", () => {
@@ -283,6 +284,102 @@ describe("импорт и экспорт каталогов", () => {
     expect(demoText).toContain("ДЕМО");
     expect(demoText).toContain("демо");
     expect(demoText).toContain("требует сверки");
+  });
+
+  it("каталог «Интех» содержит установки ИНТЕХ и ЭКОТЕХ с официальными источниками и пометками «нет данных»", () => {
+    const ahus = VERIFIED_CATALOGS.find((c) => c.id === "intech-ahus");
+    expect(ahus).toBeDefined();
+    expect(ahus!.manufacturer).toContain("Интех");
+    expect(ahus!.sourceUrl).toContain("intechvent.ru");
+    expect(ahus!.verificationStatus).toBe("verified");
+    expect(ahus!.demo).toBe(false);
+    expect(ahus!.items.length).toBeGreaterThanOrEqual(90);
+
+    const models = ahus!.items.map((i) => i.model);
+    expect(models.some((m) => m.includes("ИНТЕХ") && m.includes("МВУ ПР"))).toBe(true);
+    expect(models.some((m) => m.includes("ЭКОТЕХ") && m.includes("МВУ ПР"))).toBe(true);
+    expect(models.some((m) => m.includes("ЭКОТЕХ") && m.includes("МВУ ПРВТ"))).toBe(true);
+    expect(models.some((m) => m.includes("ВУПР"))).toBe(true);
+    expect(models.some((m) => m.includes("ВУВТ"))).toBe(true);
+    const ahuItems = ahus!.items.filter((i): i is AhuItem => i.kind === "ahu");
+    expect(ahuItems).toHaveLength(ahus!.items.length);
+    expect(Math.min(...ahuItems.map((i) => i.flowMinM3h))).toBeLessThanOrEqual(300);
+    expect(Math.max(...ahuItems.map((i) => i.flowMaxM3h))).toBeGreaterThanOrEqual(100000);
+
+    for (const raw of ahus!.items) {
+      expect(raw.kind).toBe("ahu");
+      if (raw.kind !== "ahu") continue;
+      expect(raw.manufacturer).toBe("Вентиляционный завод «Интех»");
+      expect(raw.source).toContain("intechvent.ru");
+      expect(raw.sourceUrl).toContain("intechvent.ru");
+      expect(raw.verifiedAt).toBe("2026-12-26");
+      expect(raw.verificationStatus).toBe("verified");
+      expect(raw.demo).toBe(false);
+      expect(raw.ratedFlowM3h).toBeUndefined();
+      expect(raw.maxPressurePa).toBeUndefined();
+      expect(raw.faceAreaM2).toBeUndefined();
+      expect(raw.maxSectionVelocityMs).toBeUndefined();
+      expect(raw.notes).toContain("нет данных");
+      const kinds = raw.sections.map((s) => s.kind);
+      expect(kinds).toContain("filter");
+      expect(kinds).toContain("fan");
+      expect(kinds).toContain("valve");
+      expect(raw.sections.every((s) => s.pressureAtRatedPa === undefined)).toBe(true);
+      expect(raw.sections.every((s) => typeof s.note === "string" && s.note.length > 0)).toBe(true);
+      const isSupplyExhaust =
+        raw.model.includes("ПРВТ") || (raw.model.includes(" ВУ ") && !raw.model.includes("ВУПР") && !raw.model.includes("ВУВТ"));
+      if (isSupplyExhaust) {
+        expect(kinds).toContain("recovery");
+        expect(raw.recoveryEfficiency).toBeCloseTo(0.87, 2);
+      }
+      if (raw.model.includes("МВУ ПР ") || raw.model.includes("ВУПР ")) {
+        expect(kinds).toContain("heater");
+        expect(kinds).toContain("cooler");
+      }
+    }
+
+    const filters = VERIFIED_CATALOGS.find((c) => c.id === "intech-filters");
+    expect(filters).toBeDefined();
+    expect(filters!.items.length).toBeGreaterThanOrEqual(3);
+    expect(filters!.items.some((i) => i.kind === "filter" && i.model.includes("ФБО"))).toBe(true);
+    const valves = VERIFIED_CATALOGS.find((c) => c.id === "intech-valves");
+    expect(valves).toBeDefined();
+    expect(valves!.items.some((i) => i.kind === "valve" && i.model.includes("Клапан-жалюзи"))).toBe(true);
+    const silencers = VERIFIED_CATALOGS.find((c) => c.id === "intech-silencers");
+    expect(silencers).toBeDefined();
+    expect(silencers!.items.filter((i) => i.kind === "silencer").map((i) => i.kind === "silencer" ? i.lengthMm : 0).sort((a, b) => a - b)).toEqual([500, 1000]);
+    for (const cat of [filters!, valves!, silencers!]) {
+      expect(cat.manufacturer).toContain("Интех");
+      expect(cat.sourceUrl).toContain("intechvent.ru");
+      expect(cat.verifiedAt).toBe("2026-12-26");
+      expect(cat.verificationStatus).toBe("verified");
+    }
+  });
+
+  it("подбор установки использует каталог «Интех» и не выдумывает отсутствующие характеристики", () => {
+    const ahus = VERIFIED_CATALOGS.find((c) => c.id === "intech-ahus")!;
+    const candidates = ahuCandidatesFromCatalogs([ahus]);
+    const results = selectAhus(candidates, {
+      flowM3h: 5000,
+      requiredPressurePa: 800,
+      sectionKinds: ["filter", "heater", "cooler", "recovery"],
+    });
+    const ok = results.filter((r) => r.ok);
+    expect(ok.length).toBeGreaterThan(0);
+    const r = ok[0]!;
+    expect(r.ahu.manufacturer).toContain("Интех");
+    expect(r.ahu.sourceUrl).toContain("intechvent.ru");
+    expect(r.ahu.maxPressurePa).toBeUndefined();
+    expect(r.sectionVelocityMs).toBeNull();
+    expect(r.estimatedPressurePa).toBeNull();
+    expect(r.pressureMarginPercent).toBeNull();
+    expect(r.warnings.join(" ")).toContain("нет данных");
+    expect(r.sections.every((s) => s.pressurePa === null)).toBe(true);
+    expect(r.sections.some((s) => typeof s.note === "string" && s.note.length > 0)).toBe(true);
+    const source = catalogSourceText(r.ahu);
+    expect(source).toContain("Интех");
+    expect(source).toContain("intechvent.ru");
+    expect(source).toContain("проверено");
   });
 
   it("понятные ошибки: нет колонки «Модель», битая кривая, некорректный JSON", () => {
