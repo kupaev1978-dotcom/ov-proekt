@@ -41,9 +41,11 @@ self.addEventListener("fetch", (event) => {
             .catch(() => undefined);
           return res;
         })
-        .catch(() =>
-          caches.match("./index.html").then((r) => r || caches.match("./") || Response.error()),
-        ),
+        .catch(async () => {
+          const cached =
+            (await caches.match("./index.html")) || (await caches.match("./"));
+          return cached || Response.error();
+        }),
     );
     return;
   }
