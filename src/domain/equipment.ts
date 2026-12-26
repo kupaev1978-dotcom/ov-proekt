@@ -3,7 +3,7 @@
  * преобразование позиций каталогов в кандидатов и типы сохранённых подборов.
  */
 
-import type { AhuItem, CatalogRecord, FanItem, GrilleItem } from "../catalog/schema";
+import type { AhuItem, CatalogRecord, FanItem, GrilleItem, ChillerItem, CurtainItem, FanCoilItem, SplitItem, VrfItem } from "../catalog/schema";
 import type {
   AhuCandidate,
   AhuCandidateResult,
@@ -12,7 +12,74 @@ import type {
   GrilleCandidate,
   GrilleCandidateResult,
 } from "../core/equipmentSelection";
+import type {
+  ChillerCandidate,
+  CurtainCandidate,
+  FanCoilCandidate,
+  SplitCandidate,
+  VrfCandidate,
+} from "../core/hvac";
 import type { SelectionRow } from "../db/db";
+
+export function splitCandidatesFromCatalogs(catalogs: CatalogRecord[]): SplitCandidate[] {
+  const out: SplitCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "splits") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "split") continue;
+      out.push({ ...(raw as SplitItem), catalogName: cat.name });
+    }
+  }
+  return out;
+}
+
+export function vrfCandidatesFromCatalogs(catalogs: CatalogRecord[]): VrfCandidate[] {
+  const out: VrfCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "vrf") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "vrf") continue;
+      out.push({ ...(raw as VrfItem), catalogName: cat.name });
+    }
+  }
+  return out;
+}
+
+export function chillerCandidatesFromCatalogs(catalogs: CatalogRecord[]): ChillerCandidate[] {
+  const out: ChillerCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "chillers") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "chiller") continue;
+      out.push({ ...(raw as ChillerItem), catalogName: cat.name });
+    }
+  }
+  return out;
+}
+
+export function fanCoilCandidatesFromCatalogs(catalogs: CatalogRecord[]): FanCoilCandidate[] {
+  const out: FanCoilCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "fanCoils") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "fanCoil") continue;
+      out.push({ ...(raw as FanCoilItem), catalogName: cat.name });
+    }
+  }
+  return out;
+}
+
+export function curtainCandidatesFromCatalogs(catalogs: CatalogRecord[]): CurtainCandidate[] {
+  const out: CurtainCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "curtains") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "curtain") continue;
+      out.push({ ...(raw as CurtainItem), catalogName: cat.name });
+    }
+  }
+  return out;
+}
 
 export function fanCandidatesFromCatalogs(catalogs: CatalogRecord[]): FanCandidate[] {
   const out: FanCandidate[] = [];

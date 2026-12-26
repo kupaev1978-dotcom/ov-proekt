@@ -21,6 +21,7 @@ import AirTreatmentTab from "./AirTreatmentTab";
 import CatalogsTab from "./CatalogsTab";
 import DuctNetworkTab from "./DuctNetworkTab";
 import EquipmentTab from "./EquipmentTab";
+import HvacTab from "./HvacTab";
 import LoadsTab from "./LoadsTab";
 import PressurizationTab from "./PressurizationTab";
 import ReportView from "./ReportView";
@@ -39,6 +40,7 @@ type Tab =
   | "equipment"
   | "smoke"
   | "press"
+  | "hvac"
   | "catalogs"
   | "report";
 
@@ -215,6 +217,7 @@ function ProjectView({
         <button className={tab === "equipment" ? "active" : ""} onClick={() => setTab("equipment")}>Оборудование</button>
         <button className={tab === "smoke" ? "active" : ""} onClick={() => setTab("smoke")}>Дымоудаление</button>
         <button className={tab === "press" ? "active" : ""} onClick={() => setTab("press")}>Подпор и МГН</button>
+        <button className={tab === "hvac" ? "active" : ""} onClick={() => setTab("hvac")}>Кондиционирование</button>
         <button className={tab === "catalogs" ? "active" : ""} onClick={() => setTab("catalogs")}>Каталоги</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Импорт CSV</button>
         <button className={tab === "systems" ? "active" : ""} onClick={() => setTab("systems")}>Системы</button>
@@ -230,6 +233,7 @@ function ProjectView({
       {tab === "equipment" && <EquipmentTab data={data} onChanged={afterChange} />}
       {tab === "smoke" && <SmokeTab data={data} onChanged={afterChange} />}
       {tab === "press" && <PressurizationTab data={data} onChanged={afterChange} />}
+      {tab === "hvac" && <HvacTab data={data} onChanged={afterChange} />}
       {tab === "catalogs" && <CatalogsTab />}
       {tab === "import" && <ImportTab data={data} onImported={afterChange} />}
       {tab === "systems" && <SystemsTab data={data} />}

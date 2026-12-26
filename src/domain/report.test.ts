@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildAirExchangeReport, buildAirTreatmentReport, buildLoadsReport, buildNetworkReport, buildPressurizationReport, buildSmokeReport } from "./report";
+import { buildAirExchangeReport, buildAirTreatmentReport, buildHvacReport, buildLoadsReport, buildNetworkReport, buildPressurizationReport, buildSmokeReport } from "./report";
 import { summarizeBuilding } from "./roomCalc";
 import { DEFAULT_AIR_HANDLING } from "./airTreatment";
 import { generateNetworkFromSystem } from "./ductNetwork";
@@ -7,6 +7,9 @@ import { defaultSmokeInput } from "./smokeData";
 import { defaultMgnZone, defaultPressInput } from "./pressurizationData";
 import { calcSmoke } from "../core/smoke";
 import { calcPressurization } from "../core/pressurization";
+import { DEMO_CATALOGS } from "../catalog/demo";
+import { splitCandidatesFromCatalogs } from "./equipment";
+import { evaluateSplit } from "../core/hvac";
 import { defaultClimate } from "../norms/climate";
 import type { CalculationRow, DuctNetworkRow, FloorRow, RoomRow } from "../db/db";
 
@@ -243,5 +246,50 @@ describe("отчёт по подпору воздуха и зонам МГН", (
   it("битые расчёты пропускаются", () => {
     const broken: CalculationRow = { ...row, id: "bad", resultJson: "[]" };
     expect(buildPressurizationReport([broken]).entries).toHaveLength(0);
+  });
+});
+
+describe("отчёт по кондиционированию", () => {
+  const climate = defaultClimate();
+  const buildingSummary = summarizeBuilding(rooms, floors, climate);
+  const candidate = splitCandidatesFromCatalogs(DEMO_CATALOGS)[0]!;
+  const splitResult = evaluateSplit(candidate, { requiredCoolingKw: 2.0 });
+  const selectionRow = {
+    id: "sel-hvac-1",
+    projectId: "p1",
+    kind: "split",
+    roomId: "r1",
+    createdAt: "",
+    payloadJson: JSON.stringify({
+      kind: "split",
+      targetId: "r1",
+      targetLabel: "101 · Офис",
+      input: { requiredCoolingKw: 2.0 },
+      selected: splitResult,
+      alternatives: [],
+    }),
+  };
+  const report = buildHvacReport([selectionRow], buildingSummary);
+
+  it("содержит сводку по зданию и таблицу сплит-систем", () => {
+    expect(report.title).toContain("Кондиционирование");
+    expect(report.intro.some((l) => l.includes("Подобрано оборудованием"))).toBe(true);
+    const titles = report.tables.map((t) => t.title);
+    expect(titles).toContain("Сводка по зданию");
+    expect(titles.some((t) => t.includes("Сплит"))).toBe(true);
+    const splitTable = report.tables.find((t) => t.title.includes("Сплит"))!;
+    expect(splitTable.rows.length).toBeGreaterThan(1);
+    expect(splitTable.rows[1]!.cells[0]).toBe("101 · Офис");
+  });
+
+  it("допущения и нормативы заполнены", () => {
+    expect(report.assumptions.length).toBeGreaterThan(0);
+    expect(report.normatives.some((n) => n.includes("СП 60.13330"))).toBe(true);
+  });
+
+  it("без подборов — только сводка по зданию", () => {
+    const empty = buildHvacReport([], buildingSummary);
+    expect(empty.tables).toHaveLength(1);
+    expect(empty.tables[0]!.title).toBe("Сводка по зданию");
   });
 });

@@ -3,7 +3,18 @@
  * Все поля — данные; значения из демонстрационного каталога помечаются demo: true.
  */
 
-export type CatalogKind = "fans" | "ahus" | "grilles" | "valves" | "filters" | "silencers";
+export type CatalogKind =
+  | "fans"
+  | "ahus"
+  | "grilles"
+  | "valves"
+  | "filters"
+  | "silencers"
+  | "splits"
+  | "vrf"
+  | "chillers"
+  | "fanCoils"
+  | "curtains";
 
 export const CATALOG_KIND_LABELS: Record<CatalogKind, string> = {
   fans: "Вентиляторы",
@@ -12,9 +23,26 @@ export const CATALOG_KIND_LABELS: Record<CatalogKind, string> = {
   valves: "Клапаны и арматура",
   filters: "Фильтры",
   silencers: "Шумоглушители",
+  splits: "Кондиционеры (сплит, мультисплит, прецизионные)",
+  vrf: "VRF/VRV — блоки",
+  chillers: "Чиллеры",
+  fanCoils: "Фанкойлы",
+  curtains: "Воздушно-тепловые завесы",
 };
 
-export const CATALOG_KINDS: CatalogKind[] = ["fans", "ahus", "grilles", "valves", "filters", "silencers"];
+export const CATALOG_KINDS: CatalogKind[] = [
+  "fans",
+  "ahus",
+  "grilles",
+  "valves",
+  "filters",
+  "silencers",
+  "splits",
+  "vrf",
+  "chillers",
+  "fanCoils",
+  "curtains",
+];
 
 export interface CatalogBaseItem {
   id: string;
@@ -201,7 +229,146 @@ export interface SilencerItem extends CatalogBaseItem {
   maxVelocityMs?: number;
 }
 
-export type CatalogItem = FanItem | AhuItem | GrilleItem | ValveItem | FilterItem | SilencerItem;
+// --- Кондиционирование и холодоснабжение --------------------------------------
+
+export type IndoorUnitType = "wall" | "duct" | "cassette" | "floorCeiling" | "precision";
+
+export const INDOOR_UNIT_TYPE_LABELS: Record<IndoorUnitType, string> = {
+  wall: "Настенный",
+  duct: "Канальный",
+  cassette: "Кассетный",
+  floorCeiling: "Напольно-потолочный",
+  precision: "Прецизионный",
+};
+
+export interface SplitItem extends CatalogBaseItem {
+  kind: "split";
+  indoorUnitType: IndoorUnitType;
+  /** Мультисплит: один наружный блок на несколько внутренних. */
+  multiSplit: boolean;
+  maxIndoorUnits: number;
+  coolingKw: number;
+  heatingKw: number;
+  powerCoolingKw: number;
+  powerHeatingKw?: number;
+  eer?: number;
+  cop?: number;
+  airflowM3h: number;
+  noiseIndoorDba: number;
+  noiseOutdoorDba?: number;
+  voltageV?: number;
+  refrigerant?: string;
+  maxPipeLengthM?: number;
+  maxHeightDiffM?: number;
+  outdoorTempMinCoolingC?: number;
+  outdoorTempMaxCoolingC?: number;
+  outdoorTempMinHeatingC?: number;
+  maxRoomAreaM2?: number;
+  widthMm?: number;
+  heightMm?: number;
+  depthMm?: number;
+  massKg?: number;
+}
+
+export type VrfComponent = "indoor" | "outdoor";
+
+export const VRF_COMPONENT_LABELS: Record<VrfComponent, string> = {
+  indoor: "Внутренний блок",
+  outdoor: "Наружный блок",
+};
+
+export interface VrfItem extends CatalogBaseItem {
+  kind: "vrf";
+  component: VrfComponent;
+  indoorUnitType?: IndoorUnitType;
+  coolingKw: number;
+  heatingKw: number;
+  powerCoolingKw?: number;
+  powerHeatingKw?: number;
+  eer?: number;
+  cop?: number;
+  airflowM3h?: number;
+  noiseDba?: number;
+  voltageV?: number;
+  refrigerant?: string;
+  maxIndoorUnits?: number;
+  maxPipeLengthM?: number;
+  maxHeightDiffM?: number;
+  outdoorTempMinCoolingC?: number;
+  outdoorTempMaxCoolingC?: number;
+  outdoorTempMinHeatingC?: number;
+  maxConnectionRatio?: number;
+  widthMm?: number;
+  heightMm?: number;
+  depthMm?: number;
+  massKg?: number;
+}
+
+export interface ChillerItem extends CatalogBaseItem {
+  kind: "chiller";
+  compressorType?: string;
+  refrigerant?: string;
+  coolingKw: number;
+  heatingKw?: number;
+  powerCoolingKw: number;
+  powerHeatingKw?: number;
+  eer?: number;
+  cop?: number;
+  waterFlowM3h?: number;
+  minOutdoorTempC?: number;
+  maxOutdoorTempC?: number;
+  voltageV?: number;
+  widthMm?: number;
+  heightMm?: number;
+  depthMm?: number;
+  massKg?: number;
+}
+
+export interface FanCoilItem extends CatalogBaseItem {
+  kind: "fanCoil";
+  fcType: "wall" | "duct" | "cassette" | "floorCeiling";
+  coolingKw: number;
+  heatingKw: number;
+  airflowM3h: number;
+  waterFlowM3h: number;
+  waterPressureDropKPa: number;
+  noiseDba: number;
+  /** Электропотребление (вентилятор), кВт. */
+  powerKw?: number;
+  voltageV?: number;
+  widthMm?: number;
+  heightMm?: number;
+  depthMm?: number;
+  massKg?: number;
+}
+
+export type CurtainType = "electric" | "water";
+export type CurtainMounting = "horizontal" | "vertical";
+
+export const CURTAIN_TYPE_LABELS: Record<CurtainType, string> = {
+  electric: "Электрическая",
+  water: "Водяная",
+};
+
+export const CURTAIN_MOUNTING_LABELS: Record<CurtainMounting, string> = {
+  horizontal: "Горизонтальная",
+  vertical: "Вертикальная",
+};
+
+export interface CurtainItem extends CatalogBaseItem {
+  kind: "curtain";
+  curtainType: CurtainType;
+  mounting: CurtainMounting;
+  maxDoorWidthM: number;
+  maxDoorHeightM: number;
+  airflowM3h: number;
+  heatingKw: number;
+  fanPowerKw?: number;
+  noiseDba?: number;
+  voltageV?: number;
+}
+
+export type CatalogItem = FanItem | AhuItem | GrilleItem | ValveItem | FilterItem | SilencerItem | SplitItem | VrfItem | ChillerItem | FanCoilItem | CurtainItem;
 
 export type CatalogItemFor<K extends CatalogKind> = K extends "fans"
   ? FanItem
@@ -213,7 +380,17 @@ export type CatalogItemFor<K extends CatalogKind> = K extends "fans"
         ? ValveItem
         : K extends "filters"
           ? FilterItem
-          : SilencerItem;
+          : K extends "silencers"
+            ? SilencerItem
+            : K extends "splits"
+              ? SplitItem
+              : K extends "vrf"
+                ? VrfItem
+                : K extends "chillers"
+                  ? ChillerItem
+                  : K extends "fanCoils"
+                    ? FanCoilItem
+                    : CurtainItem;
 
 export function itemKindOf(kind: CatalogKind): CatalogItem["kind"] {
   switch (kind) {
@@ -229,6 +406,16 @@ export function itemKindOf(kind: CatalogKind): CatalogItem["kind"] {
       return "filter";
     case "silencers":
       return "silencer";
+    case "splits":
+      return "split";
+    case "vrf":
+      return "vrf";
+    case "chillers":
+      return "chiller";
+    case "fanCoils":
+      return "fanCoil";
+    case "curtains":
+      return "curtain";
   }
 }
 

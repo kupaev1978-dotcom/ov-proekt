@@ -3,6 +3,7 @@ import {
   buildAirExchangeReport,
   buildAirTreatmentReport,
   buildEquipmentReport,
+  buildHvacReport,
   buildLoadsReport,
   buildNetworkReport,
   buildPressurizationReport,
@@ -45,6 +46,7 @@ export default function ReportView({ data }: { data: ProjectData }) {
   const equipmentReport = buildEquipmentReport(data.selections);
   const smokeReport = buildSmokeReport(data.smokeCalcs);
   const pressReport = buildPressurizationReport(data.pressCalcs);
+  const hvacReport = buildHvacReport(data.selections, data.summary);
   const assumptions = unique([
     ...air.assumptions,
     ...loads.assumptions,
@@ -53,6 +55,7 @@ export default function ReportView({ data }: { data: ProjectData }) {
     ...equipmentReport.assumptions,
     ...smokeReport.assumptions,
     ...pressReport.assumptions,
+    ...hvacReport.assumptions,
   ]);
   const normatives = unique([
     ...air.normatives,
@@ -62,6 +65,7 @@ export default function ReportView({ data }: { data: ProjectData }) {
     ...equipmentReport.normatives,
     ...smokeReport.normatives,
     ...pressReport.normatives,
+    ...hvacReport.normatives,
   ]);
 
   return (
@@ -178,7 +182,20 @@ export default function ReportView({ data }: { data: ProjectData }) {
           ))
         )}
 
-        <h2>9. Подбор оборудования</h2>
+        <h2>9. Кондиционирование и холодоснабжение</h2>
+        <ul>
+          {hvacReport.intro.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+        {hvacReport.tables.map((t) => (
+          <div key={t.title}>
+            <h3>{t.title}</h3>
+            <Table rows={t.rows} />
+          </div>
+        ))}
+
+        <h2>10. Подбор оборудования</h2>
         {equipmentReport.tables.length === 0 ? (
           <p>Подбор оборудования не выполнялся.</p>
         ) : (
@@ -197,14 +214,14 @@ export default function ReportView({ data }: { data: ProjectData }) {
           </>
         )}
 
-        <h2>10. Принятые допущения и предупреждения</h2>
+        <h2>11. Принятые допущения и предупреждения</h2>
         <ul>
           {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>11. Нормативная база</h2>
+        <h2>12. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
             <li key={i}>{n}</li>

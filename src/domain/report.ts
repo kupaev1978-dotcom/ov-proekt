@@ -19,6 +19,7 @@ import { calcNetwork } from "./ductNetwork";
 import { parseSavedSelection } from "./equipment";
 import { parseSmokeCalc } from "./smokeData";
 import { parsePressCalc } from "./pressurizationData";
+import { summarizeHvacSelections } from "./hvacData";
 import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
 
@@ -835,4 +836,185 @@ export function buildPressurizationReport(calcs: CalculationRow[]): PressReport 
   ];
 
   return { title: "Подпор воздуха и зоны МГН", entries, assumptions, normatives };
+}
+
+export interface HvacReport {
+  title: string;
+  intro: string[];
+  tables: { title: string; rows: ReportRow[] }[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Кондиционирование и холодоснабжение». */
+export function buildHvacReport(selections: SelectionRow[], summary: BuildingSummary | null): HvacReport {
+  const { items, totals } = summarizeHvacSelections(selections);
+
+  const requiredCoolingKw = summary ? summary.totalGainTotalW / 1000 : null;
+  const requiredHeatingKw = summary ? summary.totalHeatLossW / 1000 : null;
+
+  const intro = [
+    `Требуемая холодопроизводительность (по полным теплоизбыткам помещений): ${requiredCoolingKw !== null ? formatRu(requiredCoolingKw, 1) : "—"} кВт`,
+    `Требуемая тепловая мощность (по теплопотерям помещений): ${requiredHeatingKw !== null ? formatRu(requiredHeatingKw, 1) : "—"} кВт`,
+    `Подобрано оборудованием: холод ${formatRu(totals.coolingKw, 1)} кВт; тепло ${formatRu(totals.heatingKw, 1)} кВт; электрическая мощность ${formatRu(totals.electricKw, 2)} кВт; расход воздуха ${formatRu(totals.airflowM3h, 0)} м³/ч; позиций: ${totals.count}`,
+  ];
+
+  const tables: { title: string; rows: ReportRow[] }[] = [];
+
+  const summaryRows: ReportRow[] = [
+    { cells: ["Показатель", "Значение"], kind: "header" },
+    { cells: ["Требуемая холодопроизводительность, кВт", requiredCoolingKw !== null ? formatRu(requiredCoolingKw, 1) : "—"], kind: "data" },
+    { cells: ["Требуемая тепловая мощность, кВт", requiredHeatingKw !== null ? formatRu(requiredHeatingKw, 1) : "—"], kind: "data" },
+    { cells: ["Подобрано холода, кВт", formatRu(totals.coolingKw, 1)], kind: "data" },
+    { cells: ["Подобрано тепла, кВт", formatRu(totals.heatingKw, 1)], kind: "data" },
+    { cells: ["Электрическая мощность подобранного оборудования, кВт", formatRu(totals.electricKw, 2)], kind: "data" },
+    { cells: ["Расход воздуха подобранного оборудования, м³/ч", formatRu(totals.airflowM3h, 0)], kind: "data" },
+    { cells: ["Количество подобранных позиций", String(totals.count)], kind: "data" },
+  ];
+  tables.push({ title: "Сводка по зданию", rows: summaryRows });
+
+  const splitRows: ReportRow[] = [
+    { cells: ["Объект", "Модель", "Каталог / источник", "Q_хол, кВт", "Q_тепл, кВт", "N, кВт", "Шум, дБА", "Статус"], kind: "header" },
+  ];
+  const vrfIndoorRows: ReportRow[] = [
+    { cells: ["Помещение", "Внутренний блок", "Q_хол, кВт", "Q_тепл, кВт", "Статус"], kind: "header" },
+  ];
+  const vrfOutdoorRows: ReportRow[] = [
+    { cells: ["Помещение / система", "Наружный блок", "Q_хол, кВт", "Q_тепл, кВт", "Коэффициент подключения", "Расчётная нагрузка, кВт", "Статус"], kind: "header" },
+  ];
+  const chillerRows: ReportRow[] = [
+    { cells: ["Модель", "Каталог / источник", "Q_хол, кВт", "N, кВт", "EER", "Расход воды, м³/ч", "Статус"], kind: "header" },
+  ];
+  const fanCoilRows: ReportRow[] = [
+    { cells: ["Помещение", "Модель", "Каталог / источник", "Q_хол, кВт", "Q_тепл, кВт", "Расход воды, м³/ч", "Δp, кПа", "Статус"], kind: "header" },
+  ];
+  const curtainRows: ReportRow[] = [
+    { cells: ["Проём", "Модель", "Каталог / источник", "Тип", "Q_тепл, кВт", "L, м³/ч", "Статус"], kind: "header" },
+  ];
+
+  let hasSplit = false;
+  let hasVrf = false;
+  let hasChiller = false;
+  let hasFanCoil = false;
+  let hasCurtain = false;
+
+  for (const sel of items) {
+    if (sel.kind === "split" || sel.kind === "precision" || sel.kind === "multisplit") {
+      hasSplit = true;
+      const it = sel.selected.item;
+      splitRows.push({
+        cells: [
+          sel.targetLabel,
+          `${it.model} (${it.brand})`,
+          `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+          formatRu(it.coolingKw, 2),
+          formatRu(it.heatingKw, 2),
+          formatRu(it.powerCoolingKw, 2),
+          formatRu(it.noiseIndoorDba, 0),
+          sel.selected.ok ? "подобран" : "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    } else if (sel.kind === "vrf") {
+      hasVrf = true;
+      for (const a of sel.assignments) {
+        vrfIndoorRows.push({
+          cells: [
+            a.label,
+            a.indoor ? `${a.indoor.model} (${a.indoor.brand})` : "—",
+            a.indoor ? formatRu(a.indoor.coolingKw, 2) : "—",
+            a.indoor ? formatRu(a.indoor.heatingKw, 2) : "—",
+            a.ok ? "подобран" : `не проходит: ${a.issues[0] ?? ""}`,
+          ],
+          kind: "data",
+        });
+      }
+      if (sel.selectedOutdoor) {
+        const out = sel.selectedOutdoor;
+        vrfOutdoorRows.push({
+          cells: [
+            "VRF-система",
+            `${out.outdoor.model} (${out.outdoor.brand}); ${out.outdoor.catalogName ?? out.outdoor.source}`,
+            formatRu(out.outdoor.coolingKw, 2),
+            formatRu(out.outdoor.heatingKw, 2),
+            out.connectionRatio !== null ? formatRu(out.connectionRatio, 2) : "—",
+            formatRu(out.designCoolingKw, 2),
+            out.ok ? "подобран" : "не проходит проверки",
+          ],
+          kind: "data",
+        });
+      }
+    } else if (sel.kind === "chiller") {
+      hasChiller = true;
+      const it = sel.selected.item;
+      chillerRows.push({
+        cells: [
+          `${it.model} (${it.brand})`,
+          `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+          formatRu(it.coolingKw, 1),
+          formatRu(it.powerCoolingKw, 1),
+          it.eer ? formatRu(it.eer, 2) : "—",
+          formatRu(sel.selected.waterFlowM3h, 2),
+          sel.selected.ok ? "подобран" : "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    } else if (sel.kind === "fanCoil") {
+      hasFanCoil = true;
+      const it = sel.selected.item;
+      fanCoilRows.push({
+        cells: [
+          sel.roomLabel,
+          `${it.model} (${it.brand})`,
+          `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+          formatRu(it.coolingKw, 2),
+          formatRu(it.heatingKw, 2),
+          formatRu(sel.selected.waterFlowM3h, 2),
+          formatRu(sel.selected.pressureDropKPa, 1),
+          sel.selected.ok ? "подобран" : "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    } else if (sel.kind === "curtain") {
+      hasCurtain = true;
+      const it = sel.selected.item;
+      curtainRows.push({
+        cells: [
+          sel.openingLabel,
+          `${it.model} (${it.brand})`,
+          `${it.catalogName ?? "каталог"} / ${it.source} / ${it.date}${it.demo ? " (демо)" : ""}`,
+          it.curtainType === "electric" ? "электрическая" : "водяная",
+          formatRu(it.heatingKw, 1),
+          formatRu(it.airflowM3h, 0),
+          sel.selected.ok ? "подобран" : "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    }
+  }
+
+  if (hasSplit) tables.push({ title: "Сплит-системы, мультисплиты и прецизионные кондиционеры", rows: splitRows });
+  if (hasVrf) {
+    tables.push({ title: "VRF/VRV — внутренние блоки", rows: vrfIndoorRows });
+    tables.push({ title: "VRF/VRV — наружные блоки", rows: vrfOutdoorRows });
+  }
+  if (hasChiller) tables.push({ title: "Чиллеры", rows: chillerRows });
+  if (hasFanCoil) tables.push({ title: "Фанкойлы", rows: fanCoilRows });
+  if (hasCurtain) tables.push({ title: "Воздушно-тепловые завесы", rows: curtainRows });
+
+  const assumptions = [
+    "Подбор оборудования кондиционирования выполнен по встроенному демонстрационному каталогу (характеристики синтетические, не каталог производителя) и/или по загруженным каталогам; источник и дата указаны в таблицах.",
+    "Требуемая холодопроизводительность принимается по полным теплоизбыткам помещений тёплого периода с запасом 5–10 %; теплопроизводительность — по теплопотерям холодного периода; проверены рабочие диапазоны наружных температур, длина трасс и перепад высот.",
+    "Для VRF наружный блок подбирается по сумме нагрузок помещений с коэффициентом одновременности и проверкой коэффициента подключения внутренних блоков; окончательный подбор — по каталогу производителя.",
+    "Расходы воды чиллеров и фанкойлов определены при перепаде температур 5 К (7/12 °C); потери давления фанкойлов пересчитаны квадратично от номинального расхода; гидравлическая увязка контура — отдельная задача.",
+    "Воздушно-тепловые завесы подбираются по геометрии проёма и типу; тепловая мощность подтверждается теплотехническим расчётом.",
+  ];
+
+  const normatives = [
+    "СП 60.13330.2020 «Отопление, вентиляция и кондиционирование воздуха» — кондиционирование, воздушно-тепловые завесы.",
+    "СП 84.13330 «Тепловые сети» / СП 60.13330 — гидравлические параметры тепло-/холодоносителя (справочно).",
+    "Каталоги производителей оборудования кондиционирования и холодоснабжения — источник характеристик (по мере загрузки).",
+  ];
+
+  return { title: "Кондиционирование и холодоснабжение", intro, tables, assumptions, normatives };
 }

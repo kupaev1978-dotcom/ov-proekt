@@ -2,10 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CATALOG_KINDS,
   CATALOG_KIND_LABELS,
+  CURTAIN_MOUNTING_LABELS,
+  CURTAIN_TYPE_LABELS,
   FAN_EXECUTION_LABELS,
   FAN_TYPE_LABELS,
   GRILLE_TYPE_LABELS,
+  INDOOR_UNIT_TYPE_LABELS,
   VALVE_TYPE_LABELS,
+  VRF_COMPONENT_LABELS,
   type CatalogItem,
   type CatalogKind,
   type CatalogRecord,
@@ -102,6 +106,67 @@ function itemSpecs(item: CatalogItem): string {
         `Lном ${formatRu(item.ratedFlowM3h, 0)} м³/ч`,
         `Δp ${formatRu(item.pressureDropPa, 0)} Па`,
         item.noiseReductionDba ? `−${formatRu(item.noiseReductionDba, 0)} дБА` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "split":
+      return [
+        `${INDOOR_UNIT_TYPE_LABELS[item.indoorUnitType]}${item.multiSplit ? ` · мультисплит на ${item.maxIndoorUnits}` : ""}`,
+        `Q_хол ${formatRu(item.coolingKw, 1)} кВт`,
+        `Q_тепл ${formatRu(item.heatingKw, 1)} кВт`,
+        `N ${formatRu(item.powerCoolingKw, 2)} кВт`,
+        item.eer ? `EER ${formatRu(item.eer, 2)}` : "",
+        `L ${formatRu(item.airflowM3h, 0)} м³/ч`,
+        `шум ${formatRu(item.noiseIndoorDba, 0)} дБА`,
+        item.maxPipeLengthM ? `трасса ≤ ${formatRu(item.maxPipeLengthM, 0)} м` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "vrf":
+      return [
+        VRF_COMPONENT_LABELS[item.component],
+        item.indoorUnitType ? INDOOR_UNIT_TYPE_LABELS[item.indoorUnitType] : "",
+        `Q_хол ${formatRu(item.coolingKw, 1)} кВт`,
+        `Q_тепл ${formatRu(item.heatingKw, 1)} кВт`,
+        item.maxIndoorUnits ? `до ${item.maxIndoorUnits} внутр. блоков` : "",
+        item.maxPipeLengthM ? `трасса ≤ ${formatRu(item.maxPipeLengthM, 0)} м` : "",
+        item.maxConnectionRatio ? `K_подкл ≤ ${formatRu(item.maxConnectionRatio, 2)}` : "",
+        item.noiseDba ? `шум ${formatRu(item.noiseDba, 0)} дБА` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "chiller":
+      return [
+        item.compressorType ?? "",
+        `Q_хол ${formatRu(item.coolingKw, 0)} кВт`,
+        item.heatingKw ? `Q_тепл ${formatRu(item.heatingKw, 0)} кВт` : "",
+        `N ${formatRu(item.powerCoolingKw, 1)} кВт`,
+        item.eer ? `EER ${formatRu(item.eer, 2)}` : "",
+        item.waterFlowM3h ? `G_воды ${formatRu(item.waterFlowM3h, 1)} м³/ч` : "",
+        item.minOutdoorTempC !== undefined ? `t_н ${formatRu(item.minOutdoorTempC, 0)}…${formatRu(item.maxOutdoorTempC ?? 0, 0)} °C` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "fanCoil":
+      return [
+        INDOOR_UNIT_TYPE_LABELS[item.fcType],
+        `Q_хол ${formatRu(item.coolingKw, 1)} кВт`,
+        `Q_тепл ${formatRu(item.heatingKw, 1)} кВт`,
+        `L ${formatRu(item.airflowM3h, 0)} м³/ч`,
+        `G_воды ${formatRu(item.waterFlowM3h, 2)} м³/ч`,
+        `Δp ${formatRu(item.waterPressureDropKPa, 1)} кПа`,
+        `шум ${formatRu(item.noiseDba, 0)} дБА`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "curtain":
+      return [
+        CURTAIN_TYPE_LABELS[item.curtainType],
+        CURTAIN_MOUNTING_LABELS[item.mounting],
+        `проём ≤ ${formatRu(item.maxDoorWidthM, 1)}×${formatRu(item.maxDoorHeightM, 1)} м`,
+        `Q_тепл ${formatRu(item.heatingKw, 1)} кВт`,
+        `L ${formatRu(item.airflowM3h, 0)} м³/ч`,
+        item.noiseDba ? `шум ${formatRu(item.noiseDba, 0)} дБА` : "",
       ]
         .filter(Boolean)
         .join(" · ");

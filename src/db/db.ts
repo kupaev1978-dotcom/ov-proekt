@@ -199,7 +199,7 @@ export interface CatalogRow {
 export interface SelectionRow {
   id: string;
   projectId: string;
-  kind: "fan" | "ahu" | "grille";
+  kind: "fan" | "ahu" | "grille" | "split" | "precision" | "multisplit" | "vrf" | "chiller" | "fanCoil" | "curtain";
   systemCode?: string;
   roomId?: string;
   createdAt: string;

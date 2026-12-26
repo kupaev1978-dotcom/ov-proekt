@@ -8,26 +8,39 @@ import { parseXlsxRows } from "../io/xlsx";
 import {
   AHU_SECTION_LABELS,
   CATALOG_KINDS,
+  CURTAIN_MOUNTING_LABELS,
+  CURTAIN_TYPE_LABELS,
   FAN_EXECUTION_LABELS,
   FAN_TYPE_LABELS,
   GRILLE_TYPE_LABELS,
+  INDOOR_UNIT_TYPE_LABELS,
   VALVE_TYPE_LABELS,
+  VRF_COMPONENT_LABELS,
   type AhuItem,
   type AhuSectionKind,
   type AhuSectionSpec,
   type CatalogItem,
   type CatalogKind,
   type CatalogRecord,
+  type ChillerItem,
+  type CurtainItem,
+  type CurtainMounting,
+  type CurtainType,
   type FanCurvePoint,
   type FanExecution,
   type FanItem,
   type FanType,
+  type FanCoilItem,
   type FilterItem,
   type GrilleItem,
   type GrilleType,
+  type IndoorUnitType,
   type SilencerItem,
+  type SplitItem,
   type ValveItem,
   type ValveType,
+  type VrfComponent,
+  type VrfItem,
 } from "./schema";
 import { DEMO_CATALOGS } from "./demo";
 
@@ -178,6 +191,125 @@ const SILENCER_COLUMNS: ColumnDef[] = [
   { key: "date", label: "Дата" },
 ];
 
+const SPLIT_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "indoorUnitType", label: "Тип внутреннего блока" },
+  { key: "multiSplit", label: "Мультисплит (да/нет)" },
+  { key: "maxIndoorUnits", label: "Макс. внутренних блоков, шт." },
+  { key: "coolingKw", label: "Холодопроизводительность, кВт" },
+  { key: "heatingKw", label: "Теплопроизводительность, кВт" },
+  { key: "powerCoolingKw", label: "Потребление при охлаждении, кВт" },
+  { key: "powerHeatingKw", label: "Потребление при обогреве, кВт" },
+  { key: "eer", label: "EER" },
+  { key: "cop", label: "COP" },
+  { key: "airflowM3h", label: "Расход воздуха, м³/ч" },
+  { key: "noiseIndoorDba", label: "Шум внутреннего блока, дБА" },
+  { key: "noiseOutdoorDba", label: "Шум наружного блока, дБА" },
+  { key: "voltageV", label: "Напряжение, В" },
+  { key: "refrigerant", label: "Хладагент" },
+  { key: "maxPipeLengthM", label: "Макс. длина трассы, м" },
+  { key: "maxHeightDiffM", label: "Макс. перепад высот, м" },
+  { key: "outdoorTempMinCoolingC", label: "Мин. температура охлаждения, °C" },
+  { key: "outdoorTempMaxCoolingC", label: "Макс. температура охлаждения, °C" },
+  { key: "outdoorTempMinHeatingC", label: "Мин. температура обогрева, °C" },
+  { key: "maxRoomAreaM2", label: "Макс. площадь помещения, м²" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const VRF_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "component", label: "Компонент (внутренний/наружный)" },
+  { key: "indoorUnitType", label: "Тип внутреннего блока" },
+  { key: "coolingKw", label: "Холодопроизводительность, кВт" },
+  { key: "heatingKw", label: "Теплопроизводительность, кВт" },
+  { key: "powerCoolingKw", label: "Потребление при охлаждении, кВт" },
+  { key: "powerHeatingKw", label: "Потребление при обогреве, кВт" },
+  { key: "eer", label: "EER" },
+  { key: "cop", label: "COP" },
+  { key: "airflowM3h", label: "Расход воздуха, м³/ч" },
+  { key: "noiseDba", label: "Шум, дБА" },
+  { key: "voltageV", label: "Напряжение, В" },
+  { key: "refrigerant", label: "Хладагент" },
+  { key: "maxIndoorUnits", label: "Макс. внутренних блоков, шт." },
+  { key: "maxPipeLengthM", label: "Макс. длина трассы, м" },
+  { key: "maxHeightDiffM", label: "Макс. перепад высот, м" },
+  { key: "outdoorTempMinCoolingC", label: "Мин. температура охлаждения, °C" },
+  { key: "outdoorTempMaxCoolingC", label: "Макс. температура охлаждения, °C" },
+  { key: "outdoorTempMinHeatingC", label: "Мин. температура обогрева, °C" },
+  { key: "maxConnectionRatio", label: "Коэффициент подключения" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const CHILLER_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "compressorType", label: "Тип компрессора" },
+  { key: "refrigerant", label: "Хладагент" },
+  { key: "coolingKw", label: "Холодопроизводительность, кВт" },
+  { key: "heatingKw", label: "Теплопроизводительность, кВт" },
+  { key: "powerCoolingKw", label: "Потребление при охлаждении, кВт" },
+  { key: "powerHeatingKw", label: "Потребление при обогреве, кВт" },
+  { key: "eer", label: "EER" },
+  { key: "cop", label: "COP" },
+  { key: "waterFlowM3h", label: "Расход воды, м³/ч" },
+  { key: "minOutdoorTempC", label: "Мин. температура наружного воздуха, °C" },
+  { key: "maxOutdoorTempC", label: "Макс. температура наружного воздуха, °C" },
+  { key: "voltageV", label: "Напряжение, В" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const FANCOIL_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "fcType", label: "Тип фанкойла" },
+  { key: "coolingKw", label: "Холодопроизводительность, кВт" },
+  { key: "heatingKw", label: "Теплопроизводительность, кВт" },
+  { key: "airflowM3h", label: "Расход воздуха, м³/ч" },
+  { key: "waterFlowM3h", label: "Расход воды, м³/ч" },
+  { key: "waterPressureDropKPa", label: "Сопротивление по воде, кПа" },
+  { key: "noiseDba", label: "Шум, дБА" },
+  { key: "powerKw", label: "Потребление электроэнергии, кВт" },
+  { key: "voltageV", label: "Напряжение, В" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const CURTAIN_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "curtainType", label: "Тип завесы" },
+  { key: "mounting", label: "Установка" },
+  { key: "maxDoorWidthM", label: "Макс. ширина проёма, м" },
+  { key: "maxDoorHeightM", label: "Макс. высота проёма, м" },
+  { key: "airflowM3h", label: "Расход воздуха, м³/ч" },
+  { key: "heatingKw", label: "Тепловая мощность, кВт" },
+  { key: "fanPowerKw", label: "Мощность вентилятора, кВт" },
+  { key: "noiseDba", label: "Шум, дБА" },
+  { key: "voltageV", label: "Напряжение, В" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
 export function catalogColumns(kind: CatalogKind): ColumnDef[] {
   switch (kind) {
     case "fans":
@@ -192,6 +324,16 @@ export function catalogColumns(kind: CatalogKind): ColumnDef[] {
       return FILTER_COLUMNS;
     case "silencers":
       return SILENCER_COLUMNS;
+    case "splits":
+      return SPLIT_COLUMNS;
+    case "vrf":
+      return VRF_COLUMNS;
+    case "chillers":
+      return CHILLER_COLUMNS;
+    case "fanCoils":
+      return FANCOIL_COLUMNS;
+    case "curtains":
+      return CURTAIN_COLUMNS;
   }
 }
 
@@ -281,6 +423,46 @@ function parseSilencerShape(v: string | undefined): "round" | "rect" | null {
   if (s.includes("круг") || s === "round") return "round";
   if (s.includes("прямоуг") || s === "rect") return "rect";
   return null;
+}
+
+function parseIndoorUnitType(v: string | undefined): IndoorUnitType | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("настен") || s === "wall") return "wall";
+  if (s.includes("каналь") || s === "duct") return "duct";
+  if (s.includes("кассет") || s === "cassette") return "cassette";
+  if (s.includes("напольн") || s.includes("потолоч") || s === "floorceiling") return "floorCeiling";
+  if (s.includes("прецизион") || s === "precision") return "precision";
+  return null;
+}
+
+function parseVrfComponent(v: string | undefined): VrfComponent | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("внутрен") || s === "indoor") return "indoor";
+  if (s.includes("наружн") || s === "outdoor") return "outdoor";
+  return null;
+}
+
+function parseCurtainType(v: string | undefined): CurtainType | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("электр") || s === "electric") return "electric";
+  if (s.includes("водян") || s === "water") return "water";
+  return null;
+}
+
+function parseMounting(v: string | undefined): CurtainMounting | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("горизонт") || s === "horizontal") return "horizontal";
+  if (s.includes("вертикал") || s === "vertical") return "vertical";
+  return null;
+}
+
+function parseBool(v: string | undefined): boolean {
+  const s = norm(v ?? "");
+  return s === "да" || s === "true" || s === "1" || s === "yes";
 }
 
 function parseCurve(v: string): FanCurvePoint[] {
@@ -430,6 +612,95 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem): Record<stri
         pressureDropPa: numOut(item.pressureDropPa),
         noiseReductionDba: numOut(item.noiseReductionDba),
         maxVelocityMs: numOut(item.maxVelocityMs),
+      };
+    case "split":
+      return {
+        ...base,
+        indoorUnitType: INDOOR_UNIT_TYPE_LABELS[item.indoorUnitType],
+        multiSplit: item.multiSplit ? "да" : "нет",
+        maxIndoorUnits: numOut(item.maxIndoorUnits),
+        coolingKw: numOut(item.coolingKw),
+        heatingKw: numOut(item.heatingKw),
+        powerCoolingKw: numOut(item.powerCoolingKw),
+        powerHeatingKw: numOut(item.powerHeatingKw),
+        eer: numOut(item.eer),
+        cop: numOut(item.cop),
+        airflowM3h: numOut(item.airflowM3h),
+        noiseIndoorDba: numOut(item.noiseIndoorDba),
+        noiseOutdoorDba: numOut(item.noiseOutdoorDba),
+        voltageV: numOut(item.voltageV),
+        refrigerant: item.refrigerant ?? "",
+        maxPipeLengthM: numOut(item.maxPipeLengthM),
+        maxHeightDiffM: numOut(item.maxHeightDiffM),
+        outdoorTempMinCoolingC: numOut(item.outdoorTempMinCoolingC),
+        outdoorTempMaxCoolingC: numOut(item.outdoorTempMaxCoolingC),
+        outdoorTempMinHeatingC: numOut(item.outdoorTempMinHeatingC),
+        maxRoomAreaM2: numOut(item.maxRoomAreaM2),
+      };
+    case "vrf":
+      return {
+        ...base,
+        component: VRF_COMPONENT_LABELS[item.component],
+        indoorUnitType: item.indoorUnitType ? INDOOR_UNIT_TYPE_LABELS[item.indoorUnitType] : "",
+        coolingKw: numOut(item.coolingKw),
+        heatingKw: numOut(item.heatingKw),
+        powerCoolingKw: numOut(item.powerCoolingKw),
+        powerHeatingKw: numOut(item.powerHeatingKw),
+        eer: numOut(item.eer),
+        cop: numOut(item.cop),
+        airflowM3h: numOut(item.airflowM3h),
+        noiseDba: numOut(item.noiseDba),
+        voltageV: numOut(item.voltageV),
+        refrigerant: item.refrigerant ?? "",
+        maxIndoorUnits: numOut(item.maxIndoorUnits),
+        maxPipeLengthM: numOut(item.maxPipeLengthM),
+        maxHeightDiffM: numOut(item.maxHeightDiffM),
+        outdoorTempMinCoolingC: numOut(item.outdoorTempMinCoolingC),
+        outdoorTempMaxCoolingC: numOut(item.outdoorTempMaxCoolingC),
+        outdoorTempMinHeatingC: numOut(item.outdoorTempMinHeatingC),
+        maxConnectionRatio: numOut(item.maxConnectionRatio),
+      };
+    case "chiller":
+      return {
+        ...base,
+        compressorType: item.compressorType ?? "",
+        refrigerant: item.refrigerant ?? "",
+        coolingKw: numOut(item.coolingKw),
+        heatingKw: numOut(item.heatingKw),
+        powerCoolingKw: numOut(item.powerCoolingKw),
+        powerHeatingKw: numOut(item.powerHeatingKw),
+        eer: numOut(item.eer),
+        cop: numOut(item.cop),
+        waterFlowM3h: numOut(item.waterFlowM3h),
+        minOutdoorTempC: numOut(item.minOutdoorTempC),
+        maxOutdoorTempC: numOut(item.maxOutdoorTempC),
+        voltageV: numOut(item.voltageV),
+      };
+    case "fanCoil":
+      return {
+        ...base,
+        fcType: INDOOR_UNIT_TYPE_LABELS[item.fcType],
+        coolingKw: numOut(item.coolingKw),
+        heatingKw: numOut(item.heatingKw),
+        airflowM3h: numOut(item.airflowM3h),
+        waterFlowM3h: numOut(item.waterFlowM3h),
+        waterPressureDropKPa: numOut(item.waterPressureDropKPa),
+        noiseDba: numOut(item.noiseDba),
+        powerKw: numOut(item.powerKw),
+        voltageV: numOut(item.voltageV),
+      };
+    case "curtain":
+      return {
+        ...base,
+        curtainType: CURTAIN_TYPE_LABELS[item.curtainType],
+        mounting: CURTAIN_MOUNTING_LABELS[item.mounting],
+        maxDoorWidthM: numOut(item.maxDoorWidthM),
+        maxDoorHeightM: numOut(item.maxDoorHeightM),
+        airflowM3h: numOut(item.airflowM3h),
+        heatingKw: numOut(item.heatingKw),
+        fanPowerKw: numOut(item.fanPowerKw),
+        noiseDba: numOut(item.noiseDba),
+        voltageV: numOut(item.voltageV),
       };
   }
   return base;
@@ -695,6 +966,206 @@ function buildSilencerFromRecord(rec: Record<string, string>, defaults: BuildDef
   };
 }
 
+function buildSplitFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): SplitItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const coolingKw = parseNum(rec.coolingKw);
+  const powerCoolingKw = parseNum(rec.powerCoolingKw);
+  if (coolingKw === null || coolingKw <= 0 || powerCoolingKw === null || powerCoolingKw <= 0) {
+    issues.push(`${label} (${common.model}): нужны холодопроизводительность и потребление при охлаждении — строка пропущена.`);
+    return null;
+  }
+  const indoorUnitType = parseIndoorUnitType(rec.indoorUnitType) ?? "wall";
+  if ((rec.indoorUnitType ?? "").trim() && !parseIndoorUnitType(rec.indoorUnitType)) {
+    issues.push(`${label} (${common.model}): неизвестный тип внутреннего блока «${rec.indoorUnitType}» — принят настенный.`);
+  }
+  const multiSplit = parseBool(rec.multiSplit);
+  const heatingKw = parseNum(rec.heatingKw) ?? 0;
+  const airflowM3h = parseNum(rec.airflowM3h) ?? 0;
+  return {
+    id: newId(),
+    kind: "split",
+    ...common,
+    indoorUnitType,
+    multiSplit,
+    maxIndoorUnits: parseNum(rec.maxIndoorUnits) ?? (multiSplit ? 4 : 1),
+    coolingKw,
+    heatingKw,
+    powerCoolingKw,
+    powerHeatingKw: parseNum(rec.powerHeatingKw) ?? undefined,
+    eer: parseNum(rec.eer) ?? undefined,
+    cop: parseNum(rec.cop) ?? undefined,
+    airflowM3h,
+    noiseIndoorDba: parseNum(rec.noiseIndoorDba) ?? 40,
+    noiseOutdoorDba: parseNum(rec.noiseOutdoorDba) ?? undefined,
+    voltageV: parseNum(rec.voltageV) ?? undefined,
+    refrigerant: (rec.refrigerant ?? "").trim() || undefined,
+    maxPipeLengthM: parseNum(rec.maxPipeLengthM) ?? undefined,
+    maxHeightDiffM: parseNum(rec.maxHeightDiffM) ?? undefined,
+    outdoorTempMinCoolingC: parseNum(rec.outdoorTempMinCoolingC) ?? undefined,
+    outdoorTempMaxCoolingC: parseNum(rec.outdoorTempMaxCoolingC) ?? undefined,
+    outdoorTempMinHeatingC: parseNum(rec.outdoorTempMinHeatingC) ?? undefined,
+    maxRoomAreaM2: parseNum(rec.maxRoomAreaM2) ?? undefined,
+  };
+}
+
+function buildVrfFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): VrfItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const component = parseVrfComponent(rec.component);
+  if (!component) {
+    issues.push(`${label} (${common.model}): не указан компонент (внутренний/наружный блок) — строка пропущена.`);
+    return null;
+  }
+  const coolingKw = parseNum(rec.coolingKw);
+  if (coolingKw === null || coolingKw <= 0) {
+    issues.push(`${label} (${common.model}): не указана холодопроизводительность — строка пропущена.`);
+    return null;
+  }
+  const indoorUnitType = component === "indoor" ? parseIndoorUnitType(rec.indoorUnitType) ?? "wall" : undefined;
+  return {
+    id: newId(),
+    kind: "vrf",
+    ...common,
+    component,
+    indoorUnitType,
+    coolingKw,
+    heatingKw: parseNum(rec.heatingKw) ?? 0,
+    powerCoolingKw: parseNum(rec.powerCoolingKw) ?? undefined,
+    powerHeatingKw: parseNum(rec.powerHeatingKw) ?? undefined,
+    eer: parseNum(rec.eer) ?? undefined,
+    cop: parseNum(rec.cop) ?? undefined,
+    airflowM3h: parseNum(rec.airflowM3h) ?? undefined,
+    noiseDba: parseNum(rec.noiseDba) ?? undefined,
+    voltageV: parseNum(rec.voltageV) ?? undefined,
+    refrigerant: (rec.refrigerant ?? "").trim() || undefined,
+    maxIndoorUnits: parseNum(rec.maxIndoorUnits) ?? undefined,
+    maxPipeLengthM: parseNum(rec.maxPipeLengthM) ?? undefined,
+    maxHeightDiffM: parseNum(rec.maxHeightDiffM) ?? undefined,
+    outdoorTempMinCoolingC: parseNum(rec.outdoorTempMinCoolingC) ?? undefined,
+    outdoorTempMaxCoolingC: parseNum(rec.outdoorTempMaxCoolingC) ?? undefined,
+    outdoorTempMinHeatingC: parseNum(rec.outdoorTempMinHeatingC) ?? undefined,
+    maxConnectionRatio: parseNum(rec.maxConnectionRatio) ?? undefined,
+  };
+}
+
+function buildChillerFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): ChillerItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const coolingKw = parseNum(rec.coolingKw);
+  const powerCoolingKw = parseNum(rec.powerCoolingKw);
+  if (coolingKw === null || coolingKw <= 0 || powerCoolingKw === null || powerCoolingKw <= 0) {
+    issues.push(`${label} (${common.model}): нужны холодопроизводительность и потребление при охлаждении — строка пропущена.`);
+    return null;
+  }
+  return {
+    id: newId(),
+    kind: "chiller",
+    ...common,
+    compressorType: (rec.compressorType ?? "").trim() || undefined,
+    refrigerant: (rec.refrigerant ?? "").trim() || undefined,
+    coolingKw,
+    heatingKw: parseNum(rec.heatingKw) ?? undefined,
+    powerCoolingKw,
+    powerHeatingKw: parseNum(rec.powerHeatingKw) ?? undefined,
+    eer: parseNum(rec.eer) ?? undefined,
+    cop: parseNum(rec.cop) ?? undefined,
+    waterFlowM3h: parseNum(rec.waterFlowM3h) ?? undefined,
+    minOutdoorTempC: parseNum(rec.minOutdoorTempC) ?? undefined,
+    maxOutdoorTempC: parseNum(rec.maxOutdoorTempC) ?? undefined,
+    voltageV: parseNum(rec.voltageV) ?? undefined,
+  };
+}
+
+function buildFanCoilFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): FanCoilItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const fcTypeRaw = parseIndoorUnitType(rec.fcType);
+  if (!fcTypeRaw || fcTypeRaw === "precision") {
+    issues.push(`${label} (${common.model}): не указан или неизвестен тип фанкойла (настенный, канальный, кассетный, напольно-потолочный) — строка пропущена.`);
+    return null;
+  }
+  const coolingKw = parseNum(rec.coolingKw);
+  const heatingKw = parseNum(rec.heatingKw);
+  const airflowM3h = parseNum(rec.airflowM3h);
+  const waterFlowM3h = parseNum(rec.waterFlowM3h);
+  const pressure = parseNum(rec.waterPressureDropKPa);
+  if (
+    coolingKw === null || coolingKw <= 0 ||
+    heatingKw === null ||
+    airflowM3h === null || airflowM3h <= 0 ||
+    waterFlowM3h === null || waterFlowM3h <= 0 ||
+    pressure === null || pressure < 0
+  ) {
+    issues.push(`${label} (${common.model}): нужны холодо- и теплопроизводительность, расход воздуха, расход воды и сопротивление по воде — строка пропущена.`);
+    return null;
+  }
+  return {
+    id: newId(),
+    kind: "fanCoil",
+    ...common,
+    fcType: fcTypeRaw,
+    coolingKw,
+    heatingKw,
+    airflowM3h,
+    waterFlowM3h,
+    waterPressureDropKPa: pressure,
+    noiseDba: parseNum(rec.noiseDba) ?? 40,
+    powerKw: parseNum(rec.powerKw) ?? undefined,
+    voltageV: parseNum(rec.voltageV) ?? undefined,
+  };
+}
+
+function buildCurtainFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): CurtainItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const curtainType = parseCurtainType(rec.curtainType);
+  const mounting = parseMounting(rec.mounting) ?? "horizontal";
+  const maxDoorWidthM = parseNum(rec.maxDoorWidthM);
+  const maxDoorHeightM = parseNum(rec.maxDoorHeightM);
+  const airflowM3h = parseNum(rec.airflowM3h);
+  const heatingKw = parseNum(rec.heatingKw);
+  if (
+    !curtainType ||
+    maxDoorWidthM === null || maxDoorWidthM <= 0 ||
+    maxDoorHeightM === null || maxDoorHeightM <= 0 ||
+    airflowM3h === null || airflowM3h <= 0 ||
+    heatingKw === null || heatingKw <= 0
+  ) {
+    issues.push(`${label} (${common.model}): нужны тип завесы, размеры проёма, расход воздуха и тепловая мощность — строка пропущена.`);
+    return null;
+  }
+  return {
+    id: newId(),
+    kind: "curtain",
+    ...common,
+    curtainType,
+    mounting,
+    maxDoorWidthM,
+    maxDoorHeightM,
+    airflowM3h,
+    heatingKw,
+    fanPowerKw: parseNum(rec.fanPowerKw) ?? undefined,
+    noiseDba: parseNum(rec.noiseDba) ?? undefined,
+    voltageV: parseNum(rec.voltageV) ?? undefined,
+  };
+}
+
 function buildItemFromRecord(
   kind: CatalogKind,
   rec: Record<string, string>,
@@ -715,6 +1186,16 @@ function buildItemFromRecord(
       return buildFilterFromRecord(rec, defaults, label, issues);
     case "silencers":
       return buildSilencerFromRecord(rec, defaults, label, issues);
+    case "splits":
+      return buildSplitFromRecord(rec, defaults, label, issues);
+    case "vrf":
+      return buildVrfFromRecord(rec, defaults, label, issues);
+    case "chillers":
+      return buildChillerFromRecord(rec, defaults, label, issues);
+    case "fanCoils":
+      return buildFanCoilFromRecord(rec, defaults, label, issues);
+    case "curtains":
+      return buildCurtainFromRecord(rec, defaults, label, issues);
   }
 }
 

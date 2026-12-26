@@ -9,6 +9,9 @@ import type {
   AhuSectionKind,
   AhuSectionSpec,
   CatalogRecord,
+  ChillerItem,
+  CurtainItem,
+  FanCoilItem,
   FanCurvePoint,
   FanExecution,
   FanItem,
@@ -16,7 +19,9 @@ import type {
   FilterItem,
   GrilleItem,
   SilencerItem,
+  SplitItem,
   ValveItem,
+  VrfItem,
 } from "./schema";
 import {
   AHU_SECTION_LABELS,
@@ -616,6 +621,437 @@ function buildSilencers(): SilencerItem[] {
   return items;
 }
 
+// --- Кондиционирование и холодоснабжение --------------------------------------
+
+function buildSplits(): SplitItem[] {
+  const items: SplitItem[] = [];
+  let n = 0;
+  const add = (v: Omit<SplitItem, "id" | "kind" | "brand" | "source" | "date" | "demo">) => {
+    items.push({
+      id: `demo-split-${++n}`,
+      kind: "split",
+      brand: BRAND,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      notes: v.notes ?? "Демонстрационная позиция: характеристики синтетические, не каталог производителя.",
+      ...v,
+    });
+  };
+
+  for (const q of [2.0, 2.5, 3.5, 5.0, 7.0]) {
+    const idx = [2.0, 2.5, 3.5, 5.0, 7.0].indexOf(q);
+    const heatingKw = krub(q * 1.15, 1);
+    const powerCoolingKw = krub(q / 3.4, 2);
+    const powerHeatingKw = krub(heatingKw / 3.6, 2);
+    add({
+      model: `ДЕМО-СН-${Math.round(q * 10)}`,
+      name: `Сплит-система настенная ДЕМО-СН-${Math.round(q * 10)}`,
+      indoorUnitType: "wall",
+      multiSplit: false,
+      maxIndoorUnits: 1,
+      coolingKw: q,
+      heatingKw,
+      powerCoolingKw,
+      powerHeatingKw,
+      eer: krub(q / powerCoolingKw, 2),
+      cop: krub(heatingKw / powerHeatingKw, 2),
+      airflowM3h: Math.round(q * 170),
+      noiseIndoorDba: 32 + idx * 2,
+      noiseOutdoorDba: 48 + idx * 2,
+      voltageV: 220,
+      refrigerant: "R32",
+      maxPipeLengthM: 15 + idx * 2,
+      maxHeightDiffM: 8 + idx,
+      outdoorTempMinCoolingC: -10,
+      outdoorTempMaxCoolingC: 46,
+      outdoorTempMinHeatingC: idx >= 3 ? -25 : -15,
+      maxRoomAreaM2: Math.round(q * 10),
+      widthMm: 800 + idx * 40,
+      heightMm: 290,
+      depthMm: 220,
+      massKg: 9 + idx * 2,
+      priceRub: Math.round(42000 + q * 9000),
+    });
+  }
+  for (const q of [3.5, 5.0, 7.0, 10.0]) {
+    const idx = [3.5, 5.0, 7.0, 10.0].indexOf(q);
+    const heatingKw = krub(q * 1.15, 1);
+    const powerCoolingKw = krub(q / 3.1, 2);
+    add({
+      model: `ДЕМО-СК-${Math.round(q * 10)}`,
+      name: `Сплит-система канальная ДЕМО-СК-${Math.round(q * 10)}`,
+      indoorUnitType: "duct",
+      multiSplit: false,
+      maxIndoorUnits: 1,
+      coolingKw: q,
+      heatingKw,
+      powerCoolingKw,
+      powerHeatingKw: krub(heatingKw / 3.3, 2),
+      eer: krub(q / powerCoolingKw, 2),
+      cop: krub(heatingKw / (heatingKw / 3.3), 2),
+      airflowM3h: Math.round(q * 200),
+      noiseIndoorDba: 38 + idx * 2,
+      noiseOutdoorDba: 50 + idx * 2,
+      voltageV: 380,
+      refrigerant: "R410A",
+      maxPipeLengthM: 30,
+      maxHeightDiffM: 10,
+      outdoorTempMinCoolingC: -15,
+      outdoorTempMaxCoolingC: 48,
+      outdoorTempMinHeatingC: -20,
+      widthMm: 900 + idx * 80,
+      heightMm: 300,
+      depthMm: 700,
+      massKg: 25 + idx * 6,
+      priceRub: Math.round(68000 + q * 12000),
+    });
+  }
+  for (const q of [3.5, 5.0, 7.0, 10.0]) {
+    const idx = [3.5, 5.0, 7.0, 10.0].indexOf(q);
+    const heatingKw = krub(q * 1.15, 1);
+    const powerCoolingKw = krub(q / 3.2, 2);
+    add({
+      model: `ДЕМО-СС-${Math.round(q * 10)}`,
+      name: `Сплит-система кассетная ДЕМО-СС-${Math.round(q * 10)}`,
+      indoorUnitType: "cassette",
+      multiSplit: false,
+      maxIndoorUnits: 1,
+      coolingKw: q,
+      heatingKw,
+      powerCoolingKw,
+      powerHeatingKw: krub(heatingKw / 3.4, 2),
+      eer: krub(q / powerCoolingKw, 2),
+      cop: krub(heatingKw / (heatingKw / 3.4), 2),
+      airflowM3h: Math.round(q * 180),
+      noiseIndoorDba: 36 + idx * 2,
+      noiseOutdoorDba: 50 + idx * 2,
+      voltageV: 380,
+      refrigerant: "R410A",
+      maxPipeLengthM: 25,
+      maxHeightDiffM: 10,
+      outdoorTempMinCoolingC: -10,
+      outdoorTempMaxCoolingC: 46,
+      outdoorTempMinHeatingC: -15,
+      widthMm: 840,
+      heightMm: 260,
+      depthMm: 840,
+      massKg: 22 + idx * 4,
+      priceRub: Math.round(64000 + q * 11000),
+    });
+  }
+  for (const q of [5.0, 7.0]) {
+    const heatingKw = krub(q * 1.15, 1);
+    const powerCoolingKw = krub(q / 3.0, 2);
+    add({
+      model: `ДЕМО-СП-${Math.round(q * 10)}`,
+      name: `Сплит-система напольно-потолочная ДЕМО-СП-${Math.round(q * 10)}`,
+      indoorUnitType: "floorCeiling",
+      multiSplit: false,
+      maxIndoorUnits: 1,
+      coolingKw: q,
+      heatingKw,
+      powerCoolingKw,
+      powerHeatingKw: krub(heatingKw / 3.2, 2),
+      eer: krub(q / powerCoolingKw, 2),
+      cop: krub(heatingKw / (heatingKw / 3.2), 2),
+      airflowM3h: Math.round(q * 190),
+      noiseIndoorDba: q >= 7 ? 42 : 40,
+      noiseOutdoorDba: 52,
+      voltageV: 380,
+      refrigerant: "R410A",
+      maxPipeLengthM: 25,
+      maxHeightDiffM: 10,
+      outdoorTempMinCoolingC: -10,
+      outdoorTempMaxCoolingC: 46,
+      outdoorTempMinHeatingC: -15,
+      priceRub: Math.round(60000 + q * 10000),
+    });
+  }
+  for (const q of [5.0, 7.0, 10.0, 15.0, 20.0]) {
+    const powerCoolingKw = krub(q / 3.0, 2);
+    add({
+      model: `ДЕМО-ПР-${Math.round(q * 10)}`,
+      name: `Кондиционер прецизионный ДЕМО-ПР-${Math.round(q * 10)}`,
+      indoorUnitType: "precision",
+      multiSplit: false,
+      maxIndoorUnits: 1,
+      coolingKw: q,
+      heatingKw: 0,
+      powerCoolingKw,
+      eer: krub(q / powerCoolingKw, 2),
+      airflowM3h: Math.round(q * 250),
+      noiseIndoorDba: Math.round(46 + q * 0.4),
+      voltageV: 380,
+      refrigerant: "R410A",
+      maxPipeLengthM: 30,
+      maxHeightDiffM: 15,
+      outdoorTempMinCoolingC: -40,
+      outdoorTempMaxCoolingC: 50,
+      widthMm: 900,
+      heightMm: 1900,
+      depthMm: 700,
+      massKg: 120 + q * 5,
+      priceRub: Math.round(180000 + q * 24000),
+    });
+  }
+  for (const [q, units] of [
+    [5.0, 2],
+    [7.0, 3],
+    [10.0, 4],
+    [12.0, 5],
+  ] as [number, number][]) {
+    const heatingKw = krub(q * 1.1, 1);
+    const powerCoolingKw = krub(q / 3.2, 2);
+    add({
+      model: `ДЕМО-МС-${Math.round(q * 10)}`,
+      name: `Мультисплит-система ДЕМО-МС-${Math.round(q * 10)} (до ${units} внутренних блоков)`,
+      indoorUnitType: "wall",
+      multiSplit: true,
+      maxIndoorUnits: units,
+      coolingKw: q,
+      heatingKw,
+      powerCoolingKw,
+      powerHeatingKw: krub(heatingKw / 3.4, 2),
+      eer: krub(q / powerCoolingKw, 2),
+      cop: krub(heatingKw / (heatingKw / 3.4), 2),
+      airflowM3h: Math.round(q * 110),
+      noiseIndoorDba: 36,
+      noiseOutdoorDba: 52,
+      voltageV: 380,
+      refrigerant: "R32",
+      maxPipeLengthM: 30,
+      maxHeightDiffM: 12,
+      outdoorTempMinCoolingC: -15,
+      outdoorTempMaxCoolingC: 46,
+      outdoorTempMinHeatingC: -20,
+      priceRub: Math.round(90000 + q * 14000),
+      notes: "Демонстрационная позиция: наружный блок мультисплита; внутренние блоки подбираются по помещениям.",
+    });
+  }
+  return items;
+}
+
+function buildVrf(): VrfItem[] {
+  const items: VrfItem[] = [];
+  let n = 0;
+  const add = (v: Omit<VrfItem, "id" | "kind" | "brand" | "source" | "date" | "demo">) => {
+    items.push({
+      id: `demo-vrf-${++n}`,
+      kind: "vrf",
+      brand: BRAND,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      notes: v.notes ?? "Демонстрационная позиция: характеристики синтетические, не каталог производителя.",
+      ...v,
+    });
+  };
+
+  const indoorTypes: { type: "wall" | "duct" | "cassette" | "floorCeiling"; values: [number, number][] }[] = [
+    { type: "wall", values: [[2.2, 400], [2.8, 480], [3.6, 560], [4.5, 680], [5.6, 800]] },
+    { type: "cassette", values: [[2.8, 520], [3.6, 620], [5.6, 900], [7.1, 1050]] },
+    { type: "duct", values: [[3.6, 700], [5.6, 950], [9.0, 1500], [11.2, 1800]] },
+    { type: "floorCeiling", values: [[5.6, 850], [7.1, 980], [9.0, 1200]] },
+  ];
+  for (const t of indoorTypes) {
+    for (const [q, airflow] of t.values) {
+      add({
+        component: "indoor",
+        indoorUnitType: t.type,
+        model: `ДЕМО-VRF-В-${t.type === "wall" ? "Н" : t.type === "duct" ? "К" : t.type === "cassette" ? "С" : "П"}-${Math.round(q * 10)}`,
+        name: `Внутренний блок VRF ${t.type} ДЕМО-VRF-В-${Math.round(q * 10)}`,
+        coolingKw: q,
+        heatingKw: krub(q * 1.12, 1),
+        powerCoolingKw: krub(q / 3.6, 2),
+        airflowM3h: airflow,
+        noiseDba: t.type === "duct" ? 38 : 30 + Math.round(q),
+        voltageV: 220,
+      });
+    }
+  }
+  const outdoorFlows: [number, number, number][] = [
+    [8, 8, 150],
+    [10, 10, 160],
+    [12.5, 12, 170],
+    [14, 14, 180],
+    [16, 16, 180],
+    [20, 20, 190],
+    [25, 24, 200],
+    [30, 28, 200],
+  ];
+  for (const [q, maxUnits, pipe] of outdoorFlows) {
+    add({
+      component: "outdoor",
+      model: `ДЕМО-VRF-Н-${Math.round(q * 10)}`,
+      name: `Наружный блок VRF ДЕМО-VRF-Н-${Math.round(q * 10)}`,
+      coolingKw: q,
+      heatingKw: krub(q * 1.15, 1),
+      powerCoolingKw: krub(q / 3.4, 2),
+      powerHeatingKw: krub(q / 3.2, 2),
+      eer: krub(q / (q / 3.4), 2),
+      cop: 3.2,
+      noiseDba: 55 + Math.round(q / 5),
+      voltageV: 380,
+      refrigerant: "R410A",
+      maxIndoorUnits: maxUnits,
+      maxPipeLengthM: pipe,
+      maxHeightDiffM: 50,
+      outdoorTempMinCoolingC: -15,
+      outdoorTempMaxCoolingC: 46,
+      outdoorTempMinHeatingC: -20,
+      maxConnectionRatio: 1.3,
+      widthMm: 1100,
+      heightMm: 1600,
+      depthMm: 750,
+      massKg: 180 + q * 6,
+      priceRub: Math.round(240000 + q * 20000),
+    });
+  }
+  return items;
+}
+
+function buildChillers(): ChillerItem[] {
+  const flows: [number, string, number, boolean][] = [
+    [60, "спиральный", 55, false],
+    [100, "спиральный", 85, false],
+    [150, "винтовой", 120, false],
+    [220, "винтовой", 175, true],
+    [300, "винтовой", 240, true],
+    [400, "винтовой", 330, false],
+  ];
+  return flows.map(([q, compressor, mass, heatPump], i) => {
+    const power = krub(q / 2.9, 1);
+    return {
+      id: `demo-chiller-${i + 1}`,
+      kind: "chiller",
+      brand: BRAND,
+      model: `ДЕМО-Ч-${q}`,
+      name: `Чиллер воздушный ДЕМО-Ч-${q} (${compressor})`,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      priceRub: Math.round(850000 + q * 8500),
+      compressorType: compressor,
+      refrigerant: "R410A",
+      coolingKw: q,
+      heatingKw: heatPump ? krub(q * 0.9, 1) : undefined,
+      powerCoolingKw: power,
+      powerHeatingKw: heatPump ? krub((q * 0.9) / 3.0, 1) : undefined,
+      eer: 2.9,
+      cop: heatPump ? 3.0 : undefined,
+      waterFlowM3h: krub((q / (4.186 * 5)) * 3.6, 2),
+      minOutdoorTempC: -20,
+      maxOutdoorTempC: 45,
+      voltageV: 380,
+      widthMm: 1200 + i * 200,
+      heightMm: 1600 + i * 150,
+      depthMm: 900,
+      massKg: mass,
+      notes: "Демонстрационная позиция: характеристики синтетические, не каталог производителя.",
+    };
+  });
+}
+
+function buildFanCoils(): FanCoilItem[] {
+  const items: FanCoilItem[] = [];
+  let n = 0;
+  const groups: { type: "wall" | "duct" | "cassette"; values: number[] }[] = [
+    { type: "wall", values: [2.0, 2.5, 3.5] },
+    { type: "duct", values: [3.5, 5.0, 7.0, 10.0] },
+    { type: "cassette", values: [2.5, 3.5, 5.0, 7.0] },
+  ];
+  for (const g of groups) {
+    for (const q of g.values) {
+      const waterFlow = krub((q / (4.186 * 5)) * 3.6, 2);
+      items.push({
+        id: `demo-fancoil-${++n}`,
+        kind: "fanCoil",
+        brand: BRAND,
+        model: `ДЕМО-ФК-${g.type === "wall" ? "Н" : g.type === "duct" ? "К" : "С"}-${Math.round(q * 10)}`,
+        name: `Фанкойл ${g.type === "wall" ? "настенный" : g.type === "duct" ? "канальный" : "кассетный"} ДЕМО-ФК-${Math.round(q * 10)}`,
+        source: DEMO_SOURCE,
+        date: DEMO_DATE,
+        demo: true,
+        fcType: g.type,
+        coolingKw: q,
+        heatingKw: krub(q * 1.25, 1),
+        airflowM3h: Math.round(q * 150),
+        waterFlowM3h: waterFlow,
+        waterPressureDropKPa: 18 + n,
+        noiseDba: g.type === "duct" ? 40 : 32 + Math.round(q),
+        powerKw: krub(q * 0.035, 2),
+        voltageV: 220,
+        priceRub: Math.round(22000 + q * 6500),
+        notes: "Демонстрационная позиция: характеристики синтетические, не каталог производителя.",
+      });
+    }
+  }
+  return items;
+}
+
+function buildCurtains(): CurtainItem[] {
+  const items: CurtainItem[] = [];
+  let n = 0;
+  const add = (v: Omit<CurtainItem, "id" | "kind" | "brand" | "source" | "date" | "demo">) => {
+    items.push({
+      id: `demo-curtain-${++n}`,
+      kind: "curtain",
+      brand: BRAND,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      notes: "Демонстрационная позиция: характеристики синтетические, не каталог производителя.",
+      ...v,
+    });
+  };
+  const electric: [number, number, number, number][] = [
+    [1.0, 2.2, 3.0, 1500],
+    [1.5, 2.5, 4.5, 2200],
+    [2.0, 2.5, 6.0, 3000],
+    [2.5, 3.0, 7.5, 3600],
+  ];
+  for (const [w, h, kw, flow] of electric) {
+    add({
+      model: `ДЕМО-ЗЭ-${Math.round(w * 10)}`,
+      name: `Завеса воздушно-тепловая электрическая ДЕМО-ЗЭ-${Math.round(w * 10)}`,
+      curtainType: "electric",
+      mounting: "horizontal",
+      maxDoorWidthM: w,
+      maxDoorHeightM: h,
+      airflowM3h: flow,
+      heatingKw: kw,
+      fanPowerKw: krub(0.1 + kw * 0.04, 2),
+      noiseDba: 50 + Math.round(w * 2),
+      voltageV: 380,
+      priceRub: Math.round(30000 + kw * 5000),
+    });
+  }
+  const water: [number, number, number, number][] = [
+    [1.5, 2.5, 8.0, 2500],
+    [2.0, 3.0, 12.0, 3500],
+    [2.5, 3.0, 16.0, 4500],
+    [3.0, 3.5, 20.0, 5500],
+  ];
+  for (const [w, h, kw, flow] of water) {
+    add({
+      model: `ДЕМО-ЗВ-${Math.round(w * 10)}`,
+      name: `Завеса воздушно-тепловая водяная ДЕМО-ЗВ-${Math.round(w * 10)}`,
+      curtainType: "water",
+      mounting: "horizontal",
+      maxDoorWidthM: w,
+      maxDoorHeightM: h,
+      airflowM3h: flow,
+      heatingKw: kw,
+      fanPowerKw: krub(0.15 + kw * 0.02, 2),
+      noiseDba: 52 + Math.round(w * 2),
+      voltageV: 380,
+      priceRub: Math.round(65000 + kw * 4000),
+    });
+  }
+  return items;
+}
+
 const CREATED = "2026-12-26T00:00:00.000Z";
 
 export function buildDemoCatalogs(): CatalogRecord[] {
@@ -639,6 +1075,11 @@ export function buildDemoCatalogs(): CatalogRecord[] {
     mk("demo-valves", "Демонстрационный каталог клапанов и арматуры", "valves", buildValves(), "1.0"),
     mk("demo-filters", "Демонстрационный каталог фильтров", "filters", buildFilters(), "1.0"),
     mk("demo-silencers", "Демонстрационный каталог шумоглушителей", "silencers", buildSilencers(), "1.0"),
+    mk("demo-splits", "Демонстрационный каталог кондиционеров", "splits", buildSplits(), "1.0"),
+    mk("demo-vrf", "Демонстрационный каталог VRF/VRV", "vrf", buildVrf(), "1.0"),
+    mk("demo-chillers", "Демонстрационный каталог чиллеров", "chillers", buildChillers(), "1.0"),
+    mk("demo-fancoils", "Демонстрационный каталог фанкойлов", "fanCoils", buildFanCoils(), "1.0"),
+    mk("demo-curtains", "Демонстрационный каталог воздушно-тепловых завес", "curtains", buildCurtains(), "1.0"),
   ];
 }
 
