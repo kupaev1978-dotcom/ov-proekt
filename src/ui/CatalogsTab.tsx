@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  CATALOG_KINDS,
+  CATALOG_KIND_LABELS,
+  FAN_EXECUTION_LABELS,
+  FAN_TYPE_LABELS,
+  GRILLE_TYPE_LABELS,
+  VALVE_TYPE_LABELS,
+  type CatalogItem,
+  type CatalogKind,
+  type CatalogRecord,
+} from "../catalog/schema";
+import {
+  catalogTemplateCsv,
+  catalogToCsv,
+  catalogToJson,
+  parseCatalogCsv,
+  parseCatalogJson,
+  parseCatalogXlsx,
+} from "../catalog/io";
+import { formatRu } from "../core/units";
+import { deleteCatalog, loadCatalogs, saveCatalog } from "../domain/catalogService";
+
+function downloadText(filename: string, text: string, mime: string): void {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function itemSpecs(item: CatalogItem): string {
+  switch (item.kind) {
+    case "fan":
+      return [
+        `${FAN_TYPE_LABELS[item.fanType]} · ${FAN_EXECUTION_LABELS[item.execution]}`,
+        `${formatRu(item.flowMaxM3h, 0)} м³/ч`,
+        `${formatRu(item.pressureMaxPa, 0)} Па`,
+        `КПД ${formatRu(item.efficiencyPeak * 100, 0)} %`,
+        `${formatRu(item.motorPowerKw, 2)} кВт`,
+        `${formatRu(item.rpm, 0)} об/мин`,
+        `${formatRu(item.noiseDba, 0)} дБА`,
+        `${formatRu(item.maxTempC, 0)} °C`,
+        item.massKg ? `${formatRu(item.massKg, 0)} кг` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "ahu":
+      return [
+        `Lном ${formatRu(item.ratedFlowM3h, 0)} м³/ч (${formatRu(item.flowMinM3h, 0)}…${formatRu(item.flowMaxM3h, 0)})`,
+        `pмакс ${formatRu(item.maxPressurePa, 0)} Па`,
+        `F ${formatRu(item.faceAreaM2, 3)} м²`,
+        `v ≤ ${formatRu(item.maxSectionVelocityMs, 1)} м/с`,
+        `секций: ${item.sections.length}`,
+        item.massKg ? `${formatRu(item.massKg, 0)} кг` : "",
+        item.priceRub ? `${formatRu(item.priceRub, 0)} ₽` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "grille":
+      return [
+        GRILLE_TYPE_LABELS[item.grilleType],
+        `${item.widthMm}×${item.heightMm} мм`,
+        `Fжив ${formatRu(item.freeAreaM2, 3)} м²`,
+        `Lном ${formatRu(item.ratedFlowM3h, 0)} м³/ч`,
+        `Δp ${formatRu(item.pressureDropPa, 0)} Па`,
+        `v ≤ ${formatRu(item.maxVelocityMs, 1)} м/с`,
+        `${formatRu(item.noiseDba, 0)} дБА`,
+        item.throwM ? `дальнобойность ${formatRu(item.throwM, 1)} м` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "valve":
+      return [
+        VALVE_TYPE_LABELS[item.valveType],
+        item.diameterMm ? `⌀${item.diameterMm} мм` : item.widthMm && item.heightMm ? `${item.widthMm}×${item.heightMm} мм` : "",
+        item.fireResistanceClass ? `класс ${item.fireResistanceClass}` : "",
+        item.pressureDropPa !== undefined ? `Δp ${formatRu(item.pressureDropPa, 0)} Па` : "",
+        item.actuator ?? "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "filter":
+      return [
+        `класс ${item.filterClass}`,
+        `${item.widthMm}×${item.heightMm}×${item.depthMm ?? "—"} мм`,
+        `F ${formatRu(item.faceAreaM2, 3)} м²`,
+        `Lном ${formatRu(item.ratedFlowM3h, 0)} м³/ч`,
+        `Δp ${formatRu(item.initialPressurePa, 0)}/${formatRu(item.finalPressurePa, 0)} Па`,
+        item.dustCapacityG ? `пылеёмкость ${formatRu(item.dustCapacityG, 0)} г` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "silencer":
+      return [
+        item.shape === "round" ? `круглый ⌀${item.diameterMm ?? "—"} мм` : `прямоугольный ${item.widthMm ?? "—"}×${item.heightMm ?? "—"} мм`,
+        `L ${item.lengthMm} мм`,
+        `Lном ${formatRu(item.ratedFlowM3h, 0)} м³/ч`,
+        `Δp ${formatRu(item.pressureDropPa, 0)} Па`,
+        item.noiseReductionDba ? `−${formatRu(item.noiseReductionDba, 0)} дБА` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+  }
+}
+
+export default function CatalogsTab() {
+  const [catalogs, setCatalogs] = useState<CatalogRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [kind, setKind] = useState<CatalogKind>("fans");
+  const [message, setMessage] = useState<string | null>(null);
+  const [issues, setIssues] = useState<string[]>([]);
+  const [openCatalogId, setOpenCatalogId] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    const list = await loadCatalogs();
+    setCatalogs(list);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setMessage(null);
+    setIssues([]);
+    const lower = file.name.toLowerCase();
+    const baseName = file.name.replace(/\.(csv|xlsx|json|txt)$/i, "");
+    const meta = { name: baseName, source: `Импорт из файла ${file.name}` };
+    try {
+      let result;
+      if (lower.endsWith(".json")) {
+        const text = await file.text();
+        result = parseCatalogJson(text, meta);
+      } else if (lower.endsWith(".xlsx")) {
+        const buf = await file.arrayBuffer();
+        result = await parseCatalogXlsx(kind, buf, meta);
+      } else {
+        const text = await file.text();
+        result = parseCatalogCsv(kind, text, meta);
+      }
+      setIssues(result.issues);
+      if (result.catalog) {
+        await saveCatalog(result.catalog);
+        setMessage(
+          `Импортирован каталог «${result.catalog.name}»: позиций ${result.catalog.items.length} (${CATALOG_KIND_LABELS[result.catalog.kind]}).`,
+        );
+        setKind(result.catalog.kind);
+        setOpenCatalogId(result.catalog.id);
+        await reload();
+      }
+    } catch (err) {
+      setIssues([err instanceof Error ? err.message : String(err)]);
+    }
+  };
+
+  const removeCatalog = async (id: string, name: string) => {
+    if (!window.confirm(`Удалить пользовательский каталог «${name}»?`)) return;
+    await deleteCatalog(id);
+    setMessage(null);
+    setIssues([]);
+    await reload();
+  };
+
+  const kindCatalogs = catalogs.filter((c) => c.kind === kind);
+  const openCatalog = kindCatalogs.find((c) => c.id === openCatalogId) ?? null;
+
+  return (
+    <>
+      <section className="card">
+        <h2>Каталоги оборудования</h2>
+        <p className="muted small">
+          Встроенные демонстрационные каталоги (пометка «демо») и загруженные вами каталоги производителей.
+          Данные хранятся локально в браузере; импорт — CSV, XLSX или JSON по шаблону.
+        </p>
+
+        <h3>Импорт каталога</h3>
+        <div className="form-row">
+          <label>
+            Вид каталога (для CSV и XLSX)
+            <select value={kind} onChange={(e) => { setKind(e.target.value as CatalogKind); setOpenCatalogId(null); }}>
+              {CATALOG_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {CATALOG_KIND_LABELS[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Файл каталога (.json, .csv, .xlsx)
+            <input
+              type="file"
+              accept=".json,.csv,.xlsx,.txt"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.currentTarget.value = "";
+                void onFile(f);
+              }}
+            />
+          </label>
+        </div>
+        <div className="form-row">
+          <button
+            onClick={() =>
+              downloadText(`shablon-kataloga-${kind}.csv`, catalogTemplateCsv(kind), "text/csv;charset=utf-8")
+            }
+          >
+            Скачать шаблон CSV ({CATALOG_KIND_LABELS[kind].toLowerCase()})
+          </button>
+        </div>
+        <p className="muted small">
+          CSV/XLSX: первая строка — заголовки колонок шаблона. Для вентилятора кривая Q–H задаётся в колонке
+          «Кривая Q–H» строкой вида «0:1200:10; 800:900:62; 2000:200:55» (Q м³/ч : напор Па : КПД %). JSON:
+          объект вида {"{ kind, meta: { name, source, date }, items: [...] }"}.
+        </p>
+        {message && <p className="ok">{message}</p>}
+        {issues.length > 0 && (
+          <ul className="issues">
+            {issues.map((m, i) => (
+              <li key={i}>{m}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Просмотр каталогов</h2>
+        <div className="tabs">
+          {CATALOG_KINDS.map((k) => (
+            <button
+              key={k}
+              className={kind === k ? "active" : ""}
+              onClick={() => {
+                setKind(k);
+                setOpenCatalogId(null);
+              }}
+            >
+              {CATALOG_KIND_LABELS[k]}
+            </button>
+          ))}
+        </div>
+        {loading ? (
+          <p className="muted">Загрузка…</p>
+        ) : kindCatalogs.length === 0 ? (
+          <p className="muted">В этом виде каталогов пока нет.</p>
+        ) : (
+          kindCatalogs.map((cat) => {
+            const isOpen = openCatalog?.id === cat.id || (!openCatalog && cat === kindCatalogs[0]);
+            return (
+              <div className="catalog-block" key={cat.id}>
+                <div className="catalog-head">
+                  <div>
+                    <strong>{cat.name}</strong>{" "}
+                    {cat.demo ? <span className="badge-demo">демо</span> : <span className="badge-user">пользовательский</span>}
+                    <div className="muted small">
+                      {cat.source} · {cat.date}
+                      {cat.version ? ` · v${cat.version}` : ""} · позиций: {cat.items.length}
+                    </div>
+                  </div>
+                  <div className="catalog-actions">
+                    <button
+                      onClick={() => {
+                        setOpenCatalogId(isOpen ? null : cat.id);
+                      }}
+                    >
+                      {isOpen ? "Свернуть" : "Показать"}
+                    </button>
+                    <button
+                      onClick={() =>
+                        downloadText(`${cat.id}.json`, catalogToJson(cat), "application/json;charset=utf-8")
+                      }
+                    >
+                      JSON
+                    </button>
+                    <button
+                      onClick={() => downloadText(`${cat.id}.csv`, catalogToCsv(cat), "text/csv;charset=utf-8")}
+                    >
+                      CSV
+                    </button>
+                    {!cat.demo && (
+                      <button onClick={() => void removeCatalog(cat.id, cat.name)}>Удалить</button>
+                    )}
+                  </div>
+                </div>
+                {isOpen && (
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Модель</th>
+                          <th>Характеристики</th>
+                          <th>Цена, ₽</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cat.items.map((item) => (
+                          <tr key={item.id}>
+                            <td>
+                              <strong>{item.model}</strong>
+                              <div className="muted small">{item.brand}</div>
+                            </td>
+                            <td className="basis">
+                              {itemSpecs(item)}
+                              {item.notes ? <div className="muted small">{item.notes}</div> : null}
+                            </td>
+                            <td>{item.priceRub ? formatRu(item.priceRub, 0) : "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </section>
+    </>
+  );
+}

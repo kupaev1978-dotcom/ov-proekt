@@ -1,0 +1,649 @@
+/**
+ * Демонстрационный (справочный) каталог оборудования.
+ * Характеристики синтетические: они нужны, чтобы приложение работало из коробки
+ * и позволяли проверить подбор. Это НЕ каталог производителя — везде стоит пометка demo.
+ */
+
+import type {
+  AhuItem,
+  AhuSectionKind,
+  AhuSectionSpec,
+  CatalogRecord,
+  FanCurvePoint,
+  FanExecution,
+  FanItem,
+  FanType,
+  FilterItem,
+  GrilleItem,
+  SilencerItem,
+  ValveItem,
+} from "./schema";
+import {
+  AHU_SECTION_LABELS,
+  FAN_EXECUTION_LABELS,
+  FAN_TYPE_LABELS,
+  GRILLE_TYPE_LABELS,
+  VALVE_TYPE_LABELS,
+} from "./schema";
+
+export const DEMO_SOURCE = "Демонстрационный каталог (синтетические справочные данные); не каталог производителя";
+export const DEMO_DATE = "2026-12-26";
+const BRAND = "ДЕМО";
+
+function krub(v: number, digits = 0): number {
+  const p = 10 ** digits;
+  return Math.round(v * p) / p;
+}
+
+// --- Вентиляторы ---------------------------------------------------------------
+
+const MOTOR_SERIES_KW = [
+  0.18, 0.25, 0.37, 0.55, 0.75, 1.1, 1.5, 2.2, 3, 4, 5.5, 7.5, 11, 15, 18.5, 22, 30, 37, 45, 55, 75, 90, 110, 132, 160, 200, 250,
+];
+
+function pickMotor(powerKw: number): number {
+  for (const m of MOTOR_SERIES_KW) {
+    if (m >= powerKw) return m;
+  }
+  return MOTOR_SERIES_KW[MOTOR_SERIES_KW.length - 1]!;
+}
+
+/** Семейство демонстрационных кривых Q–H и КПД. */
+export function demoFanCurve(qMax: number, pMax: number, etaPeak: number): FanCurvePoint[] {
+  const xs = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1];
+  return xs.map((x) => {
+    const q = Math.round(qMax * x);
+    const p = Math.round(pMax * (1 - 0.92 * Math.pow(x, 1.9)));
+    const etaFactor = Math.max(0.06, 1 - 1.15 * Math.pow((x - 0.62) / 0.62, 2));
+    return { qM3h: q, pPa: p, efficiency: Math.round(etaPeak * etaFactor * 1000) / 1000 };
+  });
+}
+
+interface FanSpec {
+  id: string;
+  model: string;
+  fanType: FanType;
+  execution: FanExecution;
+  qMax: number;
+  pMax: number;
+  etaPeak: number;
+  rpm: number;
+  noiseDba: number;
+  maxTempC: number;
+  priceBase: number;
+  voltageV?: number;
+}
+
+function buildFan(spec: FanSpec): FanItem {
+  const curve = demoFanCurve(spec.qMax, spec.pMax, spec.etaPeak);
+  const qDuty = spec.qMax * 0.62;
+  const pDuty = spec.pMax * (1 - 0.92 * Math.pow(0.62, 1.9));
+  const shaftKw = (qDuty * pDuty) / (3600 * spec.etaPeak * 1000);
+  const motorPowerKw = pickMotor(shaftKw * 1.2);
+  const voltageV = spec.voltageV ?? (motorPowerKw >= 1.5 ? 380 : 220);
+  const currentA = voltageV === 380 ? krub(motorPowerKw * 2.1, 1) : krub(motorPowerKw * 5.2, 1);
+  const sizeFactor = Math.cbrt(spec.qMax / 1000);
+  const widthMm = Math.round(260 + sizeFactor * 90);
+  const heightMm = Math.round(widthMm * 0.85);
+  const depthMm = Math.round(widthMm * 0.9);
+  const massKg = Math.round(18 + sizeFactor * 28 + motorPowerKw * 2.5);
+  const priceRub = Math.round(spec.priceBase + motorPowerKw * 9000 + spec.qMax * 1.5);
+  return {
+    id: spec.id,
+    kind: "fan",
+    brand: BRAND,
+    model: spec.model,
+    name: `Вентилятор ${FAN_TYPE_LABELS[spec.fanType].toLowerCase()} ${spec.model} (${FAN_EXECUTION_LABELS[spec.execution].toLowerCase()})`,
+    source: DEMO_SOURCE,
+    date: DEMO_DATE,
+    demo: true,
+    priceRub,
+    fanType: spec.fanType,
+    execution: spec.execution,
+    flowMinM3h: Math.round(spec.qMax * 0.1),
+    flowMaxM3h: spec.qMax,
+    pressureMaxPa: spec.pMax,
+    efficiencyPeak: spec.etaPeak,
+    rpm: spec.rpm,
+    motorPowerKw,
+    voltageV,
+    currentA,
+    noiseDba: spec.noiseDba,
+    maxTempC: spec.maxTempC,
+    curve,
+    widthMm,
+    heightMm,
+    depthMm,
+    massKg,
+    notes: "Демонстрационная позиция: характеристики синтетические, не каталог производителя.",
+  };
+}
+
+function buildFans(): FanItem[] {
+  const items: FanItem[] = [];
+  let n = 0;
+  const add = (spec: Omit<FanSpec, "id" | "model"> & { model: string }) => {
+    items.push(buildFan({ ...spec, id: `demo-fan-${++n}` }));
+  };
+
+  const radial: [number, number, number, number, number][] = [
+    [1500, 1200, 0.68, 2900, 74],
+    [2500, 1400, 0.72, 2900, 76],
+    [4000, 1600, 0.75, 2900, 78],
+    [6300, 1800, 0.78, 1450, 80],
+    [10000, 2200, 0.8, 1450, 82],
+    [16000, 2600, 0.82, 1450, 84],
+  ];
+  for (const [qMax, pMax, eta, rpm, noise] of radial) {
+    add({ model: `ДЕМО-Р-${qMax}`, fanType: "radial", execution: "normal", qMax, pMax, etaPeak: eta, rpm, noiseDba: noise, maxTempC: 80, priceBase: 28000 });
+  }
+  for (const [qMax, pMax, eta, rpm, noise] of [
+    [2500, 1400, 0.7, 2900, 78],
+    [6300, 1800, 0.76, 1450, 82],
+    [10000, 2200, 0.78, 1450, 84],
+  ] as [number, number, number, number, number][]) {
+    add({ model: `ДЕМО-РВ-${qMax}`, fanType: "radial", execution: "explosion", qMax, pMax, etaPeak: eta, rpm, noiseDba: noise, maxTempC: 80, priceBase: 52000 });
+  }
+  for (const [qMax, pMax, eta, rpm, noise] of [
+    [800, 450, 0.56, 2850, 56],
+    [1250, 480, 0.58, 2850, 58],
+    [2000, 520, 0.6, 1450, 60],
+    [3150, 560, 0.62, 1450, 63],
+    [5000, 620, 0.64, 1450, 66],
+    [8000, 680, 0.65, 1450, 69],
+  ] as [number, number, number, number, number][]) {
+    add({ model: `ДЕМО-К-${qMax}`, fanType: "duct", execution: "normal", qMax, pMax, etaPeak: eta, rpm, noiseDba: noise, maxTempC: 60, priceBase: 14000 });
+  }
+  for (const [qMax, pMax, eta, rpm, noise] of [
+    [3000, 180, 0.5, 1450, 70],
+    [6300, 200, 0.54, 1450, 72],
+    [10000, 230, 0.57, 960, 74],
+    [16000, 260, 0.6, 960, 78],
+    [25000, 320, 0.62, 960, 82],
+  ] as [number, number, number, number, number][]) {
+    add({ model: `ДЕМО-О-${qMax}`, fanType: "axial", execution: "normal", qMax, pMax, etaPeak: eta, rpm, noiseDba: noise, maxTempC: 45, priceBase: 19000 });
+  }
+  for (const [qMax, pMax, eta, rpm, noise] of [
+    [6300, 200, 0.54, 1450, 74],
+    [10000, 230, 0.57, 960, 76],
+  ] as [number, number, number, number, number][]) {
+    add({ model: `ДЕМО-ОВ-${qMax}`, fanType: "axial", execution: "explosion", qMax, pMax, etaPeak: eta, rpm, noiseDba: noise, maxTempC: 45, priceBase: 42000 });
+  }
+  for (const [qMax, pMax, eta, rpm, noise] of [
+    [2500, 300, 0.54, 1450, 64],
+    [5000, 320, 0.56, 960, 66],
+    [8000, 360, 0.58, 960, 69],
+  ] as [number, number, number, number, number][]) {
+    add({ model: `ДЕМО-КР-${qMax}`, fanType: "roof", execution: "normal", qMax, pMax, etaPeak: eta, rpm, noiseDba: noise, maxTempC: 60, priceBase: 32000 });
+  }
+  for (const [qMax, pMax, eta, rpm, noise, temp] of [
+    [5000, 600, 0.64, 1450, 80, 400],
+    [10000, 700, 0.66, 1450, 82, 400],
+    [16000, 800, 0.68, 1450, 84, 400],
+  ] as [number, number, number, number, number, number][]) {
+    add({ model: `ДЕМО-ДУ-${qMax}-400`, fanType: "smoke", execution: "smokeF400", qMax, pMax, etaPeak: eta, rpm, noiseDba: noise, maxTempC: temp, priceBase: 58000 });
+  }
+  for (const [qMax, pMax, eta, rpm, noise, temp] of [
+    [6300, 700, 0.65, 1450, 81, 600],
+    [12500, 850, 0.67, 1450, 84, 600],
+  ] as [number, number, number, number, number, number][]) {
+    add({ model: `ДЕМО-ДУ-${qMax}-600`, fanType: "smoke", execution: "smokeF600", qMax, pMax, etaPeak: eta, rpm, noiseDba: noise, maxTempC: temp, priceBase: 74000 });
+  }
+  return items;
+}
+
+// --- Центральные установки ----------------------------------------------------
+
+const AHU_FLOWS = [1000, 1600, 2500, 4000, 6300, 8000, 10000, 12500, 16000, 20000, 25000, 32000];
+
+function buildAhus(): AhuItem[] {
+  return AHU_FLOWS.map((q, i) => {
+    const faceAreaM2 = krub(q / 3600 / 2.0, 3);
+    const maxPressurePa = 700 + i * 70;
+    const maxSectionVelocityMs = 2.5;
+    const sections: AhuSectionSpec[] = [
+      { kind: "valve", label: `${AHU_SECTION_LABELS.valve} с электроприводом`, pressureAtRatedPa: 30 },
+      { kind: "filter", label: `${AHU_SECTION_LABELS.filter} карманный F5`, pressureAtRatedPa: 150 },
+      { kind: "heater", label: `${AHU_SECTION_LABELS.heater} водяной`, pressureAtRatedPa: 90 },
+      { kind: "cooler", label: `${AHU_SECTION_LABELS.cooler} водяной`, pressureAtRatedPa: 130 },
+      { kind: "humidifier", label: `${AHU_SECTION_LABELS.humidifier} паровой`, pressureAtRatedPa: 60 },
+      { kind: "recovery", label: `${AHU_SECTION_LABELS.recovery} пластинчатый`, pressureAtRatedPa: 180 },
+      { kind: "fan", label: `${AHU_SECTION_LABELS.fan} (свободно стоящий)`, pressureAtRatedPa: 350 },
+      { kind: "silencer", label: AHU_SECTION_LABELS.silencer, pressureAtRatedPa: 50 },
+    ];
+    const fanPowerKw = krub((q / 3600) * (maxPressurePa * 0.55) / (1000 * 0.62), 1);
+    const heatingPowerKw = krub(q * 0.012, 1);
+    const coolingPowerKw = krub(q * 0.008, 1);
+    const widthMm = Math.round(Math.sqrt(faceAreaM2 * 1.5) * 1000);
+    const heightMm = Math.round(Math.sqrt(faceAreaM2 / 1.5) * 1000);
+    const lengthMm = Math.round(1200 + i * 180);
+    const massKg = Math.round(140 + q * 0.045);
+    return {
+      id: `demo-ahu-${i + 1}`,
+      kind: "ahu",
+      brand: BRAND,
+      model: `ДЕМО-ПВУ-${q}`,
+      name: `Установка приточная секционная ДЕМО-ПВУ-${q}`,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      priceRub: Math.round(180000 + q * 35 + i * 20000),
+      ratedFlowM3h: q,
+      flowMinM3h: Math.round(q * 0.5),
+      flowMaxM3h: Math.round(q * 1.25),
+      maxPressurePa,
+      faceAreaM2,
+      maxSectionVelocityMs,
+      sections,
+      widthMm,
+      heightMm,
+      lengthMm,
+      massKg,
+      fanPowerKw,
+      heatingPowerKw,
+      coolingPowerKw,
+      recoveryEfficiency: 0.55,
+      notes: "Демонстрационная позиция: состав секций и потери синтетические, не каталог производителя.",
+    };
+  });
+}
+
+// --- Решётки и диффузоры -------------------------------------------------------
+
+function buildGrilles(): GrilleItem[] {
+  const items: GrilleItem[] = [];
+  let n = 0;
+  const nextId = () => `demo-grille-${++n}`;
+
+  const grilleSizes: [number, number][] = [
+    [200, 100],
+    [300, 150],
+    [400, 200],
+    [500, 250],
+    [600, 300],
+    [800, 400],
+    [1000, 500],
+  ];
+  for (const [w, h] of grilleSizes) {
+    const face = (w / 1000) * (h / 1000);
+    const freeAreaM2 = krub(face * 0.55, 4);
+    items.push({
+      id: nextId(),
+      kind: "grille",
+      brand: BRAND,
+      model: `ДЕМО-РП-${w}×${h}`,
+      name: `${GRILLE_TYPE_LABELS.supplyGrille} ДЕМО-РП-${w}×${h}`,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      grilleType: "supplyGrille",
+      widthMm: w,
+      heightMm: h,
+      freeAreaM2,
+      ratedFlowM3h: Math.round(freeAreaM2 * 2.0 * 3600),
+      pressureDropPa: 20,
+      maxVelocityMs: 3.0,
+      noiseDba: Math.round(30 + (w / 1000) * 10),
+      throwM: krub(2 + w / 160, 1),
+      material: "Алюминий, окраска",
+      priceRub: Math.round(2400 + w * 5 + h * 4),
+      notes: "Демонстрационная позиция (расчётные данные).",
+    });
+  }
+  for (const [w, h] of grilleSizes) {
+    const face = (w / 1000) * (h / 1000);
+    const freeAreaM2 = krub(face * 0.62, 4);
+    items.push({
+      id: nextId(),
+      kind: "grille",
+      brand: BRAND,
+      model: `ДЕМО-РВ-${w}×${h}`,
+      name: `${GRILLE_TYPE_LABELS.exhaustGrille} ДЕМО-РВ-${w}×${h}`,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      grilleType: "exhaustGrille",
+      widthMm: w,
+      heightMm: h,
+      freeAreaM2,
+      ratedFlowM3h: Math.round(freeAreaM2 * 2.5 * 3600),
+      pressureDropPa: 15,
+      maxVelocityMs: 3.5,
+      noiseDba: Math.round(28 + (w / 1000) * 8),
+      material: "Алюминий, окраска",
+      priceRub: Math.round(2200 + w * 4 + h * 3),
+      notes: "Демонстрационная позиция (расчётные данные).",
+    });
+  }
+  const diffuserSizes = [200, 300, 400, 500, 600, 700];
+  for (const s of diffuserSizes) {
+    const face = (s / 1000) * (s / 1000);
+    const freeAreaM2 = krub(face * 0.45, 4);
+    items.push({
+      id: nextId(),
+      kind: "grille",
+      brand: BRAND,
+      model: `ДЕМО-ДП-${s}×${s}`,
+      name: `${GRILLE_TYPE_LABELS.ceilingDiffuser} 4-сторонний ДЕМО-ДП-${s}×${s}`,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      grilleType: "ceilingDiffuser",
+      widthMm: s,
+      heightMm: s,
+      freeAreaM2,
+      ratedFlowM3h: Math.round(freeAreaM2 * 1.5 * 3600),
+      pressureDropPa: 25,
+      maxVelocityMs: 2.5,
+      noiseDba: Math.round(28 + (s / 100) * 1.9),
+      throwM: krub(2 + s / 120, 1),
+      material: "Сталь, порошковая окраска",
+      priceRub: Math.round(3200 + s * 9),
+      notes: "Демонстрационная позиция (расчётные данные).",
+    });
+  }
+  for (const len of [1000, 1500, 2000]) {
+    const freeAreaM2 = krub((len / 1000) * 0.03, 4);
+    items.push({
+      id: nextId(),
+      kind: "grille",
+      brand: BRAND,
+      model: `ДЕМО-ДЩ-${len}`,
+      name: `${GRILLE_TYPE_LABELS.slotDiffuser} ДЕМО-ДЩ-${len}`,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      grilleType: "slotDiffuser",
+      widthMm: len,
+      heightMm: 120,
+      freeAreaM2,
+      ratedFlowM3h: Math.round(freeAreaM2 * 1.5 * 3600),
+      pressureDropPa: 30,
+      maxVelocityMs: 2.2,
+      noiseDba: 30 + Math.round((len - 1000) / 500) * 2,
+      throwM: 4.5 + (len - 1000) / 1000,
+      material: "Алюминий",
+      priceRub: Math.round(6500 + len * 2),
+      notes: "Демонстрационная позиция (расчётные данные).",
+    });
+  }
+  return items;
+}
+
+// --- Клапаны и арматура --------------------------------------------------------
+
+function buildValves(): ValveItem[] {
+  const items: ValveItem[] = [];
+  let n = 0;
+  const add = (v: Omit<ValveItem, "id" | "kind" | "brand" | "source" | "date" | "demo">) => {
+    items.push({
+      id: `demo-valve-${++n}`,
+      kind: "valve",
+      brand: BRAND,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      notes: v.notes ?? "Демонстрационная позиция (расчётные данные).",
+      ...v,
+    });
+  };
+
+  for (const d of [125, 160, 200, 250, 315, 400, 500]) {
+    add({
+      model: `ДЕМО-КВ-${d}`,
+      name: `${VALVE_TYPE_LABELS.airDamper} круглый ДЕМО-КВ-${d}`,
+      valveType: "airDamper",
+      diameterMm: d,
+      pressureDropPa: 5,
+      maxVelocityMs: 12,
+      actuator: "Электропривод 24 В",
+      voltageV: 24,
+      priceRub: Math.round(3800 + d * 22),
+    });
+  }
+  for (const [w, h] of [
+    [400, 200],
+    [600, 300],
+    [800, 500],
+    [1000, 600],
+  ] as [number, number][]) {
+    add({
+      model: `ДЕМО-КВ-${w}×${h}`,
+      name: `${VALVE_TYPE_LABELS.airDamper} прямоугольный ДЕМО-КВ-${w}×${h}`,
+      valveType: "airDamper",
+      widthMm: w,
+      heightMm: h,
+      pressureDropPa: 5,
+      maxVelocityMs: 12,
+      actuator: "Электропривод 24 В",
+      voltageV: 24,
+      priceRub: Math.round(5200 + (w * h) / 50),
+    });
+  }
+  for (const d of [160, 250, 315, 400]) {
+    add({
+      model: `ДЕМО-КО-${d}`,
+      name: `${VALVE_TYPE_LABELS.checkValve} ДЕМО-КО-${d}`,
+      valveType: "checkValve",
+      diameterMm: d,
+      pressureDropPa: 15,
+      maxVelocityMs: 12,
+      priceRub: Math.round(2600 + d * 14),
+    });
+  }
+  for (const d of [160, 200, 250, 315]) {
+    add({
+      model: `ДЕМО-КП-${d}-EI60`,
+      name: `${VALVE_TYPE_LABELS.fireDamper} EI60 ДЕМО-КП-${d}`,
+      valveType: "fireDamper",
+      diameterMm: d,
+      fireResistanceClass: "EI60",
+      pressureDropPa: 12,
+      maxVelocityMs: 10,
+      actuator: "Термозамыкатель + электропривод 24 В",
+      voltageV: 24,
+      priceRub: Math.round(7500 + d * 25),
+    });
+  }
+  for (const [w, h] of [
+    [400, 200],
+    [600, 300],
+  ] as [number, number][]) {
+    add({
+      model: `ДЕМО-КП-${w}×${h}-EI60`,
+      name: `${VALVE_TYPE_LABELS.fireDamper} EI60 ДЕМО-КП-${w}×${h}`,
+      valveType: "fireDamper",
+      widthMm: w,
+      heightMm: h,
+      fireResistanceClass: "EI60",
+      pressureDropPa: 12,
+      maxVelocityMs: 10,
+      actuator: "Термозамыкатель + электропривод 24 В",
+      voltageV: 24,
+      priceRub: Math.round(9800 + (w * h) / 45),
+    });
+  }
+  for (const d of [250, 315]) {
+    add({
+      model: `ДЕМО-КД-${d}-F400`,
+      name: `${VALVE_TYPE_LABELS.smokeDamper} F400 ДЕМО-КД-${d}`,
+      valveType: "smokeDamper",
+      diameterMm: d,
+      fireResistanceClass: "F400",
+      pressureDropPa: 15,
+      maxVelocityMs: 15,
+      actuator: "Электропривод 24 В, возвратная пружина",
+      voltageV: 24,
+      priceRub: Math.round(11500 + d * 28),
+    });
+  }
+  for (const [w, h] of [
+    [500, 300],
+    [800, 500],
+  ] as [number, number][]) {
+    add({
+      model: `ДЕМО-КД-${w}×${h}-F400`,
+      name: `${VALVE_TYPE_LABELS.smokeDamper} F400 ДЕМО-КД-${w}×${h}`,
+      valveType: "smokeDamper",
+      widthMm: w,
+      heightMm: h,
+      fireResistanceClass: "F400",
+      pressureDropPa: 15,
+      maxVelocityMs: 15,
+      actuator: "Электропривод 24 В, возвратная пружина",
+      voltageV: 24,
+      priceRub: Math.round(16500 + (w * h) / 40),
+    });
+  }
+  for (const d of [160, 200, 250, 315]) {
+    add({
+      model: `ДЕМО-КБ-${d}`,
+      name: `${VALVE_TYPE_LABELS.balancingValve} ДЕМО-КБ-${d}`,
+      valveType: "balancingValve",
+      diameterMm: d,
+      pressureDropPa: 25,
+      maxVelocityMs: 8,
+      priceRub: Math.round(4200 + d * 18),
+      notes: "Демонстрационная позиция; ручная настройка.",
+    });
+  }
+  return items;
+}
+
+// --- Фильтры -------------------------------------------------------------------
+
+function buildFilters(): FilterItem[] {
+  const items: FilterItem[] = [];
+  let n = 0;
+  const classes: { cls: string; initial: number; final: number; capG: number; depth: number; price: number; maxV: number }[] = [
+    { cls: "G4", initial: 50, final: 150, capG: 350, depth: 50, price: 700, maxV: 3.0 },
+    { cls: "F5", initial: 90, final: 250, capG: 400, depth: 100, price: 1200, maxV: 3.0 },
+    { cls: "F7", initial: 120, final: 350, capG: 350, depth: 100, price: 1700, maxV: 3.0 },
+    { cls: "F9", initial: 160, final: 450, capG: 300, depth: 150, price: 2400, maxV: 3.0 },
+    { cls: "H11", initial: 220, final: 600, capG: 250, depth: 300, price: 4200, maxV: 2.5 },
+  ];
+  const sizes: [number, number][] = [
+    [500, 500],
+    [600, 600],
+    [600, 300],
+  ];
+  for (const c of classes) {
+    for (const [w, h] of sizes) {
+      const faceAreaM2 = krub((w / 1000) * (h / 1000), 4);
+      items.push({
+        id: `demo-filter-${++n}`,
+        kind: "filter",
+        brand: BRAND,
+        model: `ДЕМО-Ф-${c.cls}-${w}×${h}`,
+        name: `Фильтр класса ${c.cls} ДЕМО-Ф-${w}×${h}`,
+        source: DEMO_SOURCE,
+        date: DEMO_DATE,
+        demo: true,
+        filterClass: c.cls,
+        widthMm: w,
+        heightMm: h,
+        depthMm: c.depth,
+        faceAreaM2,
+        ratedFlowM3h: Math.round(faceAreaM2 * 2.5 * 3600),
+        initialPressurePa: c.initial,
+        finalPressurePa: c.final,
+        dustCapacityG: Math.round(c.capG * (faceAreaM2 / 0.25)),
+        maxVelocityMs: c.maxV,
+        priceRub: Math.round(c.price * (0.6 + faceAreaM2 / 0.36)),
+        notes: "Демонстрационная позиция (расчётные данные).",
+      });
+    }
+  }
+  return items;
+}
+
+// --- Шумоглушители -------------------------------------------------------------
+
+function buildSilencers(): SilencerItem[] {
+  const items: SilencerItem[] = [];
+  let n = 0;
+  const nextId = () => `demo-silencer-${++n}`;
+
+  for (const d of [200, 250, 315, 400, 500, 630]) {
+    const area = Math.PI * Math.pow(d / 1000, 2) / 4;
+    items.push({
+      id: nextId(),
+      kind: "silencer",
+      brand: BRAND,
+      model: `ДЕМО-ШГ-К-${d}`,
+      name: `Шумоглушитель круглый ДЕМО-ШГ-К-${d}`,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      shape: "round",
+      diameterMm: d,
+      lengthMm: 900,
+      ratedFlowM3h: Math.round(area * 4 * 3600),
+      pressureDropPa: Math.round(20 + d / 40),
+      noiseReductionDba: Math.min(24, Math.round(14 + d / 90)),
+      maxVelocityMs: 8,
+      priceRub: Math.round(4800 + d * 22),
+      notes: "Демонстрационная позиция (расчётные данные).",
+    });
+  }
+  for (const [w, h] of [
+    [400, 200],
+    [600, 300],
+    [800, 500],
+  ] as [number, number][]) {
+    const area = (w / 1000) * (h / 1000);
+    items.push({
+      id: nextId(),
+      kind: "silencer",
+      brand: BRAND,
+      model: `ДЕМО-ШГ-П-${w}×${h}`,
+      name: `Шумоглушитель прямоугольный ДЕМО-ШГ-П-${w}×${h}`,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      shape: "rect",
+      widthMm: w,
+      heightMm: h,
+      lengthMm: 900,
+      ratedFlowM3h: Math.round(area * 4 * 3600),
+      pressureDropPa: 30,
+      noiseReductionDba: 20,
+      maxVelocityMs: 8,
+      priceRub: Math.round(6200 + (w + h) * 9),
+      notes: "Демонстрационная позиция (расчётные данные).",
+    });
+  }
+  return items;
+}
+
+const CREATED = "2026-12-26T00:00:00.000Z";
+
+export function buildDemoCatalogs(): CatalogRecord[] {
+  const mk = (id: string, name: string, kind: CatalogRecord["kind"], items: CatalogRecord["items"], version: string): CatalogRecord => ({
+    id,
+    name,
+    kind,
+    source: DEMO_SOURCE,
+    date: DEMO_DATE,
+    version,
+    demo: true,
+    items,
+    createdAt: CREATED,
+    updatedAt: CREATED,
+  });
+
+  return [
+    mk("demo-fans", "Демонстрационный каталог вентиляторов", "fans", buildFans(), "1.0"),
+    mk("demo-ahus", "Демонстрационный каталог центральных установок", "ahus", buildAhus(), "1.0"),
+    mk("demo-grilles", "Демонстрационный каталог решёток и диффузоров", "grilles", buildGrilles(), "1.0"),
+    mk("demo-valves", "Демонстрационный каталог клапанов и арматуры", "valves", buildValves(), "1.0"),
+    mk("demo-filters", "Демонстрационный каталог фильтров", "filters", buildFilters(), "1.0"),
+    mk("demo-silencers", "Демонстрационный каталог шумоглушителей", "silencers", buildSilencers(), "1.0"),
+  ];
+}
+
+/** Демонстрационный каталог (собирается один раз при загрузке модуля). */
+export const DEMO_CATALOGS: CatalogRecord[] = buildDemoCatalogs();
+
+export { AHU_SECTION_LABELS };
+export type { AhuSectionKind };

@@ -2,6 +2,7 @@ import type { ProjectData } from "../domain/projectService";
 import {
   buildAirExchangeReport,
   buildAirTreatmentReport,
+  buildEquipmentReport,
   buildLoadsReport,
   buildNetworkReport,
   type ReportRow,
@@ -39,17 +40,20 @@ export default function ReportView({ data }: { data: ProjectData }) {
     resolveAirHandling(data.project),
   );
   const networkReport = buildNetworkReport(data.project.name, data.networks, data.rooms);
+  const equipmentReport = buildEquipmentReport(data.selections);
   const assumptions = unique([
     ...air.assumptions,
     ...loads.assumptions,
     ...airTreatment.assumptions,
     ...networkReport.assumptions,
+    ...equipmentReport.assumptions,
   ]);
   const normatives = unique([
     ...air.normatives,
     ...loads.normatives,
     ...airTreatment.normatives,
     ...networkReport.normatives,
+    ...equipmentReport.normatives,
   ]);
 
   return (
@@ -122,14 +126,33 @@ export default function ReportView({ data }: { data: ProjectData }) {
           ))
         )}
 
-        <h2>7. Принятые допущения и предупреждения</h2>
+        <h2>7. Подбор оборудования</h2>
+        {equipmentReport.tables.length === 0 ? (
+          <p>Подбор оборудования не выполнялся.</p>
+        ) : (
+          <>
+            <ul>
+              {equipmentReport.intro.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+            {equipmentReport.tables.map((t) => (
+              <div key={t.title}>
+                <h3>{t.title}</h3>
+                <Table rows={t.rows} />
+              </div>
+            ))}
+          </>
+        )}
+
+        <h2>8. Принятые допущения и предупреждения</h2>
         <ul>
           {assumptions.map((a, i) => (
             <li key={i}>{a}</li>
           ))}
         </ul>
 
-        <h2>8. Нормативная база</h2>
+        <h2>9. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
             <li key={i}>{n}</li>

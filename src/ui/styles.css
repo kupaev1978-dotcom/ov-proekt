@@ -306,6 +306,45 @@ textarea { resize: vertical; }
 .fitting-row button { padding: 4px 10px; }
 .add-fitting { display: block; margin: 6px 0 4px; }
 
+/* Каталоги и подбор оборудования (фаза 5) */
+.catalog-block {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 10px;
+}
+.catalog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.catalog-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.catalog-actions button { padding: 5px 10px; font-size: 13px; }
+.badge-demo, .badge-user {
+  display: inline-block;
+  font-size: 11px;
+  border-radius: 999px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  vertical-align: middle;
+}
+.badge-demo { border-color: var(--accent); color: var(--accent); }
+.checkbox-label {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px !important;
+  min-width: 0 !important;
+  flex: 0 1 auto !important;
+  color: var(--text) !important;
+  font-size: 14px !important;
+}
+.checkbox-label input { width: auto; }
+.chart-box { margin: 8px 0; }
+button:disabled { opacity: 0.45; cursor: default; }
+
 /* Печатный отчёт */
 .report-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 

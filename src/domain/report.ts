@@ -6,7 +6,7 @@ import { formatRu } from "../core/units";
 import { outsideAirPoint } from "../core/climate";
 import { DEFAULT_PRESSURE_PA } from "../core/id";
 import type { ClimateParams } from "../norms/climate";
-import type { AirHandlingSettings, DuctNetworkRow, RoomRow } from "../db/db";
+import type { AirHandlingSettings, DuctNetworkRow, RoomRow, SelectionRow } from "../db/db";
 import type { AirPeriod } from "../core/airHandling";
 import {
   AIR_PERIOD_LABELS,
@@ -16,6 +16,7 @@ import {
   calcRoomAirTreatment,
 } from "./airTreatment";
 import { calcNetwork } from "./ductNetwork";
+import { parseSavedSelection } from "./equipment";
 
 export interface ReportRow {
   cells: string[];
@@ -470,6 +471,164 @@ export function buildNetworkReport(
   return {
     title: "Аэродинамический расчёт сети воздуховодов",
     entries,
+    assumptions,
+    normatives,
+  };
+}
+
+export interface EquipmentReport {
+  title: string;
+  intro: string[];
+  tables: { title: string; rows: ReportRow[] }[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Подбор оборудования» по сохранённым подборам. */
+export function buildEquipmentReport(selections: SelectionRow[]): EquipmentReport {
+  const fanRows: ReportRow[] = [
+    {
+      cells: [
+        "Система",
+        "Требуемый расход, м³/ч",
+        "Требуемый напор, Па",
+        "Модель",
+        "Каталог / источник / дата",
+        "Рабочая точка",
+        "КПД, %",
+        "Двигатель: требуется / каталог, кВт",
+        "Шум, дБА",
+        "Статус",
+      ],
+      kind: "header",
+    },
+  ];
+  const ahuRows: ReportRow[] = [
+    {
+      cells: [
+        "Система",
+        "Расход, м³/ч",
+        "Требуемый напор, Па",
+        "Модель",
+        "Каталог / источник / дата",
+        "Скорость в сечении, м/с",
+        "Потери секций, Па",
+        "Запас, %",
+        "Статус",
+      ],
+      kind: "header",
+    },
+  ];
+  const grilleRows: ReportRow[] = [
+    {
+      cells: [
+        "Помещение / поток",
+        "Расход, м³/ч",
+        "Модель",
+        "Кол-во, шт.",
+        "Скорость, м/с",
+        "Δp, Па",
+        "Шум, дБА",
+        "Каталог / источник / дата",
+        "Статус",
+      ],
+      kind: "header",
+    },
+  ];
+
+  let fanCount = 0;
+  let ahuCount = 0;
+  let grilleCount = 0;
+
+  for (const row of selections) {
+    const parsed = parseSavedSelection(row);
+    if (!parsed) continue;
+    if (parsed.kind === "fan") {
+      fanCount++;
+      const f = parsed.selected.fan;
+      const wp =
+        parsed.selected.workingQ_M3h !== null && parsed.selected.workingP_Pa !== null
+          ? `${formatRu(parsed.selected.workingQ_M3h, 0)} м³/ч; ${formatRu(parsed.selected.workingP_Pa, 0)} Па`
+          : "не найдена";
+      fanRows.push({
+        cells: [
+          parsed.systemCode,
+          formatRu(parsed.requiredFlowM3h, 0),
+          formatRu(parsed.requiredPressurePa, 0),
+          `${f.model} (${f.brand})`,
+          `${f.catalogName ?? "каталог"} / ${f.source} / ${f.date}${f.demo ? " (демо)" : ""}`,
+          wp,
+          parsed.selected.workingEfficiency !== null ? formatRu(parsed.selected.workingEfficiency * 100, 0) : "—",
+          `${parsed.selected.requiredMotorKw !== null ? formatRu(parsed.selected.requiredMotorKw, 2) : "—"} / ${formatRu(f.motorPowerKw, 2)}`,
+          formatRu(f.noiseDba, 0),
+          parsed.selected.ok ? "подобран" : "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    } else if (parsed.kind === "ahu") {
+      ahuCount++;
+      const a = parsed.selected.ahu;
+      ahuRows.push({
+        cells: [
+          parsed.systemCode,
+          formatRu(parsed.requiredFlowM3h, 0),
+          formatRu(parsed.requiredPressurePa, 0),
+          `${a.model} (${a.brand})`,
+          `${a.catalogName ?? "каталог"} / ${a.source} / ${a.date}${a.demo ? " (демо)" : ""}`,
+          formatRu(parsed.selected.sectionVelocityMs, 2),
+          formatRu(parsed.selected.estimatedPressurePa, 0),
+          parsed.selected.pressureMarginPercent !== null ? formatRu(parsed.selected.pressureMarginPercent, 0) : "—",
+          parsed.selected.ok ? "подобрана" : "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    } else {
+      grilleCount++;
+      const g = parsed.selected.grille;
+      grilleRows.push({
+        cells: [
+          `${parsed.roomLabel} (${parsed.side === "supply" ? "приток" : "вытяжка"})`,
+          formatRu(parsed.flowM3h, 0),
+          `${g.model} (${g.brand})`,
+          String(parsed.selected.count),
+          formatRu(parsed.selected.velocityMs, 2),
+          formatRu(parsed.selected.pressureDropPa, 1),
+          formatRu(parsed.selected.noiseTotalDba, 1),
+          `${g.catalogName ?? "каталог"} / ${g.source} / ${g.date}${g.demo ? " (демо)" : ""}`,
+          parsed.selected.ok ? "подобран(а)" : "не проходит проверки",
+        ],
+        kind: "data",
+      });
+    }
+  }
+
+  const tables: { title: string; rows: ReportRow[] }[] = [];
+  if (fanCount > 0) tables.push({ title: "Вентиляторы", rows: fanRows });
+  if (ahuCount > 0) tables.push({ title: "Центральные установки", rows: ahuRows });
+  if (grilleCount > 0) tables.push({ title: "Решётки и диффузоры", rows: grilleRows });
+
+  const intro = [
+    `Сохранённых подборов: ${fanCount + ahuCount + grilleCount} (вентиляторы — ${fanCount}, установки — ${ahuCount}, решётки/диффузоры — ${grilleCount}).`,
+    "Рабочая точка вентилятора найдена как пересечение кривой Q–H каталога с характеристикой сети; мощность двигателя проверена с коэффициентом запаса; для решёток число определяется по допустимой скорости в живом сечении.",
+  ];
+
+  const assumptions = [
+    "Подбор выполнен по каталогам оборудования: встроенному демонстрационному (характеристики синтетические, не каталог производителя) и/или каталогам, импортированным пользователем. Источник и дата каталога указаны в таблицах.",
+    "Рабочая точка вентилятора определена по закону квадратичной характеристики сети p = p_сист·(Q/Q_расч)²; линейная интерполяция по точкам каталога. Кривые за пределами точек каталога не экстраполируются.",
+    "Мощность двигателя проверена по формуле N = Q·p/(3600·η·η_пр·1000) с коэффициентом запаса; при отсутствии данных о передаче η_пр принят равным 1.",
+    "Подбор решёток и диффузоров — по живому сечению и допустимой скорости; дальнобойность приведена справочно по каталогу и требует проверки расчётом струй.",
+    "Подбор является проектным предложением; окончательные характеристики подтверждаются по актуальному каталогу производителя.",
+  ];
+
+  const normatives = [
+    "СП 60.13330.2020 «Отопление, вентиляция и кондиционирование воздуха» — требования к вентиляторам, установкам и воздухораспределению.",
+    "Каталоги производителей оборудования — источник характеристик, кривых Q–H и сопротивлений (по мере загрузки).",
+  ];
+
+  return {
+    title: "Подбор оборудования",
+    intro,
+    tables,
     assumptions,
     normatives,
   };

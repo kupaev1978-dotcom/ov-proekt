@@ -3,6 +3,7 @@ import type { ClimateParams } from "../norms/climate";
 import type { EnvelopeKind, Orientation } from "../core/heatLoss";
 import type { AirScheme, HumidificationMode, RecoveryMode } from "../core/airHandling";
 import type { DuctSectionData } from "../core/ductNetwork";
+import type { CatalogKind, CatalogRecord } from "../catalog/schema";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
@@ -181,6 +182,30 @@ export interface DuctNetworkRow {
   updatedAt: string;
 }
 
+/** Пользовательский каталог оборудования (фаза 5). Демо-каталоги в БД не хранятся. */
+export interface CatalogRow {
+  id: string;
+  name: string;
+  kind: CatalogKind;
+  source: string;
+  date: string;
+  version?: string;
+  items: CatalogRecord["items"];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Сохранённый подбор оборудования (фаза 5). payloadJson — сериализованный результат подбора. */
+export interface SelectionRow {
+  id: string;
+  projectId: string;
+  kind: "fan" | "ahu" | "grille";
+  systemCode?: string;
+  roomId?: string;
+  createdAt: string;
+  payloadJson: string;
+}
+
 export class OvDatabase extends Dexie {
   projects!: Table<ProjectRow, string>;
   buildings!: Table<BuildingRow, string>;
@@ -188,6 +213,8 @@ export class OvDatabase extends Dexie {
   rooms!: Table<RoomRow, string>;
   systems!: Table<SystemRow, string>;
   networks!: Table<DuctNetworkRow, string>;
+  catalogs!: Table<CatalogRow, string>;
+  selections!: Table<SelectionRow, string>;
   calculations!: Table<CalculationRow, string>;
   revisions!: Table<RevisionRow, string>;
   settings!: Table<SettingRow, string>;
@@ -211,6 +238,19 @@ export class OvDatabase extends Dexie {
       rooms: "id, floorId, purpose",
       systems: "id, buildingId, kind",
       networks: "id, projectId, systemCode",
+      calculations: "id, projectId, kind, createdAt",
+      revisions: "id, projectId, number",
+      settings: "key",
+    });
+    this.version(3).stores({
+      projects: "id, name, updatedAt",
+      buildings: "id, projectId",
+      floors: "id, buildingId, number",
+      rooms: "id, floorId, purpose",
+      systems: "id, buildingId, kind",
+      networks: "id, projectId, systemCode",
+      catalogs: "id, kind",
+      selections: "id, projectId, kind",
       calculations: "id, projectId, kind, createdAt",
       revisions: "id, projectId, number",
       settings: "key",

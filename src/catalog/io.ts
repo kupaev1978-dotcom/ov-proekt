@@ -1,0 +1,953 @@
+/**
+ * Импорт и экспорт каталогов оборудования (CSV / XLSX / JSON) и шаблоны.
+ * Валидация строк с понятными сообщениями на русском.
+ */
+
+import { csvEscape, parseCsv } from "../io/csv";
+import { parseXlsxRows } from "../io/xlsx";
+import {
+  AHU_SECTION_LABELS,
+  CATALOG_KINDS,
+  FAN_EXECUTION_LABELS,
+  FAN_TYPE_LABELS,
+  GRILLE_TYPE_LABELS,
+  VALVE_TYPE_LABELS,
+  type AhuItem,
+  type AhuSectionKind,
+  type AhuSectionSpec,
+  type CatalogItem,
+  type CatalogKind,
+  type CatalogRecord,
+  type FanCurvePoint,
+  type FanExecution,
+  type FanItem,
+  type FanType,
+  type FilterItem,
+  type GrilleItem,
+  type GrilleType,
+  type SilencerItem,
+  type ValveItem,
+  type ValveType,
+} from "./schema";
+import { DEMO_CATALOGS } from "./demo";
+
+export interface CatalogMetaInput {
+  id?: string;
+  name?: string;
+  source?: string;
+  date?: string;
+  version?: string;
+}
+
+export interface CatalogImportResult {
+  catalog: CatalogRecord | null;
+  issues: string[];
+}
+
+interface ColumnDef {
+  key: string;
+  label: string;
+}
+
+const FAN_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "fanType", label: "Тип" },
+  { key: "execution", label: "Исполнение" },
+  { key: "flowMaxM3h", label: "Расход макс, м³/ч" },
+  { key: "pressureMaxPa", label: "Напор макс, Па" },
+  { key: "efficiencyPeak", label: "КПД, %" },
+  { key: "rpm", label: "Частота, об/мин" },
+  { key: "motorPowerKw", label: "Мощность двигателя, кВт" },
+  { key: "voltageV", label: "Напряжение, В" },
+  { key: "currentA", label: "Ток, А" },
+  { key: "noiseDba", label: "Шум, дБА" },
+  { key: "maxTempC", label: "Температура макс, °C" },
+  { key: "curve", label: "Кривая Q–H (Q:P:КПД)" },
+  { key: "widthMm", label: "Ширина, мм" },
+  { key: "heightMm", label: "Высота, мм" },
+  { key: "depthMm", label: "Глубина, мм" },
+  { key: "massKg", label: "Масса, кг" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const AHU_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "ratedFlowM3h", label: "Номинальный расход, м³/ч" },
+  { key: "flowMinM3h", label: "Расход мин, м³/ч" },
+  { key: "flowMaxM3h", label: "Расход макс, м³/ч" },
+  { key: "maxPressurePa", label: "Напор макс, Па" },
+  { key: "faceAreaM2", label: "Площадь сечения, м²" },
+  { key: "maxSectionVelocityMs", label: "Макс. скорость в сечении, м/с" },
+  { key: "sections", label: "Секции (код:Па)" },
+  { key: "widthMm", label: "Ширина, мм" },
+  { key: "heightMm", label: "Высота, мм" },
+  { key: "lengthMm", label: "Длина, мм" },
+  { key: "massKg", label: "Масса, кг" },
+  { key: "fanPowerKw", label: "Мощность вентилятора, кВт" },
+  { key: "heatingPowerKw", label: "Мощность нагрева, кВт" },
+  { key: "coolingPowerKw", label: "Мощность охлаждения, кВт" },
+  { key: "recoveryEfficiency", label: "КПД рекуперации, %" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const GRILLE_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "grilleType", label: "Тип" },
+  { key: "widthMm", label: "Ширина, мм" },
+  { key: "heightMm", label: "Высота, мм" },
+  { key: "freeAreaM2", label: "Живое сечение, м²" },
+  { key: "ratedFlowM3h", label: "Номинальный расход, м³/ч" },
+  { key: "pressureDropPa", label: "Сопротивление, Па" },
+  { key: "maxVelocityMs", label: "Макс. скорость, м/с" },
+  { key: "noiseDba", label: "Шум, дБА" },
+  { key: "throwM", label: "Дальнобойность, м" },
+  { key: "material", label: "Материал" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const VALVE_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "valveType", label: "Тип" },
+  { key: "diameterMm", label: "Диаметр, мм" },
+  { key: "widthMm", label: "Ширина, мм" },
+  { key: "heightMm", label: "Высота, мм" },
+  { key: "fireResistanceClass", label: "Класс огнестойкости" },
+  { key: "pressureDropPa", label: "Сопротивление, Па" },
+  { key: "maxVelocityMs", label: "Макс. скорость, м/с" },
+  { key: "actuator", label: "Привод" },
+  { key: "voltageV", label: "Напряжение, В" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const FILTER_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "filterClass", label: "Класс фильтрации" },
+  { key: "widthMm", label: "Ширина, мм" },
+  { key: "heightMm", label: "Высота, мм" },
+  { key: "depthMm", label: "Глубина, мм" },
+  { key: "faceAreaM2", label: "Площадь, м²" },
+  { key: "ratedFlowM3h", label: "Номинальный расход, м³/ч" },
+  { key: "initialPressurePa", label: "Начальное сопротивление, Па" },
+  { key: "finalPressurePa", label: "Конечное сопротивление, Па" },
+  { key: "dustCapacityG", label: "Пылеёмкость, г" },
+  { key: "maxVelocityMs", label: "Макс. скорость, м/с" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+const SILENCER_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "shape", label: "Форма" },
+  { key: "diameterMm", label: "Диаметр, мм" },
+  { key: "widthMm", label: "Ширина, мм" },
+  { key: "heightMm", label: "Высота, мм" },
+  { key: "lengthMm", label: "Длина, мм" },
+  { key: "ratedFlowM3h", label: "Номинальный расход, м³/ч" },
+  { key: "pressureDropPa", label: "Сопротивление, Па" },
+  { key: "noiseReductionDba", label: "Снижение шума, дБА" },
+  { key: "maxVelocityMs", label: "Макс. скорость, м/с" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
+export function catalogColumns(kind: CatalogKind): ColumnDef[] {
+  switch (kind) {
+    case "fans":
+      return FAN_COLUMNS;
+    case "ahus":
+      return AHU_COLUMNS;
+    case "grilles":
+      return GRILLE_COLUMNS;
+    case "valves":
+      return VALVE_COLUMNS;
+    case "filters":
+      return FILTER_COLUMNS;
+    case "silencers":
+      return SILENCER_COLUMNS;
+  }
+}
+
+function norm(s: string): string {
+  return s.trim().toLowerCase().replace(/ё/g, "е");
+}
+
+function normHeader(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/\([^)]*\)/g, " ")
+    .split(",")[0]!
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseNum(v: string | undefined | null): number | null {
+  if (v === undefined || v === null) return null;
+  const s = String(v).replace(/\s|\u00a0/g, "").replace(",", ".").trim();
+  if (s === "") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function numOut(v: number | undefined): string {
+  if (v === undefined || !Number.isFinite(v)) return "";
+  return String(Math.round(v * 1000) / 1000).replace(".", ",");
+}
+
+function newId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// --- Разбор перечислений -------------------------------------------------------
+
+function parseFanType(v: string | undefined): FanType | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("радиал") || s === "radial") return "radial";
+  if (s.includes("осев") || s === "axial") return "axial";
+  if (s.includes("каналь") || s === "duct") return "duct";
+  if (s.includes("крыш") || s === "roof") return "roof";
+  if (s.includes("дымоудал") || s === "smoke") return "smoke";
+  return null;
+}
+
+function parseFanExecution(v: string | undefined): FanExecution | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("f400") || s.includes("smokef400")) return "smokeF400";
+  if (s.includes("f600") || s.includes("smokef600")) return "smokeF600";
+  if (s.includes("взрыв") || s === "explosion") return "explosion";
+  if (s.includes("обыч") || s === "normal") return "normal";
+  return null;
+}
+
+function parseGrilleType(v: string | undefined): GrilleType | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("приточ") || s === "supplygrille") return "supplyGrille";
+  if (s.includes("вытяж") || s === "exhaustgrille") return "exhaustGrille";
+  if (s.includes("потолоч") || s === "ceilingdiffuser") return "ceilingDiffuser";
+  if (s.includes("щелев") || s === "slotdiffuser") return "slotDiffuser";
+  return null;
+}
+
+function parseValveType(v: string | undefined): ValveType | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("воздуш") || s === "airdamper") return "airDamper";
+  if (s.includes("обратн") || s === "checkvalve") return "checkValve";
+  if (s.includes("противопожар") || s === "firedamper") return "fireDamper";
+  if (s.includes("дымов") || s === "smokedamper") return "smokeDamper";
+  if (s.includes("балансир") || s === "balancingvalve") return "balancingValve";
+  return null;
+}
+
+function parseSilencerShape(v: string | undefined): "round" | "rect" | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("круг") || s === "round") return "round";
+  if (s.includes("прямоуг") || s === "rect") return "rect";
+  return null;
+}
+
+function parseCurve(v: string): FanCurvePoint[] {
+  const points: FanCurvePoint[] = [];
+  for (const part of v.split(";")) {
+    const chunk = part.trim();
+    if (!chunk) continue;
+    const pieces = chunk.split(":").map((x) => x.trim());
+    const q = parseNum(pieces[0]);
+    const p = parseNum(pieces[1]);
+    if (q === null || p === null || q < 0 || p < 0) continue;
+    const eta = pieces.length > 2 ? parseNum(pieces[2]) : null;
+    const point: FanCurvePoint = { qM3h: q, pPa: p };
+    if (eta !== null && eta > 0) point.efficiency = Math.min(1, eta > 1 ? eta / 100 : eta);
+    points.push(point);
+  }
+  return points.sort((a, b) => a.qM3h - b.qM3h);
+}
+
+function serializeCurve(curve: FanCurvePoint[]): string {
+  return curve
+    .map((p) => `${numOut(p.qM3h)}:${numOut(p.pPa)}${p.efficiency !== undefined ? `:${numOut(p.efficiency * 100)}` : ""}`)
+    .join("; ");
+}
+
+function serializeSections(sections: AhuSectionSpec[]): string {
+  return sections.map((s) => `${s.kind}:${numOut(s.pressureAtRatedPa)}`).join("; ");
+}
+
+function parseSections(v: string): AhuSectionSpec[] {
+  const out: AhuSectionSpec[] = [];
+  for (const part of v.split(";")) {
+    const chunk = part.trim();
+    if (!chunk) continue;
+    const pieces = chunk.split(":").map((x) => x.trim());
+    const kind = pieces[0] as AhuSectionKind;
+    if (!(kind in AHU_SECTION_LABELS)) continue;
+    const pressure = parseNum(pieces[1]) ?? 0;
+    if (pressure < 0) continue;
+    out.push({ kind, label: AHU_SECTION_LABELS[kind], pressureAtRatedPa: pressure });
+  }
+  return out;
+}
+
+// --- Запись позиции в строку CSV ----------------------------------------------
+
+export function itemToRecord(_kind: CatalogKind, item: CatalogItem): Record<string, string> {
+  const base: Record<string, string> = {
+    model: item.model,
+    brand: item.brand,
+    name: item.name,
+    priceRub: numOut(item.priceRub),
+    notes: item.notes ?? "",
+    source: item.source,
+    date: item.date,
+  };
+  switch (item.kind) {
+    case "fan":
+      return {
+        ...base,
+        fanType: FAN_TYPE_LABELS[item.fanType],
+        execution: FAN_EXECUTION_LABELS[item.execution],
+        flowMaxM3h: numOut(item.flowMaxM3h),
+        pressureMaxPa: numOut(item.pressureMaxPa),
+        efficiencyPeak: numOut(item.efficiencyPeak * 100),
+        rpm: numOut(item.rpm),
+        motorPowerKw: numOut(item.motorPowerKw),
+        voltageV: numOut(item.voltageV),
+        currentA: numOut(item.currentA),
+        noiseDba: numOut(item.noiseDba),
+        maxTempC: numOut(item.maxTempC),
+        curve: serializeCurve(item.curve),
+        widthMm: numOut(item.widthMm),
+        heightMm: numOut(item.heightMm),
+        depthMm: numOut(item.depthMm),
+        massKg: numOut(item.massKg),
+      };
+    case "ahu":
+      return {
+        ...base,
+        ratedFlowM3h: numOut(item.ratedFlowM3h),
+        flowMinM3h: numOut(item.flowMinM3h),
+        flowMaxM3h: numOut(item.flowMaxM3h),
+        maxPressurePa: numOut(item.maxPressurePa),
+        faceAreaM2: numOut(item.faceAreaM2),
+        maxSectionVelocityMs: numOut(item.maxSectionVelocityMs),
+        sections: serializeSections(item.sections),
+        widthMm: numOut(item.widthMm),
+        heightMm: numOut(item.heightMm),
+        lengthMm: numOut(item.lengthMm),
+        massKg: numOut(item.massKg),
+        fanPowerKw: numOut(item.fanPowerKw),
+        heatingPowerKw: numOut(item.heatingPowerKw),
+        coolingPowerKw: numOut(item.coolingPowerKw),
+        recoveryEfficiency: numOut(item.recoveryEfficiency !== undefined ? item.recoveryEfficiency * 100 : undefined),
+      };
+    case "grille":
+      return {
+        ...base,
+        grilleType: GRILLE_TYPE_LABELS[item.grilleType],
+        widthMm: numOut(item.widthMm),
+        heightMm: numOut(item.heightMm),
+        freeAreaM2: numOut(item.freeAreaM2),
+        ratedFlowM3h: numOut(item.ratedFlowM3h),
+        pressureDropPa: numOut(item.pressureDropPa),
+        maxVelocityMs: numOut(item.maxVelocityMs),
+        noiseDba: numOut(item.noiseDba),
+        throwM: numOut(item.throwM),
+        material: item.material ?? "",
+      };
+    case "valve":
+      return {
+        ...base,
+        valveType: VALVE_TYPE_LABELS[item.valveType],
+        diameterMm: numOut(item.diameterMm),
+        widthMm: numOut(item.widthMm),
+        heightMm: numOut(item.heightMm),
+        fireResistanceClass: item.fireResistanceClass ?? "",
+        pressureDropPa: numOut(item.pressureDropPa),
+        maxVelocityMs: numOut(item.maxVelocityMs),
+        actuator: item.actuator ?? "",
+        voltageV: numOut(item.voltageV),
+      };
+    case "filter":
+      return {
+        ...base,
+        filterClass: item.filterClass,
+        widthMm: numOut(item.widthMm),
+        heightMm: numOut(item.heightMm),
+        depthMm: numOut(item.depthMm),
+        faceAreaM2: numOut(item.faceAreaM2),
+        ratedFlowM3h: numOut(item.ratedFlowM3h),
+        initialPressurePa: numOut(item.initialPressurePa),
+        finalPressurePa: numOut(item.finalPressurePa),
+        dustCapacityG: numOut(item.dustCapacityG),
+        maxVelocityMs: numOut(item.maxVelocityMs),
+      };
+    case "silencer":
+      return {
+        ...base,
+        shape: item.shape === "round" ? "Круглый" : "Прямоугольный",
+        diameterMm: numOut(item.diameterMm),
+        widthMm: numOut(item.widthMm),
+        heightMm: numOut(item.heightMm),
+        lengthMm: numOut(item.lengthMm),
+        ratedFlowM3h: numOut(item.ratedFlowM3h),
+        pressureDropPa: numOut(item.pressureDropPa),
+        noiseReductionDba: numOut(item.noiseReductionDba),
+        maxVelocityMs: numOut(item.maxVelocityMs),
+      };
+  }
+  return base;
+}
+
+// --- Построение позиций из записи ---------------------------------------------
+
+interface BuildDefaults {
+  source: string;
+  date: string;
+  demo: boolean;
+}
+
+function commonFromRecord(rec: Record<string, string>, defaults: BuildDefaults) {
+  const model = (rec.model ?? "").trim();
+  return {
+    model,
+    brand: (rec.brand ?? "").trim() || "—",
+    name: (rec.name ?? "").trim() || model,
+    source: (rec.source ?? "").trim() || defaults.source,
+    date: (rec.date ?? "").trim() || defaults.date,
+    demo: defaults.demo,
+    priceRub: parseNum(rec.priceRub) ?? undefined,
+    notes: (rec.notes ?? "").trim() || undefined,
+  };
+}
+
+function buildFanFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): FanItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const curve = parseCurve(rec.curve ?? "");
+  if (curve.length < 2) {
+    issues.push(`${label} (${common.model}): кривая Q–H должна содержать не менее двух точек «Q:P[:КПД]» — строка пропущена.`);
+    return null;
+  }
+  const motor = parseNum(rec.motorPowerKw);
+  if (motor === null || motor <= 0) {
+    issues.push(`${label} (${common.model}): не указана мощность двигателя — строка пропущена.`);
+    return null;
+  }
+  const fanType = parseFanType(rec.fanType) ?? "radial";
+  if ((rec.fanType ?? "").trim() && !parseFanType(rec.fanType)) {
+    issues.push(`${label} (${common.model}): неизвестный тип «${rec.fanType}» — принят радиальный.`);
+  }
+  const execution = parseFanExecution(rec.execution) ?? "normal";
+  if ((rec.execution ?? "").trim() && !parseFanExecution(rec.execution)) {
+    issues.push(`${label} (${common.model}): неизвестное исполнение «${rec.execution}» — принято обычное.`);
+  }
+  const etaPct = parseNum(rec.efficiencyPeak);
+  const etaCurve = Math.max(0, ...curve.map((p) => p.efficiency ?? 0));
+  const efficiencyPeak = etaPct !== null && etaPct > 0 ? Math.min(1, etaPct / 100) : etaCurve > 0 ? etaCurve : 0.6;
+  const qs = curve.map((p) => p.qM3h);
+  const ps = curve.map((p) => p.pPa);
+  const positiveQs = qs.filter((q) => q > 0);
+
+  return {
+    id: newId(),
+    kind: "fan",
+    ...common,
+    fanType,
+    execution,
+    flowMinM3h: positiveQs.length > 0 ? Math.min(...positiveQs) : undefined,
+    flowMaxM3h: Math.max(...qs),
+    pressureMaxPa: Math.max(...ps),
+    efficiencyPeak,
+    rpm: parseNum(rec.rpm) ?? 1450,
+    motorPowerKw: motor,
+    voltageV: parseNum(rec.voltageV) ?? undefined,
+    currentA: parseNum(rec.currentA) ?? undefined,
+    noiseDba: parseNum(rec.noiseDba) ?? 75,
+    maxTempC: parseNum(rec.maxTempC) ?? 60,
+    curve,
+    widthMm: parseNum(rec.widthMm) ?? undefined,
+    heightMm: parseNum(rec.heightMm) ?? undefined,
+    depthMm: parseNum(rec.depthMm) ?? undefined,
+    massKg: parseNum(rec.massKg) ?? undefined,
+  };
+}
+
+function buildAhuFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): AhuItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const ratedFlow = parseNum(rec.ratedFlowM3h);
+  const maxPressure = parseNum(rec.maxPressurePa);
+  const faceArea = parseNum(rec.faceAreaM2);
+  if (ratedFlow === null || ratedFlow <= 0 || maxPressure === null || maxPressure <= 0 || faceArea === null || faceArea <= 0) {
+    issues.push(`${label} (${common.model}): нужны номинальный расход, максимальный напор и площадь сечения — строка пропущена.`);
+    return null;
+  }
+  const sections = parseSections(rec.sections ?? "");
+  if (sections.length === 0) {
+    issues.push(`${label} (${common.model}): не заданы секции (формат «filter:150; heater:90; …») — строка пропущена.`);
+    return null;
+  }
+  const recoveryPct = parseNum(rec.recoveryEfficiency);
+  return {
+    id: newId(),
+    kind: "ahu",
+    ...common,
+    ratedFlowM3h: ratedFlow,
+    flowMinM3h: parseNum(rec.flowMinM3h) ?? Math.round(ratedFlow * 0.5),
+    flowMaxM3h: parseNum(rec.flowMaxM3h) ?? Math.round(ratedFlow * 1.25),
+    maxPressurePa: maxPressure,
+    faceAreaM2: faceArea,
+    maxSectionVelocityMs: parseNum(rec.maxSectionVelocityMs) ?? 2.5,
+    sections,
+    widthMm: parseNum(rec.widthMm) ?? undefined,
+    heightMm: parseNum(rec.heightMm) ?? undefined,
+    lengthMm: parseNum(rec.lengthMm) ?? undefined,
+    massKg: parseNum(rec.massKg) ?? undefined,
+    fanPowerKw: parseNum(rec.fanPowerKw) ?? undefined,
+    heatingPowerKw: parseNum(rec.heatingPowerKw) ?? undefined,
+    coolingPowerKw: parseNum(rec.coolingPowerKw) ?? undefined,
+    recoveryEfficiency: recoveryPct !== null ? Math.min(1, recoveryPct / 100) : undefined,
+  };
+}
+
+function buildGrilleFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): GrilleItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const freeArea = parseNum(rec.freeAreaM2);
+  const ratedFlow = parseNum(rec.ratedFlowM3h);
+  const pressureDrop = parseNum(rec.pressureDropPa);
+  const maxVelocity = parseNum(rec.maxVelocityMs);
+  const noise = parseNum(rec.noiseDba);
+  const width = parseNum(rec.widthMm);
+  const height = parseNum(rec.heightMm);
+  if (
+    freeArea === null || freeArea <= 0 ||
+    ratedFlow === null || ratedFlow <= 0 ||
+    pressureDrop === null || pressureDrop < 0 ||
+    maxVelocity === null || maxVelocity <= 0 ||
+    noise === null || noise < 0 ||
+    width === null || width <= 0 ||
+    height === null || height <= 0
+  ) {
+    issues.push(`${label} (${common.model}): нужны размеры, живое сечение, номинальный расход, сопротивление, скорость и шум — строка пропущена.`);
+    return null;
+  }
+  const grilleType = parseGrilleType(rec.grilleType) ?? "supplyGrille";
+  if ((rec.grilleType ?? "").trim() && !parseGrilleType(rec.grilleType)) {
+    issues.push(`${label} (${common.model}): неизвестный тип «${rec.grilleType}» — принята решётка приточная.`);
+  }
+  return {
+    id: newId(),
+    kind: "grille",
+    ...common,
+    grilleType,
+    widthMm: width,
+    heightMm: height,
+    freeAreaM2: freeArea,
+    ratedFlowM3h: ratedFlow,
+    pressureDropPa: pressureDrop,
+    maxVelocityMs: maxVelocity,
+    noiseDba: noise,
+    throwM: parseNum(rec.throwM) ?? undefined,
+    material: (rec.material ?? "").trim() || undefined,
+  };
+}
+
+function buildValveFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): ValveItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const valveType = parseValveType(rec.valveType);
+  if (!valveType) {
+    issues.push(`${label} (${common.model}): не указан или неизвестен тип клапана — строка пропущена.`);
+    return null;
+  }
+  return {
+    id: newId(),
+    kind: "valve",
+    ...common,
+    valveType,
+    diameterMm: parseNum(rec.diameterMm) ?? undefined,
+    widthMm: parseNum(rec.widthMm) ?? undefined,
+    heightMm: parseNum(rec.heightMm) ?? undefined,
+    fireResistanceClass: (rec.fireResistanceClass ?? "").trim() || undefined,
+    pressureDropPa: parseNum(rec.pressureDropPa) ?? undefined,
+    maxVelocityMs: parseNum(rec.maxVelocityMs) ?? undefined,
+    actuator: (rec.actuator ?? "").trim() || undefined,
+    voltageV: parseNum(rec.voltageV) ?? undefined,
+  };
+}
+
+function buildFilterFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): FilterItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const width = parseNum(rec.widthMm);
+  const height = parseNum(rec.heightMm);
+  const filterClass = (rec.filterClass ?? "").trim();
+  let faceArea = parseNum(rec.faceAreaM2);
+  if (faceArea === null && width !== null && height !== null) faceArea = (width / 1000) * (height / 1000);
+  const ratedFlow = parseNum(rec.ratedFlowM3h);
+  const initial = parseNum(rec.initialPressurePa);
+  const final = parseNum(rec.finalPressurePa);
+  if (!filterClass || faceArea === null || faceArea <= 0 || ratedFlow === null || initial === null || final === null) {
+    issues.push(`${label} (${common.model}): нужны класс фильтрации, площадь, расход и сопротивления — строка пропущена.`);
+    return null;
+  }
+  return {
+    id: newId(),
+    kind: "filter",
+    ...common,
+    filterClass,
+    widthMm: width ?? Math.round(Math.sqrt(faceArea) * 1000),
+    heightMm: height ?? Math.round(Math.sqrt(faceArea) * 1000),
+    depthMm: parseNum(rec.depthMm) ?? undefined,
+    faceAreaM2: faceArea,
+    ratedFlowM3h: ratedFlow,
+    initialPressurePa: initial,
+    finalPressurePa: final,
+    dustCapacityG: parseNum(rec.dustCapacityG) ?? undefined,
+    maxVelocityMs: parseNum(rec.maxVelocityMs) ?? undefined,
+  };
+}
+
+function buildSilencerFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): SilencerItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const shape = parseSilencerShape(rec.shape);
+  if (!shape) {
+    issues.push(`${label} (${common.model}): не указана форма (круглый/прямоугольный) — строка пропущена.`);
+    return null;
+  }
+  const length = parseNum(rec.lengthMm);
+  const ratedFlow = parseNum(rec.ratedFlowM3h);
+  const pressureDrop = parseNum(rec.pressureDropPa);
+  if (length === null || length <= 0 || ratedFlow === null || ratedFlow <= 0 || pressureDrop === null || pressureDrop < 0) {
+    issues.push(`${label} (${common.model}): нужны длина, номинальный расход и сопротивление — строка пропущена.`);
+    return null;
+  }
+  return {
+    id: newId(),
+    kind: "silencer",
+    ...common,
+    shape,
+    diameterMm: parseNum(rec.diameterMm) ?? undefined,
+    widthMm: parseNum(rec.widthMm) ?? undefined,
+    heightMm: parseNum(rec.heightMm) ?? undefined,
+    lengthMm: length,
+    ratedFlowM3h: ratedFlow,
+    pressureDropPa: pressureDrop,
+    noiseReductionDba: parseNum(rec.noiseReductionDba) ?? undefined,
+    maxVelocityMs: parseNum(rec.maxVelocityMs) ?? undefined,
+  };
+}
+
+function buildItemFromRecord(
+  kind: CatalogKind,
+  rec: Record<string, string>,
+  defaults: BuildDefaults,
+  label: string,
+  issues: string[],
+): CatalogItem | null {
+  switch (kind) {
+    case "fans":
+      return buildFanFromRecord(rec, defaults, label, issues);
+    case "ahus":
+      return buildAhuFromRecord(rec, defaults, label, issues);
+    case "grilles":
+      return buildGrilleFromRecord(rec, defaults, label, issues);
+    case "valves":
+      return buildValveFromRecord(rec, defaults, label, issues);
+    case "filters":
+      return buildFilterFromRecord(rec, defaults, label, issues);
+    case "silencers":
+      return buildSilencerFromRecord(rec, defaults, label, issues);
+  }
+}
+
+// --- Импорт CSV / XLSX ---------------------------------------------------------
+
+export function parseCatalogRows(
+  kind: CatalogKind,
+  rows: string[][],
+  meta: CatalogMetaInput = {},
+): CatalogImportResult {
+  if (!CATALOG_KINDS.includes(kind)) {
+    return { catalog: null, issues: [`Неизвестный вид каталога: ${String(kind)}.`] };
+  }
+  if (rows.length < 2) {
+    return { catalog: null, issues: ["Файл пуст: нужна строка заголовка и хотя бы одна строка данных."] };
+  }
+  const columns = catalogColumns(kind);
+  const headerMap = new Map<string, string>();
+  for (const col of columns) headerMap.set(normHeader(col.label), col.key);
+
+  const headerKeys = rows[0]!.map((h) => headerMap.get(normHeader(h)) ?? null);
+  if (!headerKeys.includes("model")) {
+    return {
+      catalog: null,
+      issues: ["В заголовке не найдена колонка «Модель». Скачайте шаблон CSV для выбранного вида каталога."],
+    };
+  }
+
+  const defaults: BuildDefaults = {
+    source: meta.source?.trim() || "Импортированный каталог",
+    date: meta.date?.trim() || today(),
+    demo: false,
+  };
+  const issues: string[] = [];
+  const items: CatalogItem[] = [];
+
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r]!;
+    if (!row.some((c) => c.trim() !== "")) continue;
+    const rec: Record<string, string> = {};
+    headerKeys.forEach((key, idx) => {
+      if (key) rec[key] = (row[idx] ?? "").trim();
+    });
+    const item = buildItemFromRecord(kind, rec, defaults, `Строка ${r + 1}`, issues);
+    if (item) items.push(item);
+  }
+
+  if (items.length === 0) {
+    issues.push("Не удалось импортировать ни одной позиции.");
+    return { catalog: null, issues };
+  }
+
+  const now = new Date().toISOString();
+  const catalog: CatalogRecord = {
+    id: meta.id ?? newId(),
+    name: meta.name?.trim() || "Импортированный каталог",
+    kind,
+    source: meta.source?.trim() || "Импортированный каталог",
+    date: meta.date?.trim() || today(),
+    version: meta.version?.trim() || undefined,
+    items,
+    createdAt: now,
+    updatedAt: now,
+  };
+  return { catalog, issues };
+}
+
+export function parseCatalogCsv(kind: CatalogKind, text: string, meta: CatalogMetaInput = {}): CatalogImportResult {
+  return parseCatalogRows(kind, parseCsv(text), meta);
+}
+
+export async function parseCatalogXlsx(kind: CatalogKind, data: ArrayBuffer, meta: CatalogMetaInput = {}): Promise<CatalogImportResult> {
+  const rows = await parseXlsxRows(data);
+  return parseCatalogRows(kind, rows, meta);
+}
+
+// --- JSON ----------------------------------------------------------------------
+
+function rawValueToString(key: string, value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (key === "curve" && Array.isArray(value)) {
+    const pts: FanCurvePoint[] = [];
+    for (const raw of value) {
+      if (!raw || typeof raw !== "object") continue;
+      const o = raw as Record<string, unknown>;
+      const q = Number(o.qM3h);
+      const p = Number(o.pPa);
+      if (!Number.isFinite(q) || !Number.isFinite(p)) continue;
+      const eta = o.efficiency !== undefined ? Number(o.efficiency) : undefined;
+      pts.push({
+        qM3h: q,
+        pPa: p,
+        efficiency: eta !== undefined && Number.isFinite(eta) ? (eta > 1 ? Math.min(1, eta / 100) : eta) : undefined,
+      });
+    }
+    return serializeCurve(pts);
+  }
+  if (key === "sections" && Array.isArray(value)) {
+    const sections: AhuSectionSpec[] = [];
+    for (const raw of value) {
+      if (!raw || typeof raw !== "object") continue;
+      const o = raw as Record<string, unknown>;
+      const kind = String(o.kind ?? "") as AhuSectionKind;
+      const pressure = Number(o.pressureAtRatedPa);
+      if (!(kind in AHU_SECTION_LABELS) || !Number.isFinite(pressure)) continue;
+      sections.push({ kind, label: AHU_SECTION_LABELS[kind], pressureAtRatedPa: pressure });
+    }
+    return serializeSections(sections);
+  }
+  if (key === "efficiencyPeak" || key === "recoveryEfficiency") {
+    const n = Number(value);
+    if (Number.isFinite(n)) return String(n <= 1 ? n * 100 : n);
+  }
+  if (typeof value === "number") return String(value);
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return String(value);
+}
+
+export function parseCatalogJson(text: string, fallbackMeta: CatalogMetaInput = {}): CatalogImportResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { catalog: null, issues: ["Файл не является корректным JSON."] };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { catalog: null, issues: ["Ожидался JSON-объект каталога вида { kind, meta, items }."] };
+  }
+  const obj = data as Record<string, unknown>;
+  const kind = obj.kind as CatalogKind;
+  if (!CATALOG_KINDS.includes(kind)) {
+    return {
+      catalog: null,
+      issues: [`Не указан или неизвестен вид каталога (kind). Допустимо: ${CATALOG_KINDS.join(", ")}.`],
+    };
+  }
+  if (!Array.isArray(obj.items)) {
+    return { catalog: null, issues: ["В файле нет массива items с позициями оборудования."] };
+  }
+  const metaObj = (obj.meta && typeof obj.meta === "object" ? obj.meta : {}) as Record<string, unknown>;
+  const meta: CatalogMetaInput = {
+    id: typeof metaObj.id === "string" ? metaObj.id : fallbackMeta.id,
+    name: typeof metaObj.name === "string" ? metaObj.name : typeof obj.name === "string" ? obj.name : fallbackMeta.name,
+    source:
+      typeof metaObj.source === "string" ? metaObj.source : typeof obj.source === "string" ? obj.source : fallbackMeta.source,
+    date: typeof metaObj.date === "string" ? metaObj.date : typeof obj.date === "string" ? obj.date : fallbackMeta.date,
+    version: typeof metaObj.version === "string" ? metaObj.version : fallbackMeta.version,
+  };
+
+  const defaults: BuildDefaults = {
+    source: meta.source?.trim() || "Импортированный каталог",
+    date: meta.date?.trim() || today(),
+    demo: false,
+  };
+  const issues: string[] = [];
+  const items: CatalogItem[] = [];
+  obj.items.forEach((raw, index) => {
+    if (!raw || typeof raw !== "object") {
+      issues.push(`Позиция ${index + 1}: ожидался объект — пропущена.`);
+      return;
+    }
+    const record: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      record[key] = rawValueToString(key, value);
+    }
+    const item = buildItemFromRecord(kind, record, defaults, `Позиция ${index + 1}`, issues);
+    if (item) items.push(item);
+  });
+
+  if (items.length === 0) {
+    issues.push("Не удалось импортировать ни одной позиции.");
+    return { catalog: null, issues };
+  }
+
+  const now = new Date().toISOString();
+  return {
+    catalog: {
+      id: meta.id ?? newId(),
+      name: meta.name?.trim() || "Импортированный каталог",
+      kind,
+      source: meta.source?.trim() || "Импортированный каталог",
+      date: meta.date?.trim() || today(),
+      version: meta.version?.trim() || undefined,
+      items,
+      createdAt: now,
+      updatedAt: now,
+    },
+    issues,
+  };
+}
+
+// --- Экспорт -------------------------------------------------------------------
+
+export function catalogToJson(catalog: CatalogRecord): string {
+  return JSON.stringify(
+    {
+      format: "ov-proekt-catalog",
+      formatVersion: 1,
+      kind: catalog.kind,
+      meta: {
+        id: catalog.id,
+        name: catalog.name,
+        source: catalog.source,
+        date: catalog.date,
+        version: catalog.version,
+      },
+      items: catalog.items,
+    },
+    null,
+    2,
+  );
+}
+
+export function catalogToCsv(catalog: CatalogRecord): string {
+  const columns = catalogColumns(catalog.kind);
+  const lines: string[] = [];
+  lines.push(columns.map((c) => csvEscape(c.label)).join(";"));
+  for (const item of catalog.items) {
+    const rec = itemToRecord(catalog.kind, item);
+    lines.push(columns.map((c) => csvEscape(rec[c.key] ?? "")).join(";"));
+  }
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
+}
+
+export function catalogTemplateCsv(kind: CatalogKind): string {
+  const demo = DEMO_CATALOGS.find((c) => c.kind === kind);
+  const sample = demo?.items.slice(0, 2) ?? [];
+  const columns = catalogColumns(kind);
+  const lines: string[] = [];
+  lines.push(columns.map((c) => csvEscape(c.label)).join(";"));
+  for (const item of sample) {
+    const rec = itemToRecord(kind, item);
+    lines.push(columns.map((c) => csvEscape(rec[c.key] ?? "")).join(";"));
+  }
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
+}
