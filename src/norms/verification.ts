@@ -14,7 +14,7 @@ import {
   SILENCER_SPECTRUM_SHAPE,
   TONAL_NOISE_CORRECTION_DB,
 } from "./acoustics";
-import { CLIMATE_CITIES } from "./climate";
+import { CLIMATE_CITIES, CLIMATE_DATE } from "./climate";
 import {
   DUCT_FITTINGS,
   DUCT_MATERIALS,
@@ -26,6 +26,13 @@ import {
   ROUND_DIAMETERS_MM,
 } from "./ducts";
 import { ENVELOPE_KINDS } from "./envelope";
+import {
+  HYDRAULICS_DEFAULTS,
+  HYDRAULICS_SOURCE,
+  PIPE_MATERIALS,
+  PIPE_VELOCITY_LIMITS,
+  WATER_PROPERTIES,
+} from "./hydraulics";
 import { MICROCLIMATE_DATE, PURPOSE_MICROCLIMATE } from "./microclimate";
 import { NATURAL_VENT_SOURCE } from "./naturalVentilation";
 import { PEOPLE_GAINS } from "./people";
@@ -93,7 +100,7 @@ export interface VerificationReport {
   benchmarks: VerificationBenchmark[];
 }
 
-const VERIFY_DATE = "2026-12-27";
+const VERIFY_DATE = "2026-12-26";
 
 /** Эталонные примеры расчётов, проверяемые в автотестах (src/core/benchmarks.test.ts и др.). */
 export const VERIFICATION_BENCHMARKS: VerificationBenchmark[] = [
@@ -244,13 +251,14 @@ function buildGroups(): VerificationGroup[] {
         nextId("microclimate"),
         "microclimate",
         `${purposeLabel(m.purpose)} — микроклимат`,
-        "СанПиН 1.2.3685-21; СП 60.13330.2020",
-        "2021 / 2020",
-        "уточнить таблицу",
+        "СанПиН 1.2.3685-21 (ред. 24.12.2025); СП 60.13330.2020 (с изм. 1–3)",
+        "2025 (ред.) / 2020, изм. 1–3",
+        "таблицы 5.27, 5.28; п. 5.1 СП 60",
         m.status,
         m.source,
         MICROCLIMATE_DATE,
         `t хол. ${m.tColdC} °C, t теп. ${m.tWarmC} °C, φ ${m.rhPercent} %, v ${m.velocityMs} м/с, инфильтрация ${m.infiltrationAirChanges} 1/ч`,
+        "Значение принято как расчётное (допущение); СанПиН устанавливает диапазоны оптимальных и допустимых параметров — требуется сверка с проектом.",
       ),
     );
     groups.push(group("microclimate", "Внутренний микроклимат помещений", items));
@@ -263,13 +271,14 @@ function buildGroups(): VerificationGroup[] {
         nextId("people"),
         "people",
         `Люди — ${g.label}`,
-        "СанПиН 1.2.3685-21; СП 60.13330.2020",
-        "2021 / 2020",
-        "уточнить таблицу",
+        "Справочные данные (не норматив СанПиН/СП 60)",
+        "—",
+        "справочная таблица",
         g.status,
         g.source,
         VERIFY_DATE,
         `явная ${g.sensibleW} Вт, полная ${g.totalW} Вт, влага ${g.moistureGPerH} г/(ч·чел), поправка ${g.sensibleSlopePerK * 100} %/К`,
+        "Тепловыделения людей не нормируются СанПиН 1.2.3685-21 и СП 60.13330.2020; приняты как допущение и требуют сверки со справочной литературой.",
       ),
     );
     groups.push(group("people", "Тепловлажностные выделения людей", items));
@@ -282,13 +291,14 @@ function buildGroups(): VerificationGroup[] {
         nextId("solar"),
         "solar",
         `Солнечная радиация — ${s.label}`,
-        "СП 131.13330.2020; методики теплопоступлений",
-        "2020",
-        "уточнить таблицу",
+        "СП 131.13330.2025; методика теплопоступлений",
+        "2025",
+        "раздел 13; справочная таблица",
         s.status,
         s.source,
         VERIFY_DATE,
         `${s.qWm2} Вт/м² остекления`,
+        "Ориентировочное значение для 56° с.ш.; расчёт по данным СП 131 (раздел 13) и методике теплопоступлений требует сверки.",
       ),
     );
     groups.push(group("solar", "Солнечная радиация через остекление", items));
@@ -301,13 +311,14 @@ function buildGroups(): VerificationGroup[] {
         nextId("envelope"),
         "envelope",
         `${e.label} — сопротивление теплопередаче по умолчанию`,
-        "СП 50.13330.2012; СП 60.13330.2020",
-        "2012 / 2020",
-        "уточнить таблицу",
+        "СП 50.13330.2024; СП 60.13330.2020 (с изм. 1–3)",
+        "2024 / 2020, изм. 1–3",
+        "п. 5.2, ф. (5.1), табл. 3; значение по умолчанию — допущение",
         e.status,
         e.source,
         VERIFY_DATE,
         `${e.defaultR} м²·К/Вт`,
+        "Значение по умолчанию принято как типовое для примера; нормируемое R_о^тр определяется по формуле (5.1) и таблице 3 СП 50.13330.2024 в зависимости от ГСОП.",
       ),
     );
     groups.push(group("envelope", "Ограждающие конструкции и теплопотери", items));
@@ -320,13 +331,14 @@ function buildGroups(): VerificationGroup[] {
         nextId("climate"),
         "climate",
         `Климат — ${c.city}`,
-        "СП 131.13330.2020",
-        "2020",
-        "таблица параметров А и Б",
+        "СП 131.13330.2025",
+        "2025",
+        "раздел 16; табл. 5.1 (Б, 0,92) и 6.1 (А, 0,95); энтальпия — по i-d-диаграмме",
         c.status ?? "needs_check",
-        c.source ?? "СП 131.13330.2020 — справочные значения",
-        "2026-12-25",
-        `Б: t ${c.cold.tC} °C, h ${c.cold.hKJkg} кДж/кг; А: t ${c.warm.tC} °C, h ${c.warm.hKJkg} кДж/кг`,
+        c.source ?? "СП 131.13330.2025 — справочные значения",
+        c.verifiedAt ?? CLIMATE_DATE,
+        `Б: t ${c.cold.tC} °C, h ${c.cold.hKJkg} кДж/кг, ветер ${c.cold.windMs ?? "—"} м/с; А: t ${c.warm.tC} °C, h ${c.warm.hKJkg} кДж/кг, ветер ${c.warm.windMs ?? "—"} м/с; p ${c.pressurePa ?? 101325} Па`,
+        c.comment,
       ),
     );
     groups.push(group("climate", "Климатические данные городов", items));
@@ -337,12 +349,36 @@ function buildGroups(): VerificationGroup[] {
     const items: VerificationItem[] = [];
     for (const m of DUCT_MATERIALS) {
       items.push(
-        makeItem(nextId("duct"), "ducts", `Материал — ${m.label} (шероховатость)`, "СП 60.13330.2020", "2020", "уточнить таблицу", m.status, m.source, VERIFY_DATE, `${m.roughnessM * 1000} мм`),
+        makeItem(
+          nextId("duct"),
+          "ducts",
+          `Материал — ${m.label} (шероховатость)`,
+          "СП 60.13330.2020 (с изм. 1–3); справочники аэродинамики",
+          "2020, изм. 1–3",
+          "справочное значение",
+          m.status,
+          m.source,
+          VERIFY_DATE,
+          `${m.roughnessM * 1000} мм`,
+          "Эквивалентная шероховатость — справочная величина; табличного значения в СП 60 нет, требуется сверка со справочником.",
+        ),
       );
     }
     for (const f of DUCT_FITTINGS) {
       items.push(
-        makeItem(nextId("duct"), "ducts", `Фасонная часть — ${f.label} (ζ)`, "СП 60.13330.2020; справочники аэродинамики", "2020", "уточнить таблицу", f.status, f.source, VERIFY_DATE, `ζ = ${f.zeta}`),
+        makeItem(
+          nextId("duct"),
+          "ducts",
+          `Фасонная часть — ${f.label} (ζ)`,
+          "СП 60.13330.2020 (с изм. 1–3); справочники аэродинамики",
+          "2020, изм. 1–3",
+          "справочное значение",
+          f.status,
+          f.source,
+          VERIFY_DATE,
+          `ζ = ${f.zeta}`,
+          "Коэффициент местного сопротивления — справочная величина; табличного значения в СП 60 нет, требуется сверка со справочником.",
+        ),
       );
     }
     for (const v of DUCT_VELOCITY_LIMITS) {
@@ -357,11 +393,12 @@ function buildGroups(): VerificationGroup[] {
         "Сортамент круглых воздуховодов",
         "ГОСТ / сортамент производителя",
         "—",
-        "уточнить",
+        "справочный сортамент",
         "needs_check",
         DUCT_SORTAMENT_SOURCE,
         VERIFY_DATE,
         `${ROUND_DIAMETERS_MM.length} диаметров 100…2500 мм`,
+        "Стандартный ряд диаметров принят по сортаменту производителей и ГОСТ; СП 60 ряд не устанавливает — требуется сверка с ГОСТ/сортаментом.",
       ),
     );
     items.push(
@@ -371,11 +408,12 @@ function buildGroups(): VerificationGroup[] {
         "Сортамент прямоугольных воздуховодов",
         "ГОСТ / сортамент производителя",
         "—",
-        "уточнить",
+        "справочный сортамент",
         "needs_check",
         DUCT_SORTAMENT_SOURCE,
         VERIFY_DATE,
         `стороны ${RECT_SIDE_STEPS_MM.length} типоразмеров, отношение сторон ≤ 4`,
+        "Ряд сторон принят по сортаменту производителей и ГОСТ; СП 60 ряд не устанавливает — требуется сверка с ГОСТ/сортаментом.",
       ),
     );
     for (const t of DUCT_STEEL_THICKNESS_BY_SIZE) {
@@ -384,19 +422,32 @@ function buildGroups(): VerificationGroup[] {
           nextId("duct"),
           "ducts",
           `Толщина стали воздуховода — до ${Number.isFinite(t.maxDimensionMm) ? t.maxDimensionMm : "> 2000"} мм`,
-          "ГОСТ 14918; СП 60.13330.2020",
-          "—",
-          "уточнить таблицу",
+          "ГОСТ 14918; СП 60.13330.2020 (с изм. 1–3)",
+          "2020, изм. 1–3",
+          "справочная таблица",
           t.status,
           t.source,
           VERIFY_DATE,
           `${t.thicknessMm} мм`,
+          "Ориентировочная таблица толщин; требуется сверка с ГОСТ и сортаментом производителя.",
         ),
       );
     }
     for (const p of EQUIPMENT_LOSS_PRESETS) {
       items.push(
-        makeItem(nextId("duct"), "ducts", `Потери в оборудовании — ${p.label}`, "СП 60.13330.2020; каталоги", "2020", "уточнить", p.status, p.source, VERIFY_DATE, `${p.pressurePa} Па`),
+        makeItem(
+          nextId("duct"),
+          "ducts",
+          `Потери в оборудовании — ${p.label}`,
+          "СП 60.13330.2020 (с изм. 1–3); каталоги",
+          "2020, изм. 1–3",
+          "справочный пресет",
+          p.status,
+          p.source,
+          VERIFY_DATE,
+          `${p.pressurePa} Па`,
+          "Ориентировочное значение для графы «потери в оборудовании»; уточняется по каталогу производителя.",
+        ),
       );
     }
     groups.push(group("ducts", "Воздуховоды, фасонные части и арматура", items));
@@ -467,10 +518,78 @@ function buildGroups(): VerificationGroup[] {
   // 11. Естественная вентиляция
   {
     const items = [
-      makeItem(nextId("natural"), "natural", "Проверка естественной вентиляции: тепловой и ветровой напор, расход через проёмы", "СП 60.13330.2020; СП 131.13330.2020", "2020", "уточнить пункт", "needs_check", NATURAL_VENT_SOURCE, VERIFY_DATE, "Δp_т = g·h·(ρ_н−ρ_в); Δp_в = 0,5·ρ_н·v²·C_в; L = 3600·μ·F_экв·√(2Δp/ρ)"),
-      makeItem(nextId("natural"), "natural", "Аэродинамические коэффициенты и коэффициент расхода μ", "СП 20.13330.2016; СП 60.13330.2020", "2016 / 2020", "уточнить", "needs_check", NATURAL_VENT_SOURCE, VERIFY_DATE, "C_в = 0,6; μ = 0,6 (по умолчанию)"),
+      makeItem(nextId("natural"), "natural", "Проверка естественной вентиляции: тепловой и ветровой напор, расход через проёмы", "СП 60.13330.2020 (с изм. 1–3); СП 131.13330.2025", "2020, изм. 1–3 / 2025", "п. 7.4.1; расчётная проверка", "needs_check", NATURAL_VENT_SOURCE, VERIFY_DATE, "Δp_т = g·h·(ρ_н−ρ_в); Δp_в = 0,5·ρ_н·v²·C_в; L = 3600·μ·F_экв·√(2Δp/ρ)", "Оценочная проверка тяги; методика и коэффициенты требуют сверки с СП 60 и проектом."),
+      makeItem(nextId("natural"), "natural", "Аэродинамические коэффициенты и коэффициент расхода μ", "СП 20.13330.2016 (с изм. 1–6); СП 60.13330.2020 (с изм. 1–3)", "2016, изм. 1–6 / 2020, изм. 1–3", "справочные значения", "needs_check", NATURAL_VENT_SOURCE, VERIFY_DATE, "C_в = 0,6; μ = 0,6 (по умолчанию)", "Коэффициенты приняты как допущение; распределение ветрового давления по фасадам уточняется по СП 20 и проекту."),
     ];
     groups.push(group("natural", "Естественная вентиляция", items));
+  }
+
+  // 12. Гидравлика
+  {
+    const items: VerificationItem[] = [];
+    for (const m of PIPE_MATERIALS) {
+      items.push(
+        makeItem(
+          nextId("hydraulics"),
+          "hydraulics",
+          `Материал трубы — ${m.label} (эквивалентная шероховатость)`,
+          "СП 124.13330.2012 (с изм. 1–3); справочники гидравлики",
+          "2012, изм. 1–3",
+          "справочное значение",
+          m.status,
+          m.source,
+          VERIFY_DATE,
+          `${m.roughnessMm} мм`,
+          "Эквивалентная шероховатость — справочная величина; по СП 124 не нормируется, требуется сверка со справочником и сортаментом.",
+        ),
+      );
+    }
+    items.push(
+      makeItem(
+        nextId("hydraulics"),
+        "hydraulics",
+        "Предельные скорости воды в трубах",
+        "СП 124.13330.2012 (с изм. 1–3); СП 60.13330.2020 (с изм. 1–3)",
+        "2012, изм. 1–3 / 2020, изм. 1–3",
+        "справочные значения",
+        PIPE_VELOCITY_LIMITS.status,
+        PIPE_VELOCITY_LIMITS.source,
+        VERIFY_DATE,
+        `магистраль ≤ ${PIPE_VELOCITY_LIMITS.mainMs} м/с; ответвление ≤ ${PIPE_VELOCITY_LIMITS.branchMs} м/с`,
+        "Предельные скорости приняты справочно и редактируются в расчёте; требуется сверка с СП 124 и проектом.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("hydraulics"),
+        "hydraulics",
+        "Свойства воды при 20 °C",
+        "Справочные физические свойства воды",
+        "—",
+        "справочная таблица",
+        WATER_PROPERTIES.status,
+        WATER_PROPERTIES.source,
+        VERIFY_DATE,
+        `ρ = ${WATER_PROPERTIES.densityKgM3} кг/м³; c = ${WATER_PROPERTIES.specificHeatKJkgK} кДж/(кг·К); ν = ${WATER_PROPERTIES.kinematicViscosityM2s} м²/с`,
+        "Физические свойства воды — справочные (не нормативный документ); для проектных температур уточнять по теплотехническим таблицам.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("hydraulics"),
+        "hydraulics",
+        "Расчётные параметры гидравлики по умолчанию",
+        "СП 124.13330.2012 (с изм. 1–3); СП 60.13330.2020 (с изм. 1–3)",
+        "2012, изм. 1–3 / 2020, изм. 1–3",
+        "настройки расчёта",
+        "needs_check",
+        HYDRAULICS_SOURCE,
+        VERIFY_DATE,
+        `ΔT = ${HYDRAULICS_DEFAULTS.deltaTK} К; запас ${HYDRAULICS_DEFAULTS.reservePercent} %; запас двигателя ${HYDRAULICS_DEFAULTS.motorReserve}`,
+        "Параметры расчёта задаются пользователем; значения по умолчанию — допущения, требуют сверки с проектом.",
+      ),
+    );
+    groups.push(group("hydraulics", "Гидравлика и тепловые сети", items));
   }
 
   return groups;
@@ -499,6 +618,28 @@ export function buildVerificationReport(): VerificationReport {
 
 export function verificationPercent(report: VerificationReport): number {
   return report.summary.total > 0 ? Math.round((report.summary.verified / report.summary.total) * 100) : 0;
+}
+
+/**
+ * Строки для раздела «Нормативная база» отчёта: сводка верификации, по каждой группе —
+ * доля проверенных значений, а для проверенных значений — документ, редакция, пункт,
+ * источник и дата. Полная инвентаризация со статусами всех значений — на вкладке «Нормативы».
+ */
+export function verificationReportLines(report: VerificationReport = buildVerificationReport()): string[] {
+  const pct = verificationPercent(report);
+  const lines: string[] = [
+    `Верификация нормативных значений: проверено ${report.summary.verified} из ${report.summary.total} (${pct} %); документов в реестре ${report.summary.documents}, сверено ${report.summary.documentsVerified}. Полная инвентаризация — на вкладке «Нормативы».`,
+  ];
+  for (const g of report.groups) {
+    lines.push(`Группа «${g.title}»: проверено ${g.verified} из ${g.items.length}.`);
+    for (const it of g.items) {
+      if (it.status !== "verified") continue;
+      lines.push(
+        `  проверено: ${it.name} — ${it.document}, ред. ${it.edition}, ${it.clause}; источник: ${it.source}; дата сверки: ${it.date}.`,
+      );
+    }
+  }
+  return lines;
 }
 
 export { VERIFY_DATE as VERIFICATION_DATE };

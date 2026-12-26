@@ -101,7 +101,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
       "Тёплый период (А)",
       `t_н = ${formatRu(climate.warm.tC, 1)} °C; h_н = ${formatRu(climate.warm.hKJkg, 1)} кДж/кг`,
     ],
-    ["Параметры климата", "справочно, требуют сверки с СП 131.13330.2020"],
+    ["Параметры климата", "проверено по СП 131.13330.2025 (раздел 16, таблицы 5.1 и 6.1); скорость ветра тёплого периода Красноярска требует сверки"],
   ];
   sheets.push({ name: "Сводка", rows: overview });
 

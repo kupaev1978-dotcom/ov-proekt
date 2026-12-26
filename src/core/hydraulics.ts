@@ -391,8 +391,8 @@ export function calcHydraulics(input: HydraulicInput): CalcResult<HydraulicResul
 
   return success(value, "м³/ч", steps, {
     refs: [
-      { document: "СП 84.13330.2016", edition: "2016", clause: "гидравлический расчёт тепловых сетей", status: "needs_check" },
-      { document: "СП 60.13330.2020", edition: "2020", clause: "водяные системы отопления и холодоснабжения", status: "needs_check" },
+      { document: "СП 124.13330.2012 (с изм. 1–3)", edition: "2012, изм. 1–3", clause: "гидравлический расчёт тепловых сетей (справочно)", status: "needs_check" },
+      { document: "СП 60.13330.2020 (с изм. 1–3)", edition: "2020, изм. 1–3", clause: "водяные системы отопления и холодоснабжения (справочно)", status: "needs_check" },
     ],
     warnings: warnings.map((message, i) => ({ code: `HYDRAULICS_WARN_${i + 1}`, message })),
     applicability: [HYDRAULICS_SOURCE],

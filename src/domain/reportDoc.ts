@@ -4,6 +4,7 @@
 
 import { ENGINE_VERSION } from "../core/result";
 import type { DocBlock } from "../io/docx";
+import { verificationReportLines } from "../norms/verification";
 import { resolveDocForm } from "./docForm";
 import { resolveAirHandling } from "./airTreatment";
 import type { ProjectData } from "./projectService";
@@ -248,6 +249,8 @@ export function buildProjectDocBlocks(
   ]);
   blocks.push({ type: "heading", text: "15. Нормативная база" });
   for (const n of normatives) blocks.push({ type: "paragraph", text: `— ${n}`, small: true });
+  blocks.push({ type: "heading", text: "Верификация нормативных значений", level: 2 });
+  for (const line of verificationReportLines()) blocks.push({ type: "paragraph", text: line, small: true });
 
   if (opts?.images && opts.images.length > 0) {
     blocks.push({ type: "heading", text: "Приложение. Графические материалы" });

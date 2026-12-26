@@ -69,14 +69,14 @@ function airDensity(tC: number): number {
 function naturalRefs(): NormativeRef[] {
   return [
     {
-      document: "СП 60.13330.2020",
-      edition: "2020",
+      document: "СП 60.13330.2020 (с изм. 1–3)",
+      edition: "2020, изм. 1–3",
       clause: "естественная вентиляция, воздухообмен",
       status: "needs_check",
     },
     {
-      document: "СП 131.13330.2020",
-      edition: "2020",
+      document: "СП 131.13330.2025",
+      edition: "2025",
       clause: "расчётные параметры наружного воздуха",
       status: "needs_check",
     },

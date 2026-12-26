@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { NORM_REGISTRY, findNormDocument, registryCoverage } from "./registry";
-import { buildVerificationReport, VERIFICATION_BENCHMARKS, verificationPercent } from "./verification";
+import { buildVerificationReport, VERIFICATION_BENCHMARKS, verificationPercent, verificationReportLines } from "./verification";
 
 describe("реестр нормативов и отчёт о верификации", () => {
   it("реестр не содержит дублей и каждая запись заполнена", () => {
@@ -16,6 +16,12 @@ describe("реестр нормативов и отчёт о верификац�
       }
     }
     expect(findNormDocument("SP 51.13330.2011")?.status).toBe("verified");
+    expect(findNormDocument("SP 131.13330.2025")?.status).toBe("verified");
+    expect(findNormDocument("SP 50.13330.2024")?.status).toBe("verified");
+    expect(findNormDocument("SP 131.13330.2020")?.replacedBy).toBe("SP 131.13330.2025");
+    expect(findNormDocument("SP 50.13330.2012")?.replacedBy).toBe("SP 50.13330.2024");
+    expect(findNormDocument("SP 124.13330.2012")).toBeDefined();
+    expect(findNormDocument("SP 84.13330.2016")).toBeUndefined();
     const cov = registryCoverage();
     expect(cov.total).toBe(NORM_REGISTRY.length);
     expect(cov.verified + cov.needsCheck).toBe(cov.total);
@@ -52,5 +58,15 @@ describe("реестр нормативов и отчёт о верификац�
     const office = acoustics.items.find((i) => i.name.includes("Офисы"));
     expect(office?.status).toBe("verified");
     expect(office?.valueSummary).toContain("50 дБА");
+
+    const climate = report.groups.find((g) => g.id === "climate")!;
+    expect(climate.verified).toBeGreaterThanOrEqual(21);
+    expect(climate.items.find((i) => i.name.includes("Москва"))?.status).toBe("verified");
+    expect(climate.items.find((i) => i.name.includes("Красноярск"))?.status).toBe("needs_check");
+    expect(report.groups.find((g) => g.id === "hydraulics")).toBeDefined();
+    const lines = verificationReportLines(report);
+    expect(lines[0]).toContain("Верификация нормативных значений");
+    expect(lines.join("\n")).toContain("СП 131.13330.2025");
+    expect(lines.join("\n")).toContain("2026-12-26");
   });
 });

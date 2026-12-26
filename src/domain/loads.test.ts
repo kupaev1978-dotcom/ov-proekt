@@ -27,12 +27,12 @@ describe("тепловлажностные нагрузки помещения",
     const r = calcRoomLoads(baseRoom, defaultClimate());
     expect(r.ok).toBe(true);
     const l = r.value!;
-    // Δt = 21 − (−25) = 46 К
-    // стена 30·46/3,5 = 394,29 Вт; окно 4·46/0,6 = 306,67 Вт
-    expect(l.transmissionW).toBeCloseTo(700.95, 1);
-    // инфильтрация 0,5·72 = 36 м³/ч → 554,76 Вт
-    expect(l.infiltrationW).toBeCloseTo(554.76, 1);
-    expect(l.heatLossW).toBeCloseTo(1255.71, 1);
+    // Москва (СП 131.13330.2025): t_н холодного периода = −23 °C, Δt = 21 − (−23) = 44 К
+    // стена 30·44/3,5 = 377,14 Вт; окно 4·44/0,6 = 293,33 Вт
+    expect(l.transmissionW).toBeCloseTo(670.48, 1);
+    // инфильтрация 0,5·72 = 36 м³/ч → 0,01·1,2·1005·44 = 530,64 Вт
+    expect(l.infiltrationW).toBeCloseTo(530.64, 1);
+    expect(l.heatLossW).toBeCloseTo(1201.12, 1);
   });
 
   it("теплоизбытки: люди, свет, оборудование, солнце", () => {

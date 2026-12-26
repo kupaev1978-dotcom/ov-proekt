@@ -18,6 +18,7 @@ export default function NormsTab() {
 
   const shownGroups = report.groups.filter((g) => groupFilter === "all" || g.id === groupFilter);
   const pct = verificationPercent(report);
+  const verifiedDocs = report.registry.filter((d) => d.status === "verified").map((d) => d.id);
 
   const itemRows = (items: VerificationItem[]) =>
     onlyNeedsCheck ? items.filter((i) => i.status === "needs_check") : items;
@@ -57,9 +58,9 @@ export default function NormsTab() {
           <div className="progress-fill" style={{ width: `${pct}%` }} />
         </div>
         <p className="muted small">
-          Отчёт сформирован {report.generatedAt}. Проверенные значения: акустические пределы СП 51.13330.2011 (таблица 1,
-          примечания 3–4). Остальные справочники требуют сверки с актуальными редакциями; порядок сверки описан в
-          docs/VERIFICATION.md.
+          Отчёт сформирован {report.generatedAt}. Сверено документов: {report.summary.documentsVerified} из{" "}
+          {report.summary.documents} ({verifiedDocs.join(", ") || "—"}). Проверенные значения — в таблице ниже и в
+          инвентаризации; остальные справочники отмечены «требует сверки» с причиной. Полный отчёт — docs/VERIFICATION.md.
         </p>
       </section>
 
@@ -91,6 +92,7 @@ export default function NormsTab() {
                   <td className="basis">
                     {d.verifiedScope ? <div>{d.verifiedScope}</div> : null}
                     {d.verifiedAt ? <div className="muted small">дата сверки: {d.verifiedAt}</div> : null}
+                    {d.source ? <div className="muted small">источник: {d.source}</div> : null}
                     {d.notes ? <div className="muted small">{d.notes}</div> : null}
                   </td>
                 </tr>

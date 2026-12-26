@@ -6,16 +6,17 @@
 
 import type { NormativeValue } from "../core/normative";
 
-const SOURCE = "Справочное значение; сверить со справочником по аэродинамике и СП 60.13330.2020";
+const SOURCE =
+  "Справочное значение; сверить со справочником по аэродинамике и СП 60.13330.2020 (с изм. 1–3) — табличных значений СП 60 для этих величин не установлено";
 const DATE = "2026-12-26";
 
-function nv(value: number, unit: string, document = "СП 60.13330.2020"): NormativeValue<number> {
+function nv(value: number, unit: string, document = "СП 60.13330.2020 (с изм. 1–3)"): NormativeValue<number> {
   return {
     value,
     unit,
     document,
-    edition: "2020",
-    clause: "уточнить пункт/таблицу",
+    edition: "2020, изм. 1–3",
+    clause: "п. 7.4.1; справочное значение",
     status: "needs_check",
     source: SOURCE,
     date: DATE,
@@ -55,7 +56,7 @@ export interface DuctSteelThicknessRow {
 }
 
 export const DUCT_SORTAMENT_SOURCE =
-  "ГОСТ 14918, СП 60.13330.2020 — ориентировочная таблица толщин; сверить с сортаментом производителя и проектом";
+  "ГОСТ 14918, СП 60.13330.2020 (с изм. 1–3) — ориентировочная таблица толщин; сверить с сортаментом производителя и проектом";
 
 export const DUCT_STEEL_THICKNESS_BY_SIZE: DuctSteelThicknessRow[] = [
   { maxDimensionMm: 250, thicknessMm: 0.5, status: "needs_check", source: DUCT_SORTAMENT_SOURCE },

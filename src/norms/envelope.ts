@@ -15,7 +15,8 @@ export interface EnvelopeKindData {
   source: string;
 }
 
-const SOURCE = "СП 50.13330.2012, СП 60.13330.2020 — справочные значения, сверить с актуальной редакцией и проектом";
+const SOURCE =
+  "СП 50.13330.2024, п. 5.2 (формула 5.1, таблица 3 — R_о^тр по ГСОП); СП 60.13330.2020 (с изм. 1–3) — значения по умолчанию приняты как допущение и требуют сверки с проектом";
 
 export const ENVELOPE_KINDS: EnvelopeKindData[] = [
   { kind: "wall", label: "Наружная стена", defaultR: 3.5, status: "needs_check", source: SOURCE },

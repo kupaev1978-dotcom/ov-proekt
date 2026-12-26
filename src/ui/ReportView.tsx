@@ -20,6 +20,7 @@ import { parseAcousticsCalc } from "../domain/acousticsData";
 import { outsideAirPoint } from "../core/climate";
 import { pointFromTRH } from "../core/id";
 import { resolveDocForm } from "../domain/docForm";
+import { verificationReportLines } from "../norms/verification";
 import { acousticSpectrumSvg, floorPlanSvg } from "../report/charts";
 import IDChart, { type IDChartPoint } from "./IDChart";
 
@@ -388,6 +389,12 @@ export default function ReportView({ data }: { data: ProjectData }) {
         <h2>15. Нормативная база</h2>
         <ul>
           {normatives.map((n, i) => (
+            <li key={i}>{n}</li>
+          ))}
+        </ul>
+        <h3>Верификация нормативных значений</h3>
+        <ul>
+          {verificationReportLines().map((n, i) => (
             <li key={i}>{n}</li>
           ))}
         </ul>
