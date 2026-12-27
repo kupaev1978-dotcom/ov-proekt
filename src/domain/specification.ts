@@ -5,6 +5,7 @@
 
 import { formatRu } from "../core/units";
 import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
+import type { ProjectRow } from "../db/db";
 import type { ProjectData } from "./projectService";
 import { calcNetwork } from "./ductNetwork";
 import { ductSteelThicknessMm } from "../norms/ducts";
@@ -14,6 +15,8 @@ import { parseSmokeCalc } from "./smokeData";
 import { parsePressCalc } from "./pressurizationData";
 import { parseAcousticsCalc } from "./acousticsData";
 import { parseHydraulicsCalc } from "./hydraulicsData";
+import { buildElectricalSchedule } from "./electricalSchedule";
+import { buildKipSchedule } from "./kip";
 
 export interface SpecItem {
   position: number;
@@ -43,7 +46,9 @@ export interface ProjectSpecification {
 export type SpecSource = Pick<
   ProjectData,
   "networks" | "selections" | "smokeCalcs" | "pressCalcs" | "acousticsCalcs" | "hydraulicsCalcs"
->;
+> & {
+  project?: Pick<ProjectRow, "electrical">;
+};
 
 const STEEL_DENSITY_KG_M3 = 7850;
 
@@ -205,6 +210,68 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     );
   }
 
+  // Электрические нагрузки: кабели и защитные аппараты по ведомости расчёта
+  const electrical = buildElectricalSchedule(data);
+  if (electrical.result.ok && electrical.result.value) {
+    const ev = electrical.result.value;
+    const sectionText = (s: number) => formatRu(s, s % 1 === 0 ? 0 : 1);
+    for (const row of electrical.rows) {
+      if (row.cableSectionMm2 !== null && row.cableLengthM > 0) {
+        const cores = row.phases === 3 ? "5" : "3";
+        addItem(
+          "Кабели и провода",
+          "Кабель силовой медный",
+          `${cores}×${sectionText(row.cableSectionMm2)} мм²`,
+          "м",
+          row.cableLengthM,
+          `${row.name}; I = ${formatRu(row.designCurrentA, 2)} А; сечение по справочной таблице — требует сверки`,
+        );
+      }
+      if (row.breakerA !== null) {
+        addItem(
+          "Электрические аппараты и щиты",
+          "Автоматический выключатель",
+          `${row.phases === 3 ? "3P" : "1P"} ${row.breakerA} А`,
+          "шт.",
+          1,
+          `${row.name}; защита линии; характеристика и селективность — по проекту ЭОМ`,
+        );
+      }
+    }
+    if (ev.feederBreakerA !== null) {
+      addItem(
+        "Электрические аппараты и щиты",
+        "Автоматический выключатель вводной",
+        `3P ${ev.feederBreakerA} А`,
+        "шт.",
+        1,
+        `Групповая нагрузка; k_одн = ${formatRu(ev.simultaneityFactor, 2)}; проверить селективность`,
+      );
+    }
+    if (ev.feederCableSectionMm2 !== null && electrical.settings.cableLengthM > 0) {
+      addItem(
+        "Кабели и провода",
+        "Кабель силовой медный (питающий)",
+        `5×${sectionText(ev.feederCableSectionMm2)} мм²`,
+        "м",
+        electrical.settings.cableLengthM,
+        `Питающий кабель группы; I = ${formatRu(ev.totalCurrentA, 1)} А; k_одн = ${formatRu(ev.simultaneityFactor, 2)}; длину уточнить по трассе`,
+      );
+    }
+  }
+
+  // Автоматика: датчики, контроллеры и исполнительные механизмы
+  const kip = buildKipSchedule(data);
+  for (const d of kip.devices) {
+    const category =
+      d.kind === "sensor"
+        ? "Датчики и приборы КИП"
+        : d.kind === "controller"
+          ? "Контроллеры и шкафы автоматики"
+          : "Исполнительные механизмы";
+    addItem(category, d.name, d.device, "шт.", d.quantity, `${d.system}${d.note ? `; ${d.note}` : ""}; по ведомости КИП и автоматики`);
+  }
+
   // Воздуховоды из сетей
   const ducts = new Map<string, { shapeLabel: string; sizeLabel: string; bundle: string; lengthM: number; areaM2: number; maxDimensionMm: number }>();
   for (const network of data.networks) {
@@ -266,6 +333,11 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     "Решётки и диффузоры",
     "Шумоглушители",
     "Насосы",
+    "Кабели и провода",
+    "Электрические аппараты и щиты",
+    "Датчики и приборы КИП",
+    "Контроллеры и шкафы автоматики",
+    "Исполнительные механизмы",
     "Воздуховоды",
   ];
   const sorted = [...map.values()].sort((a, b) => {
@@ -309,6 +381,7 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
 
   const notes = [
     "Спецификация сформирована по сохранённым подборам оборудования, расчётам дымоудаления и подпора, а также по сетям воздуховодов проекта.",
+    "Кабели, автоматические выключатели, датчики, контроллеры и исполнительные механизмы включены по ведомостям электроснабжения и КИП/автоматики; сечения кабелей и номиналы аппаратов — по справочным таблицам и требуют сверки с проектом ЭОМ.",
     "Масса воздуховодов — оценка по толщине стали 0,7 мм и плотности 7850 кг/м³; уточнить по проекту и сортаменту.",
     "Для каждой позиции указаны производитель, модель и паспорт источника (каталог, ссылка, ревизия и дата документа, статус и дата проверки). Позиции из демонстрационного каталога помечены «демо»; проверенные и непроверенные позиции не смешиваются.",
     "ВОР включает укрупнённые работы по монтажу; пусконаладка и прочие разделы — по заданию.",

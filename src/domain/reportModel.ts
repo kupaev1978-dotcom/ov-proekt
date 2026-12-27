@@ -17,6 +17,8 @@ import {
   buildAcousticsReport,
   buildAirExchangeReport,
   buildAirTreatmentReport,
+  buildAutomationReport,
+  buildElectricalReport,
   buildEquipmentReport,
   buildHvacReport,
   buildHydraulicsReport,
@@ -129,6 +131,8 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
   const acousticsReport = buildAcousticsReport(data.acousticsCalcs);
   const naturalReport = buildNaturalVentReport(data.naturalCalcs);
   const hydraulicsReport = buildHydraulicsReport(data.hydraulicsCalcs);
+  const electricalReport = buildElectricalReport(data);
+  const automationReport = buildAutomationReport(data);
   const journal = buildProjectJournal(data);
 
   const assumptions = unique([
@@ -143,6 +147,8 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
     ...acousticsReport.assumptions,
     ...naturalReport.assumptions,
     ...hydraulicsReport.assumptions,
+    ...electricalReport.assumptions,
+    ...automationReport.assumptions,
   ]);
   const normatives = unique([
     ...air.normatives,
@@ -156,6 +162,8 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
     ...acousticsReport.normatives,
     ...naturalReport.normatives,
     ...hydraulicsReport.normatives,
+    ...electricalReport.normatives,
+    ...automationReport.normatives,
   ]);
 
   const journalStatusLabel = (status: "ok" | "warn" | "error"): string =>
@@ -292,6 +300,16 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
       blocks.push({ kind: "table", rows: t.rows });
     }
   }
+  blocks.push({ kind: "heading", text: electricalReport.title, level: 2 });
+  blocks.push({ kind: "list", items: electricalReport.intro });
+  blocks.push({ kind: "table", rows: electricalReport.summaryRows });
+  if (electricalReport.loadRows.length > 1) blocks.push({ kind: "table", rows: electricalReport.loadRows });
+  if (electricalReport.checksRows.length > 1) blocks.push({ kind: "table", rows: electricalReport.checksRows });
+  blocks.push({ kind: "heading", text: automationReport.title, level: 2 });
+  blocks.push({ kind: "list", items: automationReport.intro });
+  if (automationReport.deviceRows.length > 1) blocks.push({ kind: "table", rows: automationReport.deviceRows });
+  if (automationReport.signalRows.length > 1) blocks.push({ kind: "table", rows: automationReport.signalRows });
+  if (automationReport.interlockRows.length > 1) blocks.push({ kind: "table", rows: automationReport.interlockRows });
 
   // 11. Акустический расчёт систем вентиляции
   blocks.push({ kind: "heading", text: sectionHeading(11), level: 1 });

@@ -13,6 +13,8 @@ import { purposeLabel } from "../norms/purposes";
 import { calcNetwork } from "./ductNetwork";
 import { parseAcousticsCalc } from "./acousticsData";
 import { resolveDocForm } from "./docForm";
+import { buildElectricalSchedule } from "./electricalSchedule";
+import { buildKipSchedule, kipDeviceKindLabel, kipSignalLabel } from "./kip";
 import { parseHydraulicsCalc } from "./hydraulicsData";
 import { parseNaturalCalc } from "./naturalData";
 import { parsePressCalc } from "./pressurizationData";
@@ -515,6 +517,110 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     ]);
   }
   if (hydCount > 0) sheets.push({ name: "Гидравлика", rows: hydRows });
+
+  // 8г. Электроснабжение и автоматика
+  const electricalSchedule = buildElectricalSchedule(data);
+  if (electricalSchedule.rows.length > 0) {
+    const electricalRows: Cell[][] = [
+      [
+        "Поз.",
+        "Потребитель",
+        "Категория",
+        "Система",
+        "P уст., кВт",
+        "Кол-во",
+        "k_с",
+        "cosφ",
+        "Фазы",
+        "U, В",
+        "P расч., кВт",
+        "I, А",
+        "Автомат, А",
+        "Кабель, мм²",
+        "L, м",
+        "ΔU, %",
+        "Статус",
+      ],
+    ];
+    for (const r of electricalSchedule.rows) {
+      electricalRows.push([
+        r.position,
+        r.name,
+        r.category,
+        r.system,
+        num(r.installedKw, 2),
+        r.quantity,
+        num(r.demandFactor, 2),
+        num(r.cosPhi, 2),
+        r.phases,
+        num(r.voltageV, 0),
+        num(r.demandKw, 2),
+        num(r.designCurrentA, 2),
+        r.breakerA ?? "—",
+        r.cableSectionMm2 ?? "—",
+        num(r.cableLengthM, 1),
+        r.voltageDropPercent !== null ? num(r.voltageDropPercent, 2) : "—",
+        r.ok ? "ок" : r.issues[0] ?? "проверить",
+      ]);
+    }
+    if (electricalSchedule.result.ok && electricalSchedule.result.value) {
+      const ev = electricalSchedule.result.value;
+      electricalRows.push(
+        [],
+        ["Показатель", "Значение"],
+        ["Установленная мощность, кВт", num(ev.installedKw, 2)],
+        ["Коэффициент одновременности", num(ev.simultaneityFactor, 2)],
+        ["Расчётная мощность, кВт", num(ev.demandKw, 2)],
+        ["Расчётный ток группы, А", num(ev.totalCurrentA, 1)],
+        ["Вводной автомат, А", ev.feederBreakerA ?? "не подобран"],
+        ["Питающий кабель, мм²", ev.feederCableSectionMm2 ?? "не подобран"],
+      );
+    }
+    sheets.push({ name: "Электрика", rows: electricalRows });
+  }
+  const kip = buildKipSchedule(data);
+  if (kip.devices.length > 0 || kip.rows.length > 0 || kip.interlocks.length > 0) {
+    const automationRows: Cell[][] = [
+      ["Раздел", "Поз.", "Система", "Наименование / оборудование", "Параметр / тип", "Прибор / условие", "Кол-во / действие", "Норматив / примечание"],
+    ];
+    for (const d of kip.devices) {
+      automationRows.push([
+        "Устройство",
+        d.position,
+        d.system,
+        d.name,
+        kipDeviceKindLabel(d.kind),
+        d.device,
+        d.quantity,
+        d.note,
+      ]);
+    }
+    for (const s of kip.rows) {
+      automationRows.push([
+        "Сигнал",
+        s.position,
+        s.system,
+        s.equipment,
+        `${s.signal} — ${kipSignalLabel(s.signal)}`,
+        `${s.parameter}: ${s.device}`,
+        s.quantity,
+        s.note,
+      ]);
+    }
+    for (const it of kip.interlocks) {
+      automationRows.push([
+        "Блокировка",
+        it.position,
+        it.system,
+        it.name,
+        it.condition,
+        it.action,
+        "—",
+        `${it.normative}${it.note ? `; ${it.note}` : ""}`,
+      ]);
+    }
+    sheets.push({ name: "Автоматика", rows: automationRows });
+  }
 
   // 9. Спецификация и ВОР
   const spec = buildSpecification(data);

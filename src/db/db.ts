@@ -6,6 +6,7 @@ import type { DuctSectionData } from "../core/ductNetwork";
 import type { CatalogKind, CatalogRecord } from "../catalog/schema";
 import type { ProjectDocForm } from "../domain/docForm";
 import type { SavedAct } from "../domain/acts";
+import type { ProjectElectricalSettings } from "../domain/electricalSettings";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
@@ -35,6 +36,8 @@ export interface ProjectRow {
   docForm?: ProjectDocForm;
   /** Сохранённые акты сдачи инженерных сетей. */
   acts?: SavedAct[];
+  /** Настройки расчёта электрических нагрузок (коэффициент одновременности и др.). */
+  electrical?: ProjectElectricalSettings;
   createdAt: string;
   updatedAt: string;
   formatVersion: number;

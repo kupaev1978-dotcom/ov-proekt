@@ -21,6 +21,7 @@ import { parsePressCalc } from "./pressurizationData";
 import { parseSmokeCalc } from "./smokeData";
 import { parseSavedSelection } from "./equipment";
 import { isHvacKind, parseHvacSelection } from "./hvacData";
+import { buildElectricalSchedule } from "./electricalSchedule";
 import { buildKipSchedule } from "./kip";
 import { buildReleaseCheck, type ReleaseCheckResult } from "./releaseCheck";
 import type { ProjectData } from "./projectService";
@@ -669,7 +670,7 @@ export function buildProjectJournal(data: ProjectData): ProjectJournal {
       "engineering",
       "КИП и автоматика",
       "ok",
-      `Точек в ведомости: ${kip.totals.total} (AI ${kip.totals.AI}, AO ${kip.totals.AO}, DI ${kip.totals.DI}, DO ${kip.totals.DO}).`,
+      `Точек в ведомости: ${kip.totals.total} (AI ${kip.totals.AI}, AO ${kip.totals.AO}, DI ${kip.totals.DI}, DO ${kip.totals.DO}); устройств: ${kip.deviceTotals.total} (датчики ${kip.deviceTotals.sensor}, контроллеры ${kip.deviceTotals.controller}, приводы ${kip.deviceTotals.actuator}); блокировок: ${kip.interlocks.length}.`,
       "engineering",
     );
   } else if (data.rooms.length > 0) {
@@ -681,12 +682,25 @@ export function buildProjectJournal(data: ProjectData): ProjectJournal {
       "engineering",
     );
   }
-  if (data.rooms.length > 0) {
+  const electrical = buildElectricalSchedule(data);
+  if (electrical.result.ok && electrical.result.value && electrical.rows.length > 0) {
+    const ev = electrical.result.value;
+    const failed = ev.checks.filter((c) => !c.ok);
     add(
       "engineering",
-      "Категория помещений и электроснабжение",
+      "Электроснабжение",
+      failed.length > 0 ? "warn" : "ok",
+      `Потребителей: ${electrical.rows.length}; установленная ${formatRu(ev.installedKw, 2)} кВт; расчётная ${formatRu(ev.demandKw, 2)} кВт (k_одн = ${formatRu(ev.simultaneityFactor, 2)}); ток группы ${formatRu(ev.totalCurrentA, 1)} А.${
+        failed.length > 0 ? ` Замечания: ${failed.map((c) => c.message).join(" ")}` : " Кабели и автоматы подобраны по справочным таблицам."
+      }`,
+      "engineering",
+    );
+  } else if (data.rooms.length > 0) {
+    add(
+      "engineering",
+      "Электроснабжение",
       "warn",
-      "Расчёты категории помещения и электрических нагрузок выполняются на экране «Инженерия» и не сохраняются в проекте — проверьте их перед выпуском.",
+      "Электрические нагрузки не сформированы — выполните подборы оборудования или добавьте потребителей на экране «Инженерия».",
       "engineering",
     );
   }

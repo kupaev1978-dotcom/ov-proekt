@@ -47,9 +47,8 @@ const source: SpecSource = {
 describe("спецификация и ВОР", () => {
   it("воздуховод из сети попадает в спецификацию с площадью и массой", () => {
     const spec = buildSpecification(source);
-    expect(spec.items).toHaveLength(1);
-    const item = spec.items[0]!;
-    expect(item.category).toBe("Воздуховоды");
+    const item = spec.items.find((i) => i.category === "Воздуховоды")!;
+    expect(item).toBeDefined();
     expect(item.unit).toBe("м²");
     // π·0,315·10 ≈ 9,9 м²
     expect(item.qty).toBeCloseTo(Math.PI * 0.315 * 10, 1);
@@ -58,6 +57,12 @@ describe("спецификация и ВОР", () => {
     expect(item.note).toContain("справочно");
     expect(spec.vor.some((v) => v.name.startsWith("Устройство воздуховодов"))).toBe(true);
     expect(spec.notes.length).toBeGreaterThan(0);
+    // Результаты автоматики и электрики также включаются в спецификацию
+    expect(spec.items.some((i) => i.category === "Контроллеры и шкафы автоматики")).toBe(true);
+    expect(spec.items.some((i) => i.category === "Датчики и приборы КИП")).toBe(true);
+    expect(spec.items.some((i) => i.category === "Исполнительные механизмы")).toBe(true);
+    expect(spec.items.some((i) => i.category === "Кабели и провода")).toBe(true);
+    expect(spec.items.some((i) => i.category === "Электрические аппараты и щиты")).toBe(true);
   });
 
   it("пустой проект даёт пустую спецификацию с примечаниями", () => {
@@ -118,6 +123,8 @@ describe("спецификация и ВОР", () => {
     expect(item.note).toContain("Демонстрационный");
     expect(item.note).toContain("демо");
     expect(item.note).toContain("требует сверки");
+    expect(spec.items.some((i) => i.category === "Кабели и провода")).toBe(true);
+    expect(spec.items.some((i) => i.category === "Электрические аппараты и щиты")).toBe(true);
   });
 
   it("спецификация выводит установку «Интех» с производителем, источником и пометкой «нет данных»", () => {

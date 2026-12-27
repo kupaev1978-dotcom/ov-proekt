@@ -383,7 +383,7 @@ function ProjectView({
         {screen === "acoustics" && <AcousticsTab data={data} onChanged={afterChange} />}
         {screen === "natural" && <NaturalVentTab data={data} onChanged={afterChange} />}
         {screen === "hydraulics" && <HydraulicsTab data={data} onChanged={afterChange} />}
-        {screen === "engineering" && <EngineeringTab data={data} />}
+        {screen === "engineering" && <EngineeringTab data={data} onChanged={afterChange} />}
         {screen === "catalogs" && <CatalogsTab />}
         {screen === "import" && <ImportTab data={data} onImported={afterChange} />}
         {screen === "systems" && <SystemsTab data={data} />}

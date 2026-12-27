@@ -18,6 +18,8 @@ export interface ElectricalConsumer {
   efficiency?: number;
   voltageV?: number;
   phases?: 1 | 3;
+  /** Индивидуальная длина кабельной линии потребителя, м (переопределяет общую). */
+  cableLengthM?: number;
 }
 
 export interface ElectricalInput {
@@ -25,18 +27,24 @@ export interface ElectricalInput {
   /** Длина кабельной линии для проверки падения напряжения, м. */
   cableLengthM?: number;
   maxVoltageDropPercent?: number;
+  /** Коэффициент одновременности группы 0…1 (по умолчанию 1). */
+  simultaneityFactor?: number;
 }
 
 export interface ElectricalConsumerResult {
   name: string;
   installedKw: number;
   demandKw: number;
+  quantity: number;
+  demandFactor: number;
+  efficiency: number;
   voltageV: number;
   phases: 1 | 3;
   cosPhi: number;
   designCurrentA: number;
   breakerA: number | null;
   cableSectionMm2: number | null;
+  cableLengthM: number;
   voltageDropPercent: number | null;
   ok: boolean;
   issues: string[];
@@ -46,6 +54,9 @@ export interface ElectricalResult {
   installedKw: number;
   demandKw: number;
   totalCurrentA: number;
+  simultaneityFactor: number;
+  feederBreakerA: number | null;
+  feederCableSectionMm2: number | null;
   consumers: ElectricalConsumerResult[];
   checks: { code: string; title: string; ok: boolean; message: string }[];
   steps: CalcStep[];
@@ -90,10 +101,14 @@ export function calcElectrical(input: ElectricalInput): CalcResult<ElectricalRes
   }
   const cableLengthM = Math.max(0, input.cableLengthM ?? 0);
   const maxDrop = input.maxVoltageDropPercent !== undefined && input.maxVoltageDropPercent > 0 ? input.maxVoltageDropPercent : 5;
+  const simultaneityFactor =
+    input.simultaneityFactor !== undefined && Number.isFinite(input.simultaneityFactor)
+      ? Math.min(1, Math.max(0, input.simultaneityFactor))
+      : 1;
 
   const results: ElectricalConsumerResult[] = [];
   let installedKw = 0;
-  let demandKw = 0;
+  let demandSumKw = 0;
   let totalCurrentA = 0;
   const steps: CalcStep[] = [];
 
@@ -104,6 +119,8 @@ export function calcElectrical(input: ElectricalInput): CalcResult<ElectricalRes
     const demandFactor = c.demandFactor !== undefined ? Math.min(1, Math.max(0, c.demandFactor)) : 0.8;
     const cosPhi = c.cosPhi !== undefined && c.cosPhi > 0 && c.cosPhi <= 1 ? c.cosPhi : 0.85;
     const efficiency = c.efficiency !== undefined && c.efficiency > 0 && c.efficiency <= 1 ? c.efficiency : 1;
+    const lineLengthM =
+      c.cableLengthM !== undefined && Number.isFinite(c.cableLengthM) ? Math.max(0, c.cableLengthM) : cableLengthM;
     const installed = c.ratedPowerKw * c.quantity;
     const demand = installed * demandFactor;
     const inputKw = demand / efficiency;
@@ -113,28 +130,32 @@ export function calcElectrical(input: ElectricalInput): CalcResult<ElectricalRes
     const cable = CABLE_AMPACITY.find((row) => row.ampacityA >= designCurrentA * 1.1 - 1e-9) ?? null;
     if (cable === null) issues.push("Сечение кабеля по допустимому току не подобрано в справочной таблице.");
     let voltageDropPercent: number | null = null;
-    if (cable && cableLengthM > 0) {
-      const dU = phases === 3 ? Math.sqrt(3) * designCurrentA * cableLengthM * (COPPER_RESISTIVITY / cable.sectionMm2) : 2 * designCurrentA * cableLengthM * (COPPER_RESISTIVITY / cable.sectionMm2);
+    if (cable && lineLengthM > 0) {
+      const dU = phases === 3 ? Math.sqrt(3) * designCurrentA * lineLengthM * (COPPER_RESISTIVITY / cable.sectionMm2) : 2 * designCurrentA * lineLengthM * (COPPER_RESISTIVITY / cable.sectionMm2);
       voltageDropPercent = (dU / voltageV) * 100;
       if (voltageDropPercent > maxDrop + 1e-6) {
         issues.push(`Падение напряжения ${formatRu(voltageDropPercent, 2)} % выше допустимого ${formatRu(maxDrop, 1)} %.`);
       }
     }
-    if (voltageDropPercent === null && cableLengthM > 0) issues.push("Длина линии задана, но сечение не подобрано.");
+    if (voltageDropPercent === null && lineLengthM > 0) issues.push("Длина линии задана, но сечение не подобрано.");
 
     installedKw += installed;
-    demandKw += demand;
+    demandSumKw += demand;
     totalCurrentA += designCurrentA;
     results.push({
       name: c.name,
       installedKw: installed,
       demandKw: demand,
+      quantity: c.quantity,
+      demandFactor,
+      efficiency,
       voltageV,
       phases,
       cosPhi,
       designCurrentA,
       breakerA,
       cableSectionMm2: cable?.sectionMm2 ?? null,
+      cableLengthM: lineLengthM,
       voltageDropPercent,
       ok: issues.length === 0,
       issues,
@@ -147,8 +168,12 @@ export function calcElectrical(input: ElectricalInput): CalcResult<ElectricalRes
     });
   }
 
+  const demandKw = demandSumKw * simultaneityFactor;
   const avgCos = results.length > 0 ? results.reduce((s, r) => s + r.cosPhi, 0) / results.length : 0.85;
   const groupCurrentA = demandKw > 0 ? (demandKw * 1000) / (Math.sqrt(3) * 380 * avgCos) : 0;
+  const feederBreakerA = groupCurrentA > 0 ? BREAKER_SERIES_A.find((b) => b >= groupCurrentA - 1e-9) ?? null : null;
+  const feederCable =
+    groupCurrentA > 0 ? CABLE_AMPACITY.find((row) => row.ampacityA >= groupCurrentA * 1.1 - 1e-9) ?? null : null;
   const checks = [
     {
       code: "CABLE_AND_BREAKER",
@@ -159,19 +184,30 @@ export function calcElectrical(input: ElectricalInput): CalcResult<ElectricalRes
         : results.filter((r) => !r.ok).map((r) => `${r.name}: ${r.issues[0] ?? "проверить"}`).join("; "),
     },
     {
+      code: "GROUP_PROTECTION",
+      title: "Вводной аппарат и питающий кабель",
+      ok: groupCurrentA <= 0 || (feederBreakerA !== null && feederCable !== null),
+      message:
+        groupCurrentA > 0
+          ? feederBreakerA !== null && feederCable !== null
+            ? `Вводной автомат ${feederBreakerA} А; питающий кабель ${feederCable.sectionMm2} мм² при k_одн = ${formatRu(simultaneityFactor, 2)}.`
+            : "Вводной автомат или питающий кабель не подобраны по справочной таблице — разделить нагрузку."
+          : "Расчётная нагрузка равна нулю — вводной аппарат не требуется.",
+    },
+    {
       code: "TOTAL_LOAD",
       title: "Суммарная нагрузка",
       ok: Number.isFinite(installedKw),
-      message: `Установленная ${formatRu(installedKw, 2)} кВт; расчётная ${formatRu(demandKw, 2)} кВт; суммарный ток потребителей ${formatRu(totalCurrentA, 1)} А (приведённая оценка ${formatRu(groupCurrentA, 1)} А при 380 В).`,
+      message: `Установленная ${formatRu(installedKw, 2)} кВт; расчётная ${formatRu(demandKw, 2)} кВт (k_одн = ${formatRu(simultaneityFactor, 2)}); суммарный ток потребителей ${formatRu(totalCurrentA, 1)} А (приведённая оценка ${formatRu(groupCurrentA, 1)} А при 380 В).`,
     },
   ];
   const warnings = [
-    "Расчёт упрощённый: коэффициенты спроса, cosφ и КПД задаются пользователем; кабели и автоматы подбираются по справочной таблице без поправочных коэффициентов на способ прокладки и температуру — уточнить по ПУЭ и СП 256.1325800.2016.",
+    "Расчёт упрощённый: коэффициенты спроса, cosφ, КПД и коэффициент одновременности задаются пользователем; кабели и автоматы подбираются по справочной таблице без поправочных коэффициентов на способ прокладки и температуру — уточнить по ПУЭ и СП 256.1325800.2016.",
     "Повышенные коэффициенты запаса и селективность защит проверяются при разработке раздела ЭОМ.",
   ];
   steps.push({
-    formula: "P_расч = Σ P_уст · k_с; I_прив = P_расч / (√3 · 380 · cosφ_ср)",
-    substitution: `Σ P_уст = ${formatRu(installedKw, 2)} кВт; P_расч = ${formatRu(demandKw, 2)} кВт; cosφ_ср = ${formatRu(avgCos, 2)}`,
+    formula: "P_расч = k_одн · Σ P_уст · k_с; I_прив = P_расч / (√3 · 380 · cosφ_ср)",
+    substitution: `Σ P_уст = ${formatRu(installedKw, 2)} кВт; Σ P_расч = ${formatRu(demandSumKw, 2)} кВт; k_одн = ${formatRu(simultaneityFactor, 2)}; cosφ_ср = ${formatRu(avgCos, 2)}`,
     result: `${formatRu(demandKw, 2)} кВт; ${formatRu(groupCurrentA, 1)} А`,
     unit: "",
   });
@@ -181,6 +217,9 @@ export function calcElectrical(input: ElectricalInput): CalcResult<ElectricalRes
       installedKw,
       demandKw,
       totalCurrentA: groupCurrentA,
+      simultaneityFactor,
+      feederBreakerA,
+      feederCableSectionMm2: feederCable?.sectionMm2 ?? null,
       consumers: results,
       checks,
       steps,

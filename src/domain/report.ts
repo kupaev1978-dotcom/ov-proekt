@@ -24,6 +24,8 @@ import { parseAcousticsCalc } from "./acousticsData";
 import { parseNaturalCalc } from "./naturalData";
 import { parseHydraulicsCalc } from "./hydraulicsData";
 import { summarizeHvacSelections } from "./hvacData";
+import { buildElectricalSchedule, type ElectricalSource } from "./electricalSchedule";
+import { buildKipSchedule, kipDeviceKindLabel, type KipSource } from "./kip";
 import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
 
@@ -1670,5 +1672,211 @@ export function buildHydraulicsReport(calcs: CalculationRow[]): HydraulicsReport
       "СП 60.13330.2020 (с изм. 1–3) — системы отопления, вентиляции и холодоснабжения, водяные контуры.",
       "Каталоги насосов и арматуры — источник характеристик (по мере загрузки).",
     ],
+  };
+}
+
+export interface ElectricalReport {
+  title: string;
+  intro: string[];
+  summaryRows: ReportRow[];
+  loadRows: ReportRow[];
+  checksRows: ReportRow[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Электроснабжение и электрические нагрузки» по выбранному оборудованию. */
+export function buildElectricalReport(data: ElectricalSource): ElectricalReport {
+  const schedule = buildElectricalSchedule(data);
+  const ev = schedule.result.ok ? schedule.result.value : null;
+  const summaryRows: ReportRow[] = [{ cells: ["Показатель", "Значение"], kind: "header" }];
+  if (ev) {
+    summaryRows.push(
+      { cells: ["Потребителей в ведомости", String(schedule.rows.length)], kind: "data" },
+      { cells: ["Установленная мощность, кВт", formatRu(ev.installedKw, 2)], kind: "data" },
+      { cells: ["Коэффициент одновременности", formatRu(ev.simultaneityFactor, 2)], kind: "data" },
+      { cells: ["Расчётная мощность, кВт", formatRu(ev.demandKw, 2)], kind: "data" },
+      { cells: ["Расчётный ток группы, А", formatRu(ev.totalCurrentA, 1)], kind: "data" },
+      { cells: ["Вводной автоматический выключатель, А", ev.feederBreakerA !== null ? String(ev.feederBreakerA) : "не подобран"], kind: "data" },
+      { cells: ["Питающий кабель, мм²", ev.feederCableSectionMm2 !== null ? formatRu(ev.feederCableSectionMm2, 1) : "не подобран"], kind: "data" },
+    );
+  } else {
+    summaryRows.push({ cells: ["Статус", schedule.result.errors[0]?.message ?? "Электрические нагрузки не рассчитаны."], kind: "data" });
+  }
+
+  const loadRows: ReportRow[] = [
+    {
+      cells: [
+        "Поз.",
+        "Потребитель",
+        "Категория",
+        "Система",
+        "P уст., кВт",
+        "Кол-во",
+        "k_с",
+        "cosφ",
+        "Фазы",
+        "U, В",
+        "P расч., кВт",
+        "I, А",
+        "Автомат, А",
+        "Кабель, мм²",
+        "L, м",
+        "ΔU, %",
+        "Статус",
+      ],
+      kind: "header",
+    },
+  ];
+  for (const r of schedule.rows) {
+    loadRows.push({
+      cells: [
+        String(r.position),
+        r.name,
+        r.category,
+        r.system,
+        formatRu(r.installedKw, 2),
+        String(r.quantity),
+        formatRu(r.demandFactor, 2),
+        formatRu(r.cosPhi, 2),
+        String(r.phases),
+        formatRu(r.voltageV, 0),
+        formatRu(r.demandKw, 2),
+        formatRu(r.designCurrentA, 2),
+        r.breakerA !== null ? String(r.breakerA) : "—",
+        r.cableSectionMm2 !== null ? formatRu(r.cableSectionMm2, r.cableSectionMm2 % 1 === 0 ? 0 : 1) : "—",
+        formatRu(r.cableLengthM, 1),
+        r.voltageDropPercent !== null ? formatRu(r.voltageDropPercent, 2) : "—",
+        r.ok ? "ок" : r.issues[0] ?? "проверить",
+      ],
+      kind: "data",
+    });
+  }
+
+  const checksRows: ReportRow[] = [{ cells: ["Проверка", "Результат", "Сообщение"], kind: "header" }];
+  for (const c of ev?.checks ?? []) {
+    checksRows.push({ cells: [c.title, c.ok ? "проходит" : "не проходит", c.message], kind: "data" });
+  }
+
+  const intro = ev
+    ? [
+        `Потребителей в ведомости: ${schedule.rows.length}; категорий оборудования: ${new Set(schedule.rows.map((r) => r.category)).size}`,
+        `Установленная мощность: ${formatRu(ev.installedKw, 2)} кВт; расчётная с k_одн = ${formatRu(ev.simultaneityFactor, 2)}: ${formatRu(ev.demandKw, 2)} кВт`,
+        `Расчётный ток группы: ${formatRu(ev.totalCurrentA, 1)} А; вводной автомат: ${ev.feederBreakerA !== null ? `${ev.feederBreakerA} А` : "не подобран"}; питающий кабель: ${ev.feederCableSectionMm2 !== null ? `${formatRu(ev.feederCableSectionMm2, 1)} мм²` : "не подобран"}`,
+        `Не учтено позиций с недостающими данными: ${schedule.missingData.length}`,
+      ]
+    : [`Электрические нагрузки не рассчитаны: ${schedule.result.errors[0]?.message ?? "нет потребителей"}.`];
+
+  return {
+    title: "Электроснабжение и электрические нагрузки",
+    intro,
+    summaryRows,
+    loadRows,
+    checksRows,
+    assumptions: schedule.assumptions,
+    normatives: schedule.normatives,
+  };
+}
+
+export interface AutomationReport {
+  title: string;
+  intro: string[];
+  deviceRows: ReportRow[];
+  signalRows: ReportRow[];
+  interlockRows: ReportRow[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+/** Раздел отчёта «Автоматизация, сигналы и блокировки» по ведомости КИП. */
+export function buildAutomationReport(data: KipSource): AutomationReport {
+  const kip = buildKipSchedule(data);
+
+  const deviceRows: ReportRow[] = [
+    { cells: ["Поз.", "Система", "Вид", "Устройство", "Тип / прибор", "Кол-во", "Примечание"], kind: "header" },
+  ];
+  for (const d of kip.devices) {
+    deviceRows.push({
+      cells: [
+        String(d.position),
+        d.system,
+        kipDeviceKindLabel(d.kind),
+        d.name,
+        d.device,
+        String(d.quantity),
+        d.note || "—",
+      ],
+      kind: "data",
+    });
+  }
+
+  const signalRows: ReportRow[] = [
+    {
+      cells: ["Поз.", "Система", "Оборудование", "Параметр", "Прибор / сигнал", "Кол-во", "Тип", "Примечание"],
+      kind: "header",
+    },
+  ];
+  for (const r of kip.rows) {
+    signalRows.push({
+      cells: [
+        String(r.position),
+        r.system,
+        r.equipment,
+        r.parameter,
+        r.device,
+        String(r.quantity),
+        r.signal,
+        r.note || "—",
+      ],
+      kind: "data",
+    });
+  }
+
+  const interlockRows: ReportRow[] = [
+    { cells: ["Поз.", "Система", "Блокировка / сигнал", "Условие", "Действие", "Норматив", "Примечание"], kind: "header" },
+  ];
+  for (const it of kip.interlocks) {
+    interlockRows.push({
+      cells: [
+        String(it.position),
+        it.system,
+        it.name,
+        it.condition,
+        it.action,
+        it.normative,
+        it.note || "—",
+      ],
+      kind: "data",
+    });
+  }
+
+  const intro = [
+    `Датчиков/приборов: ${kip.deviceTotals.sensor}; контроллеров/шкафов: ${kip.deviceTotals.controller}; исполнительных механизмов: ${kip.deviceTotals.actuator}`,
+    `Сигналов ввода/вывода: ${kip.totals.total} (AI ${kip.totals.AI}, AO ${kip.totals.AO}, DI ${kip.totals.DI}, DO ${kip.totals.DO})`,
+    `Блокировок и сигналов автоматики: ${kip.interlocks.length}`,
+    "Состав и алгоритмы требуют сверки с проектом автоматики, АПС и заданием на диспетчеризацию.",
+  ];
+
+  const assumptions = [
+    "Перечни датчиков, контроллеров и исполнительных механизмов сформированы по сохранённым сетям, подборам оборудования, расчётам дымоудаления, подпора и гидравлики; один контроллер (шкаф) на систему — принятое допущение, уточняется по проекту автоматики.",
+    "Состав сигналов и блокировок — проектная оценка; конкретные алгоритмы, адресация, резервирование и пожарные приоритеты уточняются по СП 484.1311500.2020, СП 486.1311500.2020 и проекту АПС/ППЗ.",
+    "Требования СП 484.1311500.2020 и СП 486.1311500.2020 сверены в объёме редакции и области применения; пункты и числовые требования требуют сверки с действующими редакциями и проектом.",
+    "Мощность электроприводов в ведомости электроснабжения при отсутствии каталожных данных принята 0,05 кВт на привод — допущение, уточнить по паспортам.",
+  ];
+
+  const normatives = [
+    "СП 484.1311500.2020 (с изм. № 1) «Системы противопожарной защиты. Системы пожарной сигнализации и автоматизация систем противопожарной защиты» — редакция и область применения проверены; конкретные требования к автоматизации и алгоритмам требуют сверки с проектом.",
+    "СП 486.1311500.2020 (с изм. № 1) «Системы противопожарной защиты. Перечень зданий, сооружений, помещений и оборудования, подлежащих защите автоматическими установками пожаротушения и системами пожарной сигнализации» — проверены п. 4.4, таблица 1 п. 4.1, таблица 3 пп. 27.1–27.2; перечень объектов в расчёте не проверяется.",
+    "СП 7.13130.2013 (с изм. № 1–3), пп. 7.20–7.22 — управление противодымной вентиляцией (проверено).",
+  ];
+
+  return {
+    title: "Автоматизация, сигналы и блокировки",
+    intro,
+    deviceRows,
+    signalRows,
+    interlockRows,
+    assumptions,
+    normatives,
   };
 }

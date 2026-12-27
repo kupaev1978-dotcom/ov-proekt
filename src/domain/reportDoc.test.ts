@@ -3,6 +3,7 @@ import { parseXlsxRows } from "../io/xlsx";
 import { writeXlsx } from "../io/xlsxWrite";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "./projectExport";
 import { buildProjectDocBlocks } from "./reportDoc";
+import { buildReportDocument } from "./reportModel";
 import { buildSpecification } from "./specification";
 import { makeArrayBuffer, makeTestProjectData } from "./testFixture";
 
@@ -54,5 +55,44 @@ describe("документы отчётности", () => {
     );
     expect(empty.map((s) => s.name)).toEqual(["Спецификация", "ВОР"]);
     expect(empty[0]?.rows.length).toBeGreaterThan(1);
+  });
+
+  it("отчёт и Excel включают электроснабжение, автоматику, сигналы и блокировки", () => {
+    const data = makeTestProjectData();
+    data.networks = [
+      {
+        id: "n1",
+        projectId: "p1",
+        systemCode: "П1",
+        systemKind: "supply",
+        sections: [],
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+    const blocks = buildProjectDocBlocks(data);
+    const headings = blocks.filter((b) => b.type === "heading").map((b) => (b.type === "heading" ? b.text : ""));
+    expect(headings).toContain("Электроснабжение и электрические нагрузки");
+    expect(headings).toContain("Автоматизация, сигналы и блокировки");
+    const paragraphText = blocks
+      .filter((b) => b.type === "paragraph")
+      .map((b) => (b.type === "paragraph" ? b.text : ""))
+      .join("\n");
+    expect(paragraphText).toContain("СП 484.1311500.2020");
+    expect(paragraphText).toContain("СП 486.1311500.2020");
+
+    const model = buildReportDocument(data);
+    const tables = model.blocks.filter((b) => b.kind === "table");
+    expect(tables.some((b) => b.kind === "table" && b.rows.some((r) => r.cells.includes("ΔU, %")))).toBe(true);
+    expect(
+      tables.some(
+        (b) =>
+          b.kind === "table" &&
+          b.rows.some((r) => r.cells.some((c) => c.includes("СП 484.1311500.2020"))),
+      ),
+    ).toBe(true);
+
+    const sheetNames = buildWorkbookSheets(data).map((s) => s.name);
+    expect(sheetNames).toContain("Электрика");
+    expect(sheetNames).toContain("Автоматика");
   });
 });
