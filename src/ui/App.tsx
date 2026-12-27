@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ProjectRow, RoomRow } from "../db/db";
+import type { DuctNetworkRow, PlanEquipmentItem, ProjectRow, RoomRow } from "../db/db";
 import {
   addImportedRooms,
   createFloor,
@@ -10,12 +10,13 @@ import {
   getProjectData,
   listProjects,
   saveFloorPlanImage,
+  saveNetwork,
   updateFloor,
   updateRoom,
   type ProjectData,
 } from "../domain/projectService";
 import { importRoomsCsv } from "../io/roomImport";
-import { importSpacesIfc } from "../io/ifc";
+import { importProjectIfc } from "../io/ifc";
 import { purposeLabel } from "../norms/purposes";
 import { formatRu } from "../core/units";
 import { ENGINE_VERSION } from "../core/result";
@@ -630,8 +631,9 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
 
   const doIfcImport = async () => {
     if (!ifcText.trim()) return;
-    const parsed = importSpacesIfc(ifcText);
+    const parsed = importProjectIfc(ifcText);
     let addedRooms = 0;
+    const floorNameToId = new Map<string, string>();
     for (const fl of parsed.floors) {
       const existing = data.floors.find((f) => (f.name ?? `Этаж ${f.number}`) === fl.name);
       let targetId = existing?.id;
@@ -639,12 +641,105 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
         targetId = await createFloor(data.building.id);
         await updateFloor(targetId, { name: fl.name });
       }
-      addedRooms += await addImportedRooms(targetId, fl.rooms);
+      floorNameToId.set(fl.name, targetId);
+      if (fl.rooms.length > 0) addedRooms += await addImportedRooms(targetId, fl.rooms);
     }
+    const fresh = await getProjectData(data.project.id);
+    const resolveRoomId = (roomId?: string, roomNumber?: string, floorName?: string): string | undefined => {
+      if (roomId && fresh?.rooms.some((r) => r.id === roomId)) return roomId;
+      if (roomNumber) {
+        const floorId = floorName ? floorNameToId.get(floorName) : undefined;
+        const exact = fresh?.rooms.find((r) => r.number === roomNumber && (!floorId || r.floorId === floorId));
+        if (exact) return exact.id;
+        const byNumber = fresh?.rooms.find((r) => r.number === roomNumber);
+        if (byNumber) return byNumber.id;
+      }
+      return undefined;
+    };
+
+    let addedNetworks = 0;
+    let addedSections = 0;
+    let addedFittings = 0;
+    const existingNetworks = fresh?.networks ?? data.networks;
+    for (const net of parsed.networks) {
+      const sections = net.sections.map((sec) => ({
+        id: sec.id,
+        name: sec.name,
+        parentId: sec.parentId,
+        flowM3h: sec.flowM3h,
+        lengthM: sec.lengthM,
+        kind: sec.kind,
+        shape: sec.shape,
+        sizing: sec.sizing,
+        diameterMm: sec.diameterMm,
+        widthMm: sec.widthMm,
+        heightMm: sec.heightMm,
+        roughnessM: sec.roughnessM,
+        fittings: sec.fittings.map((f) => ({
+          id: f.id,
+          count: f.count,
+          ...(f.zetaOverride !== undefined ? { zetaOverride: f.zetaOverride } : {}),
+          ...(f.axis ? { axis: { ...f.axis } } : {}),
+        })),
+        extraZeta: sec.extraZeta,
+        velocityLimitMs: sec.velocityLimitMs,
+        roomId: resolveRoomId(sec.roomId, sec.roomNumber, sec.floorName),
+        notes: sec.notes,
+        ...(sec.axis ? { axis: { start: { ...sec.axis.start }, end: { ...sec.axis.end } } } : {}),
+      }));
+      const existing = existingNetworks.find((n) => n.systemCode === net.systemCode && n.systemKind === net.systemKind);
+      const row: DuctNetworkRow = {
+        id: existing?.id ?? crypto.randomUUID(),
+        projectId: data.project.id,
+        systemCode: net.systemCode,
+        systemKind: net.systemKind,
+        sections,
+        equipmentLossPa: net.equipmentLossPa,
+        reservePercent: net.reservePercent,
+        maxMismatchPercent: net.maxMismatchPercent,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveNetwork(row);
+      addedNetworks++;
+      addedSections += sections.length;
+      addedFittings += sections.reduce((sum, s) => sum + s.fittings.length, 0);
+    }
+
+    const equipmentByFloor = new Map<string, PlanEquipmentItem[]>();
+    let addedEquipment = 0;
+    for (const eq of parsed.equipment) {
+      const floorId =
+        (eq.floorName ? floorNameToId.get(eq.floorName) : undefined) ??
+        fresh?.floors.find((f) => eq.floorName && (f.name ?? `Этаж ${f.number}`) === eq.floorName)?.id ??
+        (eq.floorNumber !== undefined ? fresh?.floors.find((f) => f.number === eq.floorNumber)?.id : undefined) ??
+        fresh?.floors[0]?.id;
+      if (!floorId) continue;
+      const item: PlanEquipmentItem = {
+        id: eq.id,
+        kind: eq.kind,
+        systemCode: eq.systemCode || "П1",
+        roomId: resolveRoomId(eq.roomId, eq.roomNumber, eq.floorName),
+        label: eq.label,
+        x: eq.x ?? 0,
+        y: eq.y ?? 0,
+      };
+      const list = equipmentByFloor.get(floorId) ?? [];
+      list.push(item);
+      equipmentByFloor.set(floorId, list);
+      addedEquipment++;
+    }
+    for (const [floorId, items] of equipmentByFloor) {
+      const existingFloor = fresh?.floors.find((f) => f.id === floorId);
+      const existingItems = existingFloor?.planEquipment ?? [];
+      const importedIds = new Set(items.map((it) => it.id));
+      const merged = [...existingItems.filter((it) => !importedIds.has(it.id)), ...items];
+      await updateFloor(floorId, { planEquipment: merged });
+    }
+
     setIfcMessage(
       parsed.issues.length > 0
-        ? `Импортировано помещений: ${addedRooms}. ${parsed.issues.join(" ")}`
-        : `Импортировано помещений из IFC: ${addedRooms} (этажей: ${parsed.floors.length}). Площадь и назначение перенесены из ObjectType — уточните.`,
+        ? `Импортировано помещений: ${addedRooms}, сетей: ${addedNetworks} (участков: ${addedSections}, фасонных частей: ${addedFittings}), оборудования: ${addedEquipment}. ${parsed.issues.join(" ")}`
+        : `Импортировано из IFC: помещений ${addedRooms} (этажей: ${parsed.floors.length}), сетей ${addedNetworks} (участков: ${addedSections}, фасонных частей: ${addedFittings}), оборудования ${addedEquipment}. Привязка к системам и помещениям, расходы и осевая геометрия перенесены; назначение помещений уточните.`,
     );
     setIfcText("");
     await onImported();
@@ -711,8 +806,10 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
     <section className="card">
       <h2>Импорт из IFC (BIM)</h2>
       <p className="muted small">
-        Упрощённый обмен с Revit / ARCHICAD: читаются помещения IfcSpace (имя, номер, этаж, площадь и назначение из
-        ObjectType формата ОВ-Проект). Геометрия не переносится. Можно вставить текст IFC или выбрать файл .ifc.
+        Упрощённый обмен с Revit / ARCHICAD: читаются и записываются помещения IfcSpace, участки сетей IfcDuctSegment
+        (расход, длина, сечение, осевая геометрия), фасонные части и клапаны/решётки (IfcDuctFitting, IfcValve,
+        IfcAirTerminal) и оборудование с привязкой к системам и помещениям (Pset_OVProekt). Полная 3D-геометрия не
+        переносится. Можно вставить текст IFC или выбрать файл .ifc.
       </p>
       <div className="form-row">
         <label>
@@ -733,7 +830,7 @@ function ImportTab({ data, onImported }: { data: ProjectData; onImported: () => 
       </div>
       <textarea rows={5} value={ifcText} onChange={(e) => setIfcText(e.target.value)} placeholder="ISO-10303-21; ... IFCSPACE(...)" />
       <button className="primary" onClick={() => void doIfcImport()}>
-        Импортировать помещения из IFC
+        Импортировать из IFC (помещения, сети и оборудование)
       </button>
       {ifcMessage && <p className="ok small">{ifcMessage}</p>}
     </section>

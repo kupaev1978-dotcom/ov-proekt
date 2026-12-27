@@ -11,11 +11,26 @@ import { formatRu } from "./units";
 export type DuctShape = "round" | "rect";
 export type SectionKind = "main" | "branch";
 
+/** Точка осевой геометрии участка/элемента сети (м, локальные координаты здания). */
+export interface DuctAxisPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Осевая геометрия участка сети (для упрощённого IFC-обмена). */
+export interface DuctAxisGeometry {
+  start: DuctAxisPoint;
+  end: DuctAxisPoint;
+}
+
 export interface DuctFittingRef {
   id: string;
   count: number;
   /** Индивидуальное ζ, если отличается от справочного. */
   zetaOverride?: number;
+  /** Точка установки на оси участка (для IFC-обмена), м. */
+  axis?: DuctAxisPoint;
 }
 
 export interface DuctSectionData {
@@ -43,6 +58,8 @@ export interface DuctSectionData {
   /** Помещение, обслуживаемое ветвью. */
   roomId?: string;
   notes?: string;
+  /** Осевая геометрия участка (м), если задана или импортирована из IFC. */
+  axis?: DuctAxisGeometry;
 }
 
 export interface DuctSize {

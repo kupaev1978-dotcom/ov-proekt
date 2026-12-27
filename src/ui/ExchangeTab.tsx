@@ -3,7 +3,7 @@ import type { RevisionRow } from "../db/db";
 import { formatRu } from "../core/units";
 import { buildDocx } from "../io/docx";
 import { writeXlsx } from "../io/xlsxWrite";
-import { exportSpacesIfc } from "../io/ifc";
+import { exportProjectIfc } from "../io/ifc";
 import { buildProjectDxf, dxfFileName, encodeDxfCp1251 } from "../io/dxf";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
 import { resolveDocForm, VOR_ACCESS_LEVELS, type ProjectDocForm, type VorAccessLevel } from "../domain/docForm";
@@ -250,16 +250,27 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
         <button
           onClick={() => {
             try {
-              const ifc = exportSpacesIfc(data.project.name, data.floors, data.rooms);
-              const fileName = `ov-proekt-${slug}-spaces.ifc`;
+              const ifc = exportProjectIfc({
+                projectName: data.project.name,
+                buildingName: data.building.name,
+                floors: data.floors,
+                rooms: data.rooms,
+                networks: data.networks,
+              });
+              const fileName = `ov-proekt-${slug}-model.ifc`;
               downloadText(fileName, ifc, "application/x-step;charset=utf-8");
-              setMessage(`Файл IFC с помещениями сформирован: ${fileName}`);
+              const sections = data.networks.reduce((sum, n) => sum + n.sections.length, 0);
+              const fittings = data.networks.reduce((sum, n) => sum + n.sections.reduce((s, sec) => s + sec.fittings.length, 0), 0);
+              const placed = data.floors.reduce((sum, f) => sum + (f.planEquipment?.length ?? 0), 0);
+              setMessage(
+                `Файл IFC сформирован: ${fileName} (помещений: ${data.rooms.length}, сетей: ${data.networks.length}, участков: ${sections}, фасонных частей: ${fittings}, оборудования на планах: ${placed}).`,
+              );
             } catch (e) {
               setError(errorText(e));
             }
           }}
         >
-          Скачать IFC (помещения)
+          Скачать IFC (модель)
         </button>
         <button onClick={saveDxf}>Скачать DXF (план и сети)</button>
       </div>
