@@ -193,21 +193,41 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     );
   }
 
-  // Насосы из гидравлических расчётов
+  // Насосы и арматура из гидравлических расчётов
   for (const row of data.hydraulicsCalcs) {
     const parsed = parseHydraulicsCalc(row);
-    const pump = parsed?.selectedPump;
-    if (!parsed || !pump) continue;
-    const p = pump.item;
-    addItem(
-      "Насосы",
-      parsed.input.mode === "heating" ? "Насос циркуляционный (теплоснабжение)" : "Насос циркуляционный (холодоснабжение)",
-      `${p.model} (${catalogManufacturer(p)})`,
-      "шт.",
-      1,
-      `${catalogSourceText(p)} / система ${parsed.input.systemCode || "ХС"} · ${formatRu(p.flowM3h, 1)} м³/ч, ${formatRu(p.headM, 1)} м, ${formatRu(p.powerKw, 2)} кВт`,
-      p.massKg,
-    );
+    if (!parsed) continue;
+    const pump = parsed.selectedPump;
+    if (pump) {
+      const p = pump.item;
+      addItem(
+        "Насосы",
+        parsed.input.mode === "heating" ? "Насос циркуляционный (теплоснабжение)" : "Насос циркуляционный (холодоснабжение)",
+        `${p.model} (${catalogManufacturer(p)})`,
+        "шт.",
+        1,
+        `${catalogSourceText(p)} / система ${parsed.input.systemCode || "ХС"} · ${formatRu(p.flowM3h, 1)} м³/ч, ${formatRu(p.headM, 1)} м, ${formatRu(p.powerKw, 2)} кВт`,
+        p.massKg,
+      );
+    }
+    for (const branch of parsed.result.branches ?? []) {
+      for (const valveResult of [branch.controlValve, branch.balancingValve]) {
+        if (!valveResult) continue;
+        const valve = valveResult.valve;
+        const settingText =
+          valveResult.setting !== null
+            ? ` · настройка ${formatRu(valveResult.setting, 2)} ${valveResult.settingUnit}`
+            : "";
+        addItem(
+          "Клапаны и арматура",
+          valve.valveType === "balancingValve" ? "Клапан балансировочный" : "Клапан регулирующий",
+          `${valve.model} (${catalogManufacturer(valve)})`,
+          "шт.",
+          1,
+          `${catalogSourceText(valve)} / система ${parsed.input.systemCode || "ХС"} · ${branch.name}${settingText}`,
+        );
+      }
+    }
   }
 
   // Электрические нагрузки: кабели и защитные аппараты по ведомости расчёта
@@ -333,6 +353,7 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     "Решётки и диффузоры",
     "Шумоглушители",
     "Насосы",
+    "Клапаны и арматура",
     "Кабели и провода",
     "Электрические аппараты и щиты",
     "Датчики и приборы КИП",
