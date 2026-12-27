@@ -364,10 +364,13 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
   const acousticsRows: Cell[][] = [
     [
       "Система",
+      "Помещение",
       "Источник, дБА",
       "Предел, дБА",
       "Расчётный уровень, дБА",
       "Требуемое снижение, дБ",
+      "T60 (500 Гц), с",
+      "Выпусков по сети",
       "Шумоглушитель",
       "Статус",
     ],
@@ -378,12 +381,16 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     if (!parsed) continue;
     acousticsCount++;
     const ok = parsed.result.checks.every((c) => c.ok);
+    const t500 = parsed.result.roomAcoustics?.reverberationTimeSec[3];
     acousticsRows.push([
       parsed.input.systemCode || "СП",
+      parsed.input.roomLabel ?? "—",
       num(parsed.result.sourceDba, 1),
       num(parsed.result.limitDba, 0),
       num(parsed.result.estimatedDba, 1),
       num(Math.max(parsed.result.requiredReductionDb, parsed.result.requiredReductionDba), 1),
+      t500 !== null && t500 !== undefined ? num(t500, 2) : "—",
+      parsed.result.network ? parsed.result.network.includedTerminalIds.length : "—",
       parsed.selectedSilencer
         ? `${parsed.selectedSilencer.item.model} (${parsed.selectedSilencer.item.brand})`
         : "—",

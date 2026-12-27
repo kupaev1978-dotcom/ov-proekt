@@ -14,7 +14,9 @@ import { calcPressurization } from "../core/pressurization";
 import { calcSmoke } from "../core/smoke";
 import { saveSelection } from "../domain/catalogService";
 import { defaultAcousticInput, saveAcousticsCalc } from "../domain/acousticsService";
+import { buildAcousticNetworkSections, defaultRoomFinishArea, defaultRoomFinishRow } from "../domain/acousticsData";
 import { calcNetwork, generateNetworkFromSystem } from "../domain/ductNetwork";
+import { noisePresetForPurpose } from "../norms/acoustics";
 import {
   fanCandidatesFromCatalogs,
   silencerCandidatesFromCatalogs,
@@ -161,10 +163,20 @@ export async function createFullDemoProject(): Promise<string> {
     });
   }
 
-  // Акустический расчёт системы П1 с подбором шумоглушителя
+  // Акустический расчёт системы П1 с подбором шумоглушителя, отделкой помещения и распространением по сети
+  const demoRoomVolume = roomEntry ? roomEntry.room.areaM2 * Math.max(0.1, roomEntry.room.heightM) : 0;
   const acousticsInput = {
     ...defaultAcousticInput("П1", "Приточная система П1 — акустический расчёт"),
     sourceDba: fanNoiseDba,
+    roomId: roomEntry?.room.id,
+    roomLabel: roomEntry ? `${roomEntry.room.number} · ${roomEntry.room.name}` : undefined,
+    roomVolumeM3: demoRoomVolume > 0 ? demoRoomVolume : undefined,
+    presetId: roomEntry ? noisePresetForPurpose(roomEntry.room.purpose) : defaultAcousticInput().presetId,
+    roomFinishes:
+      demoRoomVolume > 0 ? [defaultRoomFinishRow(defaultRoomFinishArea(demoRoomVolume), "mixed")] : undefined,
+    networkId: supplyNet?.id,
+    networkLabel: supplyNet ? `${supplyNet.systemCode} (приточная)` : undefined,
+    networkSections: supplyNet ? buildAcousticNetworkSections(supplyNet, data2.rooms) : undefined,
   };
   const flowForSilencer = supplyCalculated?.totalFlowM3h ?? 1000;
   const silencerResults = selectSilencers(silencerCandidatesFromCatalogs(DEMO_CATALOGS), acousticsInput, {

@@ -10,6 +10,7 @@
 import { type CalcResult, type CalcStep, type NormativeRef, failure, success } from "./result";
 import type { CatalogItemMeta, CatalogRef } from "./catalogRef";
 import { formatRu } from "./units";
+import { calcRoomAcoustics, type RoomAcousticsResult, type RoomFinishRow } from "./roomAcoustics";
 import {
   ACOUSTICS_SOURCE,
   A_WEIGHTING_DB,
@@ -64,6 +65,103 @@ export interface AcousticInput {
   /** Пользовательские пределы (переопределяют пресет), дБ. */
   customDbaLimit?: number;
   customOctaveLimitsDb?: number[];
+  /** Расчётное помещение (привязка отделки и проверки). */
+  roomId?: string;
+  roomLabel?: string;
+  /** Отделка помещения по поверхностям: площади и коэффициенты звукопоглощения по октавам. */
+  roomFinishes?: RoomFinishRow[];
+  /** Сеть воздуховодов для распространения шума до выпусков (снимок участков). */
+  networkId?: string;
+  networkLabel?: string;
+  networkSections?: AcousticNetworkSection[];
+  /** Дополнительные источники шума, суммируемые с основным. */
+  extraSources?: AcousticExtraSource[];
+}
+
+/** Дополнительный источник шума (например, оборудование в сети/помещении). */
+export interface AcousticExtraSource {
+  id: string;
+  label: string;
+  /** Уровень звука, дБА. */
+  sourceDba: number;
+  /** Паспортные октавные уровни звуковой мощности 63…8000 Гц, дБ (если есть). */
+  octavePowerDb?: number[];
+}
+
+export type AcousticTerminalKind = "grille" | "diffuser" | "equipment" | "outlet";
+
+/** Участок сети для распространения октавных уровней шума до выпусков. */
+export interface AcousticNetworkSection {
+  id: string;
+  name: string;
+  parentId: string | null;
+  lengthM: number;
+  /** Эквивалентный диаметр для затухания по таблице 7.1 СП 271, мм. */
+  equivalentDiameterMm: number;
+  roomId?: string;
+  roomLabel?: string;
+  terminalKind?: AcousticTerminalKind;
+  terminalLabel?: string;
+  /** Дополнительное затухание на участке (например, глушитель), дБ по полосам. */
+  extraAttenuationDb?: number[];
+}
+
+export interface NetworkNoiseTerminalResult {
+  sectionId: string;
+  name: string;
+  kind: AcousticTerminalKind;
+  terminalLabel: string;
+  roomId?: string;
+  roomLabel?: string;
+  pathSectionIds: string[];
+  /** Затухание в воздуховодах по пути к выпуску, дБ по полосам. */
+  pathDuctAttenuationDb: number[];
+  /** Полное затухание по пути (воздуховоды + доп. затухание участков), дБ. */
+  pathAttenuationDb: number[];
+  /** Октавные уровни звуковой мощности на выпуске, дБ. */
+  terminalPowerDb: number[];
+  terminalDba: number;
+  /** Октавные уровни звукового давления в расчётной точке от этого выпуска, дБ. */
+  receiverLpDb: number[];
+  receiverDba: number;
+  limitDb: number[];
+  limitDba: number;
+  marginDb: number[];
+  marginDba: number;
+  inTargetRoom: boolean;
+}
+
+export interface NetworkNoiseResult {
+  terminals: NetworkNoiseTerminalResult[];
+  includedTerminalIds: string[];
+  targetRoomId?: string;
+  targetRoomMatched: boolean;
+  sourceCount: number;
+  /** Суммарные октавные уровни звуковой мощности включённых выпусков, дБ. */
+  summedPowerDb: number[];
+  /** Суммарные октавные уровни звукового давления в расчётной точке, дБ. */
+  summedLpDb: number[];
+  summedDba: number;
+  limitDb: number[];
+  limitDba: number;
+  marginDb: number[];
+  marginDba: number;
+  requiredReductionDb: number;
+  requiredReductionDba: number;
+  warnings: string[];
+  steps: CalcStep[];
+}
+
+export interface NetworkNoiseInput {
+  sections: AcousticNetworkSection[];
+  /** Октавные уровни звуковой мощности на входе сети (после общих элементов), дБ. */
+  sourcePowerDb: number[];
+  /** Затухание от выпуска до расчётной точки по полосам, дБ (положительное). */
+  receiverAttenuationDb: number[];
+  limitDb: number[];
+  limitDba: number;
+  targetRoomId?: string;
+  sourceCount?: number;
 }
 
 export interface AcousticCheck {
@@ -98,10 +196,16 @@ export interface AcousticResult {
   presetLabel: string;
   /** Модель распространения звука: свободное поле или помещение с отражениями. */
   spreadingModel: "free-field" | "room";
-  /** Постоянная помещения R = S·α/(1−α), м² (при учёте отражений). */
+  /** Постоянная помещения R = S·α/(1−α), м² (при учёте отражений); при отделке — на 500 Гц. */
   roomConstantM2: number | null;
+  /** Постоянная помещения по октавным полосам (при расчёте по отделке), м². */
+  roomConstantByBandM2: number[] | null;
   roomSurfaceM2Used: number | null;
   meanAbsorptionUsed: number | null;
+  /** Акустика помещения по отделке: A и T по полосам (если задана отделка). */
+  roomAcoustics: RoomAcousticsResult | null;
+  /** Распространение шума по сети до выпусков (если задана сеть). */
+  network: NetworkNoiseResult | null;
   usedCatalogSpectrum: boolean;
   checks: AcousticCheck[];
   steps: CalcStep[];
@@ -109,6 +213,26 @@ export interface AcousticResult {
 }
 
 const RHO = 1.2;
+
+function isOctaveArray(value: number[] | undefined): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.length === OCTAVE_BAND_COUNT &&
+    value.every((v) => Number.isFinite(v))
+  );
+}
+
+function energySumBands(arrays: number[][]): number[] {
+  return OCTAVE_BANDS_HZ.map((_f, i) => {
+    let sum = 0;
+    for (const arr of arrays) {
+      const level = arr[i];
+      if (level === undefined || !Number.isFinite(level)) continue;
+      sum += Math.pow(10, level / 10);
+    }
+    return 10 * Math.log10(Math.max(sum, 1e-12));
+  });
+}
 
 /** Октавные уровни звуковой мощности вентилятора по паспортному L_A, дБ. */
 export function fanOctavePowerFromDba(dba: number): number[] {
@@ -159,6 +283,177 @@ function acousticRefs(): NormativeRef[] {
   ];
 }
 
+/**
+ * Распространение октавных уровней звуковой мощности по сети воздуховодов
+ * до выпусков (решёток, диффузоров, оборудования) с затуханием по участкам
+ * и суммированием уровней выпусков в расчётной точке.
+ */
+export function calcNetworkNoise(input: NetworkNoiseInput): NetworkNoiseResult | null {
+  if (!isOctaveArray(input.sourcePowerDb)) return null;
+  if (!Array.isArray(input.receiverAttenuationDb) || input.receiverAttenuationDb.length !== OCTAVE_BAND_COUNT) return null;
+  if (!Array.isArray(input.limitDb) || input.limitDb.length !== OCTAVE_BAND_COUNT || !Number.isFinite(input.limitDba)) {
+    return null;
+  }
+  const valid = input.sections.filter(
+    (s) =>
+      s &&
+      typeof s.id === "string" &&
+      s.id !== "" &&
+      typeof s.name === "string" &&
+      (s.parentId === null || typeof s.parentId === "string") &&
+      Number.isFinite(s.lengthM) &&
+      s.lengthM >= 0 &&
+      Number.isFinite(s.equivalentDiameterMm) &&
+      s.equivalentDiameterMm > 0,
+  );
+  if (valid.length === 0) return null;
+  const byId = new Map(valid.map((s) => [s.id, s]));
+  const children = new Map<string, string[]>();
+  for (const s of valid) {
+    if (s.parentId && byId.has(s.parentId)) {
+      const arr = children.get(s.parentId) ?? [];
+      arr.push(s.id);
+      children.set(s.parentId, arr);
+    }
+  }
+  const isTerminal = (s: AcousticNetworkSection): boolean => s.terminalKind !== undefined || (children.get(s.id)?.length ?? 0) === 0;
+
+  interface Cumulative {
+    pathIds: string[];
+    duct: number[];
+    total: number[];
+  }
+  const cumulative = new Map<string, Cumulative>();
+  const visit = (id: string, pathIds: string[], ductAcc: number[], totalAcc: number[], stack: Set<string>): void => {
+    if (stack.has(id)) return;
+    const s = byId.get(id);
+    if (!s) return;
+    const ownDuct = OCTAVE_BANDS_HZ.map((_f, i) => ductAttenuationPerM(s.equivalentDiameterMm, i) * s.lengthM);
+    const ownExtra = OCTAVE_BANDS_HZ.map((_f, i) => {
+      const v = s.extraAttenuationDb?.[i];
+      return v !== undefined && Number.isFinite(v) ? Math.max(0, v) : 0;
+    });
+    const nextDuct = ductAcc.map((v, i) => v + (ownDuct[i] ?? 0));
+    const nextTotal = totalAcc.map((v, i) => v + (ownDuct[i] ?? 0) + (ownExtra[i] ?? 0));
+    const nextPath = [...pathIds, id];
+    cumulative.set(id, { pathIds: nextPath, duct: nextDuct, total: nextTotal });
+    const nextStack = new Set(stack);
+    nextStack.add(id);
+    for (const child of children.get(id) ?? []) visit(child, nextPath, nextDuct, nextTotal, nextStack);
+  };
+  const roots = valid.filter((s) => !s.parentId || !byId.has(s.parentId));
+  for (const root of roots) visit(root.id, [], new Array<number>(OCTAVE_BAND_COUNT).fill(0), new Array<number>(OCTAVE_BAND_COUNT).fill(0), new Set());
+  for (const s of valid) {
+    if (!cumulative.has(s.id)) {
+      visit(s.id, [], new Array<number>(OCTAVE_BAND_COUNT).fill(0), new Array<number>(OCTAVE_BAND_COUNT).fill(0), new Set());
+    }
+  }
+
+  const limits = input.limitDb.slice();
+  const terminals: NetworkNoiseTerminalResult[] = [];
+  for (const s of valid) {
+    if (!isTerminal(s)) continue;
+    const cum = cumulative.get(s.id);
+    if (!cum) continue;
+    const terminalPowerDb = input.sourcePowerDb.map((level, i) => level - (cum.total[i] ?? 0));
+    const receiverLpDb = terminalPowerDb.map((level, i) => level - (input.receiverAttenuationDb[i] ?? 0));
+    const terminalDba = aWeightedLevelDb(terminalPowerDb);
+    const receiverDba = aWeightedLevelDb(receiverLpDb);
+    const marginDb = receiverLpDb.map((level, i) => (limits[i] ?? 0) - level);
+    const marginDba = input.limitDba - receiverDba;
+    terminals.push({
+      sectionId: s.id,
+      name: s.name,
+      kind: s.terminalKind ?? "outlet",
+      terminalLabel: s.terminalLabel ?? s.name,
+      roomId: s.roomId,
+      roomLabel: s.roomLabel,
+      pathSectionIds: cum.pathIds,
+      pathDuctAttenuationDb: cum.duct,
+      pathAttenuationDb: cum.total,
+      terminalPowerDb,
+      terminalDba,
+      receiverLpDb,
+      receiverDba,
+      limitDb: limits,
+      limitDba: input.limitDba,
+      marginDb,
+      marginDba,
+      inTargetRoom: false,
+    });
+  }
+  if (terminals.length === 0) return null;
+
+  let included = terminals;
+  let targetMatched = false;
+  const warnings: string[] = [];
+  if (input.targetRoomId) {
+    const matching = terminals.filter((t) => t.roomId === input.targetRoomId);
+    if (matching.length > 0) {
+      included = matching;
+      targetMatched = true;
+    } else {
+      warnings.push("В сети не найдено выпусков для выбранного помещения — суммирование выполнено по всем выпускам.");
+    }
+  }
+  const includedIds = new Set(included.map((t) => t.sectionId));
+  for (const t of terminals) t.inTargetRoom = includedIds.has(t.sectionId);
+
+  const summedPowerDb = energySumBands(included.map((t) => t.terminalPowerDb));
+  const summedLpDb = energySumBands(included.map((t) => t.receiverLpDb));
+  const summedDba = aWeightedLevelDb(summedLpDb);
+  const marginDb = summedLpDb.map((level, i) => (limits[i] ?? 0) - level);
+  const marginDba = input.limitDba - summedDba;
+  const requiredReductionDb = Math.max(0, ...summedLpDb.map((level, i) => level - (limits[i] ?? 0)));
+  const requiredReductionDba = Math.max(0, summedDba - input.limitDba);
+
+  const steps: CalcStep[] = [
+    {
+      formula: "L_w,вып = L_w,ист − ΣΔL_уч",
+      substitution: `Участков: ${valid.length}; выпусков: ${terminals.length}; включено в суммирование: ${included.length}`,
+      result: `${formatRu(terminals[0]?.terminalDba ?? 0, 1)} … ${formatRu(Math.max(...terminals.map((t) => t.terminalDba)), 1)}`,
+      unit: "дБА",
+      note: "Затухание по длине участков — по СП 271.1325800.2016, таблица 7.1; на каждом выпуске учтены участки пути от корня сети.",
+    },
+    {
+      formula: "L_Σ = 10·lg Σ 10^(0,1·L_i)",
+      substitution: `Суммирование по ${included.length} выпускам${targetMatched ? " выбранного помещения" : ""}`,
+      result: `${formatRu(summedDba, 1)} дБА`,
+      unit: "дБА",
+      note: "Энергетическое суммирование октавных уровней выпусков (источников) в расчётной точке.",
+    },
+  ];
+
+  warnings.push(
+    "Распространение шума по сети: затухание в воздуховодах по длине участков — по СП 271.1325800.2016, таблица 7.1 (круглые металлические воздуховоды; прямоугольные участки приведены к эквивалентному диаметру, теплоизоляция не учитывается); местные сопротивления, ответвления и генерация в решётках не рассчитываются.",
+  );
+  if (input.sourceCount !== undefined && input.sourceCount > 1) {
+    warnings.push(`В расчёте суммировано источников: ${Math.max(1, Math.round(input.sourceCount))}; их октавные уровни мощности суммированы энергетически.`);
+  }
+  if (input.targetRoomId && targetMatched) {
+    // сумма ограничена выпусками выбранного помещения
+  }
+
+  return {
+    terminals,
+    includedTerminalIds: included.map((t) => t.sectionId),
+    targetRoomId: input.targetRoomId,
+    targetRoomMatched: targetMatched,
+    sourceCount: Math.max(1, Math.round(input.sourceCount ?? 1)),
+    summedPowerDb,
+    summedLpDb,
+    summedDba,
+    limitDb: limits,
+    limitDba: input.limitDba,
+    marginDb,
+    marginDba,
+    requiredReductionDb,
+    requiredReductionDba,
+    warnings,
+    steps,
+  };
+}
+
 export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticResult> {
   const unit = "дБА";
   const bad = (code: string, message: string) => failure<AcousticResult>(code, message, unit);
@@ -188,6 +483,36 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
     return bad("BAD_EXTRA", "Дополнительное затухание должно быть задано по 8 октавным полосам (63…8000 Гц).");
   }
 
+  const hasFinishes = Array.isArray(input.roomFinishes) && input.roomFinishes.length > 0;
+  let roomAcoustics: RoomAcousticsResult | null = null;
+  let roomAcousticsWarnings: string[] = [];
+  if (hasFinishes) {
+    if (!(input.roomVolumeM3 !== undefined && Number.isFinite(input.roomVolumeM3) && input.roomVolumeM3 > 0)) {
+      return bad("BAD_ROOM", "Для расчёта акустики помещения по отделке задайте объём помещения, м³.");
+    }
+    const roomCalc = calcRoomAcoustics({
+      roomId: input.roomId,
+      roomLabel: input.roomLabel,
+      volumeM3: input.roomVolumeM3,
+      finishes: input.roomFinishes ?? [],
+    });
+    if (!roomCalc.ok || !roomCalc.value) {
+      return bad("BAD_FINISHES", roomCalc.errors[0]?.message ?? "Проверьте исходные данные отделки помещения.");
+    }
+    roomAcoustics = roomCalc.value;
+    roomAcousticsWarnings = roomCalc.warnings.map((w) => w.message);
+  }
+
+  const extraSources: AcousticExtraSource[] = Array.isArray(input.extraSources) ? input.extraSources : [];
+  for (const es of extraSources) {
+    if (!Number.isFinite(es.sourceDba) || es.sourceDba < 0) {
+      return bad("BAD_SOURCE", `Дополнительный источник «${es.label || es.id}»: уровень звука должен быть неотрицательным числом, дБА.`);
+    }
+    if (es.octavePowerDb !== undefined && !isOctaveArray(es.octavePowerDb)) {
+      return bad("BAD_SOURCE", `Дополнительный источник «${es.label || es.id}»: октавный спектр должен содержать ${OCTAVE_BAND_COUNT} чисел.`);
+    }
+  }
+
   const sourceCorrection = input.sourceCorrectionDb ?? 0;
   if (!Number.isFinite(sourceCorrection)) {
     return bad("BAD_SOURCE", "Поправка к источнику должна быть числом, дБ.");
@@ -206,31 +531,51 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
   const limitDb = baseLimits.map((v) => v + correctionDb);
   baseDbaLimit += correctionDb;
 
-  const validOctaveArray = (arr: number[] | undefined): arr is number[] =>
-    Array.isArray(arr) && arr.length === OCTAVE_BAND_COUNT && arr.every((v) => Number.isFinite(v));
-  const usedCatalogSpectrum = validOctaveArray(input.sourceOctavePowerDb);
-  const sourcePowerDb = usedCatalogSpectrum
+  const usedCatalogSpectrum = isOctaveArray(input.sourceOctavePowerDb);
+  const primarySourcePowerDb = usedCatalogSpectrum
     ? input.sourceOctavePowerDb!.map((v) => v + sourceCorrection)
     : fanOctavePowerFromDba(input.sourceDba + sourceCorrection);
+  const extraPowerArrays: number[][] = [];
+  let extraReferenceSpectrumCount = 0;
+  for (const es of extraSources) {
+    if (isOctaveArray(es.octavePowerDb)) {
+      extraPowerArrays.push(es.octavePowerDb.slice());
+    } else {
+      extraPowerArrays.push(fanOctavePowerFromDba(es.sourceDba));
+      extraReferenceSpectrumCount++;
+    }
+  }
+  const allSourcePowerArrays = [primarySourcePowerDb, ...extraPowerArrays];
+  const sourcePowerDb = allSourcePowerArrays.length > 1 ? energySumBands(allSourcePowerArrays) : primarySourcePowerDb;
+  const sourceDbaUsed = allSourcePowerArrays.length > 1 ? aWeightedLevelDb(sourcePowerDb) : input.sourceDba + sourceCorrection;
   const ductAttenuationDb = OCTAVE_BANDS_HZ.map((_f, i) => ductAttenuationPerM(input.ductEquivalentDiameterMm, i) * input.ductLengthM);
-  const silencerAttenuationDb = validOctaveArray(input.silencerInsertionLossDb)
+  const silencerAttenuationDb = isOctaveArray(input.silencerInsertionLossDb)
     ? input.silencerInsertionLossDb.map((v) => Math.max(0, v) * Math.max(0, input.silencerCount))
     : silencerOctaveAttenuation(input.silencerReductionDba, input.silencerCount);
   const extraAttenuationDb = Array.from({ length: OCTAVE_BAND_COUNT }, (_v, i) => Math.max(0, input.extraAttenuationDb?.[i] ?? 0));
-
-  const terminalPowerDb = sourcePowerDb.map(
-    (level, i) => level - (ductAttenuationDb[i] ?? 0) - (silencerAttenuationDb[i] ?? 0) - (extraAttenuationDb[i] ?? 0),
-  );
 
   // Модель распространения: свободное поле (полусфера, Q = 2) или помещение с отражениями.
   const roomRequested =
     (input.roomVolumeM3 !== undefined && input.roomVolumeM3 > 0) ||
     (input.roomSurfaceM2 !== undefined && input.roomSurfaceM2 > 0);
   let roomConstantM2: number | null = null;
+  let roomConstantByBandM2: number[] | null = null;
   let roomSurfaceM2Used: number | null = null;
   let meanAbsorptionUsed: number | null = null;
   let spreadingModel: "free-field" | "room" = "free-field";
-  if (roomRequested) {
+  if (roomAcoustics) {
+    const surface = roomAcoustics.totalSurfaceM2;
+    const byBand = roomAcoustics.meanAbsorption.map((rawAlpha) => {
+      let alpha = rawAlpha;
+      if (!(alpha > 0.001) || alpha >= 0.99) alpha = 0.2;
+      return (surface * alpha) / (1 - alpha);
+    });
+    roomConstantByBandM2 = byBand;
+    roomConstantM2 = byBand[3] ?? null;
+    roomSurfaceM2Used = surface;
+    meanAbsorptionUsed = roomAcoustics.meanAbsorption[3] ?? roomAcoustics.meanAbsorption[0] ?? 0.2;
+    spreadingModel = "room";
+  } else if (roomRequested) {
     let surface = input.roomSurfaceM2 !== undefined && input.roomSurfaceM2 > 0 ? input.roomSurfaceM2 : 0;
     if (surface <= 0 && input.roomVolumeM3 !== undefined && input.roomVolumeM3 > 0) {
       surface = 6 * Math.pow(input.roomVolumeM3, 2 / 3); // оценка по кубу, справочно
@@ -239,6 +584,7 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
     if (!(alpha > 0.001) || alpha >= 0.99) alpha = 0.2;
     if (surface > 0) {
       roomConstantM2 = (surface * alpha) / (1 - alpha);
+      roomConstantByBandM2 = Array.from({ length: OCTAVE_BAND_COUNT }, () => roomConstantM2 ?? 0);
       roomSurfaceM2Used = surface;
       meanAbsorptionUsed = alpha;
       spreadingModel = "room";
@@ -246,10 +592,50 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
   }
   const r = Math.max(1, input.receiverDistanceM);
   const directFactor = 2 / (4 * Math.PI * r * r);
-  const fieldFactor = spreadingModel === "room" && roomConstantM2 ? directFactor + 4 / roomConstantM2 : directFactor;
-  const attenuationToReceiverDb = -10 * Math.log10(fieldFactor);
+  const receiverAttenuationDb = OCTAVE_BANDS_HZ.map((_f, i) => {
+    const roomR = roomConstantByBandM2?.[i] ?? null;
+    const factor = spreadingModel === "room" && roomR ? directFactor + 4 / roomR : directFactor;
+    return -10 * Math.log10(Math.max(factor, 1e-12));
+  });
   const countCorrectionDb = 10 * Math.log10(Math.max(1, input.terminalCount));
-  const estimatedLpDb = terminalPowerDb.map((level) => level + countCorrectionDb - attenuationToReceiverDb);
+  const legacyTerminalPowerDb = sourcePowerDb.map(
+    (level, i) => level - (ductAttenuationDb[i] ?? 0) - (silencerAttenuationDb[i] ?? 0) - (extraAttenuationDb[i] ?? 0),
+  );
+  const legacyEstimatedLpDb = legacyTerminalPowerDb.map((level, i) => level + countCorrectionDb - (receiverAttenuationDb[i] ?? 0));
+
+  let terminalPowerDb = legacyTerminalPowerDb;
+  let estimatedLpDb = legacyEstimatedLpDb;
+  let effectiveDuctAttenuationDb = ductAttenuationDb;
+  let network: NetworkNoiseResult | null = null;
+  let networkFallbackReason: string | null = null;
+  if (input.networkSections && input.networkSections.length > 0) {
+    const sourceForNetwork = sourcePowerDb.map(
+      (level, i) => level - (silencerAttenuationDb[i] ?? 0) - (extraAttenuationDb[i] ?? 0),
+    );
+    const net = calcNetworkNoise({
+      sections: input.networkSections,
+      sourcePowerDb: sourceForNetwork,
+      receiverAttenuationDb,
+      limitDb,
+      limitDba: baseDbaLimit,
+      targetRoomId: input.roomId,
+      sourceCount: allSourcePowerArrays.length,
+    });
+    if (net && net.includedTerminalIds.length > 0) {
+      network = net;
+      terminalPowerDb = net.summedPowerDb;
+      estimatedLpDb = net.summedLpDb;
+      const includedSet = new Set(net.includedTerminalIds);
+      const includedTerms = net.terminals.filter((t) => includedSet.has(t.sectionId));
+      const loudest = includedTerms.reduce<NetworkNoiseTerminalResult | null>(
+        (best, t) => (best === null || t.receiverDba > best.receiverDba ? t : best),
+        null,
+      );
+      if (loudest) effectiveDuctAttenuationDb = loudest.pathDuctAttenuationDb;
+    } else {
+      networkFallbackReason = "Сеть не содержит выпусков с заданными участками — расчёт выполнен по одиночному тракту.";
+    }
+  }
 
   const terminalDba = aWeightedLevelDb(terminalPowerDb);
   const estimatedDba = aWeightedLevelDb(estimatedLpDb);
@@ -264,19 +650,39 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
   const steps: CalcStep[] = [
     {
       formula: "L_w(окт) = L_A + Δ_спектр − нормировка",
-      substitution: `L_A = ${formatRu(input.sourceDba + sourceCorrection, 1)} дБА; 8 октав 63…8000 Гц`,
+      substitution: `L_A = ${formatRu(sourceDbaUsed, 1)} дБА${extraSources.length > 0 ? ` (источников: ${allSourcePowerArrays.length}, суммирование по мощности)` : ""}; 8 октав 63…8000 Гц`,
       result: `${formatRu(sourcePowerDb[0] ?? 0, 1)} … ${formatRu(sourcePowerDb[OCTAVE_BAND_COUNT - 1] ?? 0, 1)}`,
       unit: "дБ",
       note: usedCatalogSpectrum
         ? "Использованы паспортные октавные уровни звуковой мощности из каталога."
         : "Справочная форма спектра вентилятора (СП 271 не задаёт универсальную форму: таблица 6.1, прил. Б); при наличии паспортных октавных уровней заменить.",
     },
-    {
+  ];
+  if (roomAcoustics) {
+    steps.push({
+      formula: "A_i = Σ(α_ij · S_j); T_i = 0,161 · V / A_i",
+      substitution: `V = ${formatRu(roomAcoustics.volumeM3, 1)} м³; S = ${formatRu(roomAcoustics.totalSurfaceM2, 1)} м²; строк отделки: ${roomAcoustics.finishCount}`,
+      result: `A(500) = ${formatRu(roomAcoustics.equivalentAbsorptionAreaM2[3] ?? 0, 2)} м²; T(500) = ${roomAcoustics.reverberationTimeSec[3] !== null ? formatRu(roomAcoustics.reverberationTimeSec[3] ?? 0, 2) : "—"} с`,
+      unit: "м²; с",
+      note: "Формула Сэбина; коэффициенты звукопоглощения отделки — справочные, требуют сверки.",
+    });
+  }
+  if (network) {
+    steps.push({
+      formula: "L_w,вып = L_w,ист − ΔL_глуш − ΔL_доп − ΣΔL_уч; L_Σ = 10·lg Σ 10^(0,1·L_i)",
+      substitution: `Выпусков в сети: ${network.terminals.length}; включено в расчёт: ${network.includedTerminalIds.length}; источников: ${network.sourceCount}`,
+      result: `${formatRu(estimatedLpDb[0] ?? 0, 1)} … ${formatRu(estimatedLpDb[OCTAVE_BAND_COUNT - 1] ?? 0, 1)}; L_A = ${formatRu(estimatedDba, 1)}`,
+      unit: "дБ",
+    });
+  } else {
+    steps.push({
       formula: "ΔL_возд = l · ΔL_уд(d_экв)",
       substitution: `l = ${formatRu(input.ductLengthM, 1)} м; d_экв = ${formatRu(input.ductEquivalentDiameterMm, 0)} мм`,
       result: `${formatRu(ductAttenuationDb[0] ?? 0, 1)} … ${formatRu(ductAttenuationDb[OCTAVE_BAND_COUNT - 1] ?? 0, 1)}`,
       unit: "дБ",
-    },
+    });
+  }
+  steps.push(
     {
       formula: "ΔL_глуш = ΔL_пасп · k_окт · n",
       substitution: `ΔL_пасп = ${formatRu(input.silencerReductionDba, 1)} дБА; n = ${input.silencerCount}`,
@@ -284,8 +690,24 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
       unit: "дБ",
     },
     {
-      formula: "L_p = L_w − ΔL_сеть + 10·lg N + 10·lg(Q/(4πr²) + 4/R) [Q = 2]",
-      substitution: `N = ${input.terminalCount}; r = ${formatRu(input.receiverDistanceM, 1)} м; ${spreadingModel === "room" && roomConstantM2 ? `R = ${formatRu(roomConstantM2, 1)} м² (S = ${formatRu(roomSurfaceM2Used ?? 0, 1)} м², α = ${formatRu(meanAbsorptionUsed ?? 0, 2)})` : "свободное поле, отражения не учитываются"}`,
+      formula: network
+        ? "L_p = 10·lg Σ 10^((L_w,вып − ΔL_поля)/10)"
+        : "L_p = L_w − ΔL_сеть + 10·lg N + 10·lg(Q/(4πr²) + 4/R) [Q = 2]",
+      substitution: network
+        ? `выпусков включено: ${network.includedTerminalIds.length}; r = ${formatRu(input.receiverDistanceM, 1)} м; ${
+            roomAcoustics
+              ? `отделка: S = ${formatRu(roomAcoustics.totalSurfaceM2, 1)} м², R(500) = ${formatRu(roomConstantM2 ?? 0, 1)} м², T(500) = ${roomAcoustics.reverberationTimeSec[3] !== null ? formatRu(roomAcoustics.reverberationTimeSec[3] ?? 0, 2) : "—"} с`
+              : spreadingModel === "room" && roomConstantM2
+                ? `R = ${formatRu(roomConstantM2, 1)} м²`
+                : "свободное поле, отражения не учитываются"
+          }`
+        : `N = ${input.terminalCount}; r = ${formatRu(input.receiverDistanceM, 1)} м; ${
+            roomAcoustics
+              ? `отделка: S = ${formatRu(roomAcoustics.totalSurfaceM2, 1)} м², R(500) = ${formatRu(roomConstantM2 ?? 0, 1)} м², T(500) = ${roomAcoustics.reverberationTimeSec[3] !== null ? formatRu(roomAcoustics.reverberationTimeSec[3] ?? 0, 2) : "—"} с`
+              : spreadingModel === "room" && roomConstantM2
+                ? `R = ${formatRu(roomConstantM2, 1)} м² (S = ${formatRu(roomSurfaceM2Used ?? 0, 1)} м², α = ${formatRu(meanAbsorptionUsed ?? 0, 2)})`
+                : "свободное поле, отражения не учитываются"
+          }`,
       result: `${formatRu(estimatedLpDb[0] ?? 0, 1)} … ${formatRu(estimatedLpDb[OCTAVE_BAND_COUNT - 1] ?? 0, 1)}; L_A = ${formatRu(estimatedDba, 1)}`,
       unit: "дБ",
     },
@@ -295,22 +717,38 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
       result: dbaOk && octavesOk ? "выполняется" : `дефицит ${formatRu(Math.max(requiredReductionDba, requiredReductionDb), 1)} дБ`,
       unit: "",
     },
-  ];
+  );
 
   const warnings: string[] = [];
   if (!usedCatalogSpectrum) {
     warnings.push("Октавный спектр вентилятора восстановлен по паспортному уровню звука по справочной форме (СП 271 не задаёт универсальную форму: таблица 6.1, прил. Б); при наличии октавных уровней источника расчёт уточнить.");
   }
-  warnings.push("Естественное затухание в воздуховодах принято по СП 271.1325800.2016, таблица 7.1 (круглые металлические воздуховоды; прямоугольное сечение и теплоизоляция не учитываются). Распределение снижения глушителя по октавам — справочное (прил. В СП 271 даёт таблицы В.1–В.4 для конкретных типоразмеров); уточнить по паспортам.");
-  warnings.push("Учтено только затухание по длине воздуховода, глушителю и дополнительное затухание; шум дросселей, отводов и генерация в решётках не рассчитываются.");
-  if (spreadingModel === "room" && roomConstantM2 !== null) {
+  if (extraSources.length > 0) {
+    warnings.push(
+      `Дополнительные источники (${extraSources.length}) суммированы с основным по звуковой мощности (10·lg Σ 10^(0,1·L)); ${extraReferenceSpectrumCount > 0 ? "для источников без паспортного октавного спектра применена справочная форма спектра вентилятора; " : ""}проверьте октавные спектры по паспортам оборудования.`,
+    );
+  }
+  if (network) {
+    warnings.push(...network.warnings);
+    if (networkFallbackReason) warnings.push(networkFallbackReason);
+  } else {
+    warnings.push("Естественное затухание в воздуховодах принято по СП 271.1325800.2016, таблица 7.1 (круглые металлические воздуховоды; прямоугольное сечение и теплоизоляция не учитываются). Распределение снижения глушителя по октавам — справочное (прил. В СП 271 даёт таблицы В.1–В.4 для конкретных типоразмеров); уточнить по паспортам.");
+    if (networkFallbackReason) warnings.push(networkFallbackReason);
+  }
+  warnings.push("Учтено только затухание по длине воздуховода/участков, глушителю и дополнительное затухание; шум дросселей, отводов и генерация в решётках не рассчитываются.");
+  if (roomAcoustics) {
+    warnings.push(
+      `Акустика помещения рассчитана по отделке: S = ${formatRu(roomAcoustics.totalSurfaceM2, 1)} м²; A(500) = ${formatRu(roomAcoustics.equivalentAbsorptionAreaM2[3] ?? 0, 2)} м²; T(500) = ${roomAcoustics.reverberationTimeSec[3] !== null ? formatRu(roomAcoustics.reverberationTimeSec[3] ?? 0, 2) : "—"} с; постоянная помещения R учтена по полосам. Коэффициенты звукопоглощения отделки — справочные, требуют сверки с паспортами материалов.`,
+    );
+    warnings.push(...roomAcousticsWarnings);
+  } else if (spreadingModel === "room" && roomConstantM2 !== null) {
     warnings.push(
       `Учтён отражённый звук помещения: R = ${formatRu(roomConstantM2, 1)} м²${input.roomSurfaceM2 === undefined ? " (площадь поверхностей оценена по объёму как 6·V^(2/3))" : ""}; коэффициент звукопоглощения α = ${formatRu(meanAbsorptionUsed ?? 0, 2)} — справочно, уточнить по отделке помещения.`,
     );
   } else {
     warnings.push("Помещение не задано: уровень звука оценён по свободному полю, отражения и звукопоглощение помещения не учитываются.");
   }
-  if (input.silencerCount > 0 && input.silencerReductionDba <= 0 && !validOctaveArray(input.silencerInsertionLossDb)) {
+  if (input.silencerCount > 0 && input.silencerReductionDba <= 0 && !isOctaveArray(input.silencerInsertionLossDb)) {
     warnings.push("Указано количество глушителей, но снижение шума равно нулю — проверьте паспортное значение.");
   }
 
@@ -334,12 +772,12 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
   const value: AcousticResult = {
     bandsHz: [...OCTAVE_BANDS_HZ],
     sourcePowerDb,
-    ductAttenuationDb,
+    ductAttenuationDb: effectiveDuctAttenuationDb,
     silencerAttenuationDb,
     extraAttenuationDb,
     terminalPowerDb,
     estimatedLpDb,
-    sourceDba: input.sourceDba + sourceCorrection,
+    sourceDba: sourceDbaUsed,
     terminalDba,
     estimatedDba,
     limitDba: baseDbaLimit,
@@ -351,8 +789,11 @@ export function calcSystemAcoustics(input: AcousticInput): CalcResult<AcousticRe
     presetLabel: preset.label,
     spreadingModel,
     roomConstantM2,
+    roomConstantByBandM2,
     roomSurfaceM2Used,
     meanAbsorptionUsed,
+    roomAcoustics,
+    network,
     usedCatalogSpectrum,
     checks,
     steps,

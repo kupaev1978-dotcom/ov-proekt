@@ -182,6 +182,18 @@ export function buildProjectDocBlocks(
       blocks.push({ type: "heading", text: entry.title, level: 2 });
       pushLines(blocks, entry.intro);
       blocks.push(rowTable(entry.octaveRows));
+      if (entry.roomRows.length > 1) {
+        blocks.push({ type: "heading", text: `Акустика помещения — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.roomRows));
+      }
+      if (entry.networkRows.length > 1) {
+        blocks.push({ type: "heading", text: `Распространение шума по сети — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.networkRows));
+      }
+      if (entry.networkOctaveRows.length > 1) {
+        blocks.push({ type: "heading", text: `Октавные уровни на выпусках сети — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.networkOctaveRows));
+      }
       blocks.push({ type: "heading", text: `Проверки — ${entry.title}`, level: 2 });
       blocks.push(rowTable(entry.checksRows));
       if (entry.silencerRows.length > 1) {

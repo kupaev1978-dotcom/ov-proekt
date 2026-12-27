@@ -1041,6 +1041,9 @@ export interface AcousticsReportEntry {
   title: string;
   intro: string[];
   octaveRows: ReportRow[];
+  roomRows: ReportRow[];
+  networkRows: ReportRow[];
+  networkOctaveRows: ReportRow[];
   checksRows: ReportRow[];
   silencerRows: ReportRow[];
 }
@@ -1072,6 +1075,19 @@ export function buildAcousticsReport(calcs: CalculationRow[]): AcousticsReport {
     if (selectedSilencer) {
       intro.push(
         `Выбранный шумоглушитель: ${selectedSilencer.item.model} (${catalogManufacturer(selectedSilencer.item)}); ${catalogSourceText(selectedSilencer.item)}; снижение ${formatRu(selectedSilencer.item.noiseReductionDba ?? 0, 1)} дБА × ${input.silencerCount}; Δp = ${formatRu(selectedSilencer.pressureDropPa, 1)} Па; расчётный уровень ${selectedSilencer.estimatedDba !== null ? formatRu(selectedSilencer.estimatedDba, 1) : "—"} дБА`,
+      );
+    }
+    if (result.roomAcoustics) {
+      const ra = result.roomAcoustics;
+      const t500 = ra.reverberationTimeSec[3];
+      intro.push(
+        `Акустика помещения${input.roomLabel ? ` (${input.roomLabel})` : ""}: объём ${formatRu(ra.volumeM3, 1)} м³; площадь отделки S = ${formatRu(ra.totalSurfaceM2, 1)} м²; A(500 Гц) = ${formatRu(ra.equivalentAbsorptionAreaM2[3] ?? 0, 2)} м²; средний α(500) = ${formatRu(ra.meanAbsorption[3] ?? 0, 3)}; T(500) = ${t500 !== null && t500 !== undefined ? `${formatRu(t500, 2)} с` : "—"}`,
+      );
+    }
+    if (result.network) {
+      const net = result.network;
+      intro.push(
+        `Распространение шума по сети${input.networkLabel ? ` (${input.networkLabel})` : ""}: выпусков ${net.terminals.length}, включено в суммирование ${net.includedTerminalIds.length}; суммарный уровень в расчётной точке ${formatRu(net.summedDba, 1)} дБА, запас ${formatRu(net.marginDba, 1)} дБ`,
       );
     }
 
@@ -1138,21 +1154,110 @@ export function buildAcousticsReport(calcs: CalculationRow[]): AcousticsReport {
       });
     }
 
-    entries.push({ title, intro, octaveRows, checksRows, silencerRows });
+    const roomRows: ReportRow[] = [];
+    if (result.roomAcoustics) {
+      roomRows.push({
+        cells: ["Частота, Гц", "Эквивалентная площадь A, м²", "Средний α", "Время реверберации T, с"],
+        kind: "header",
+      });
+      result.roomAcoustics.bandsHz.forEach((freq, i) => {
+        const t = result.roomAcoustics?.reverberationTimeSec[i];
+        roomRows.push({
+          cells: [
+            String(freq),
+            formatRu(result.roomAcoustics?.equivalentAbsorptionAreaM2[i] ?? 0, 2),
+            formatRu(result.roomAcoustics?.meanAbsorption[i] ?? 0, 3),
+            t !== null && t !== undefined ? formatRu(t, 2) : "—",
+          ],
+          kind: "data",
+        });
+      });
+    }
+
+    const networkRows: ReportRow[] = [];
+    const networkOctaveRows: ReportRow[] = [];
+    if (result.network) {
+      networkRows.push({
+        cells: [
+          "Выпуск",
+          "Тип",
+          "Помещение",
+          "Участков пути",
+          "L_w на выпуске (500 Гц), дБ",
+          "Затухание пути (500 Гц), дБ",
+          "L_p в помещении (500 Гц), дБ",
+          "L_A, дБА",
+          "Запас, дБА",
+        ],
+        kind: "header",
+      });
+      const included = new Set(result.network.includedTerminalIds);
+      for (const t of result.network.terminals) {
+        const kindLabel = t.kind === "grille" ? "решётка" : t.kind === "diffuser" ? "диффузор" : t.kind === "equipment" ? "оборудование" : "выпуск";
+        networkRows.push({
+          cells: [
+            `${t.terminalLabel}${included.has(t.sectionId) ? "" : " (не учтён)"}`,
+            kindLabel,
+            t.roomLabel ?? "—",
+            String(t.pathSectionIds.length),
+            formatRu(t.terminalPowerDb[3] ?? 0, 1),
+            formatRu(t.pathAttenuationDb[3] ?? 0, 1),
+            formatRu(t.receiverLpDb[3] ?? 0, 1),
+            formatRu(t.receiverDba, 1),
+            formatRu(t.marginDba, 1),
+          ],
+          kind: "data",
+        });
+      }
+      networkRows.push({
+        cells: [
+          "Суммарно по включённым выпускам",
+          "—",
+          result.network.targetRoomMatched ? "выбранное помещение" : "все выпуски",
+          "—",
+          formatRu(result.network.summedPowerDb[3] ?? 0, 1),
+          "—",
+          formatRu(result.network.summedLpDb[3] ?? 0, 1),
+          formatRu(result.network.summedDba, 1),
+          formatRu(result.network.marginDba, 1),
+        ],
+        kind: "data",
+      });
+
+      networkOctaveRows.push({
+        cells: ["Выпуск / величина, Гц", ...result.bandsHz.map((freq) => String(freq))],
+        kind: "header",
+      });
+      for (const t of result.network.terminals) {
+        networkOctaveRows.push({
+          cells: [`${t.terminalLabel} (L_w, дБ)`, ...t.terminalPowerDb.map((l) => formatRu(l, 1))],
+          kind: "data",
+        });
+      }
+      networkOctaveRows.push({
+        cells: ["Суммарно L_p в помещении, дБ", ...result.network.summedLpDb.map((l) => formatRu(l, 1))],
+        kind: "data",
+      });
+    }
+
+    entries.push({ title, intro, octaveRows, roomRows, networkRows, networkOctaveRows, checksRows, silencerRows });
   }
 
   const assumptions = [
     "Октавный спектр вентилятора восстановлен по паспортному уровню звука по справочной форме (СП 271 не задаёт универсальную форму: п. 6.3.2, таблица 6.1; прил. Б); при наличии октавных уровней источника расчёт уточнить.",
     "Естественное затухание в воздуховодах принято по СП 271.1325800.2016, таблица 7.1 (круглые металлические воздуховоды; d > 1600 мм — по строке 810–1600 мм; прямоугольное сечение и теплоизоляция не учитываются). Распределение снижения шумоглушителя по октавам — справочная форма (прил. В СП 271 даёт таблицы В.1–В.4 для конкретных типоразмеров); уточнить по паспортам.",
-    "Учтено затухание по длине воздуховода, глушителю и дополнительное затухание; шум дросселей, отводов и генерация в решётках не рассчитываются.",
+    "Учтено затухание по длине воздуховода/участков, глушителю и дополнительное затухание; шум дросселей, отводов и генерация в решётках не рассчитываются.",
     "Предельные уровни приняты по СП 51.13330.2011 (с изм. № 1–4), таблица 1, с поправкой −5 дБ для оборудования систем вентиляции и кондиционирования (примечание 3); значения сверены по открытой публикации, перед проектом сверить с официальным изданием. Таблица 5.1 СП 271.1325800.2016 (2016) приведена справочно: её поз. 1 и 19 не совпадают с действующей таблицей 1 СП 51; затухание в прямых воздуховодах — по таблице 7.1 СП 271 (проверено).",
-    "Уровень звука в расчётной точке оценён по сферическому распространению от выпусков; отражения и звукопоглощение помещения не учитываются.",
+    "Уровень звука в расчётной точке оценён по полусферическому распространению от выпусков; при заданной отделке помещения эквивалентная площадь звукопоглощения A = Σ(α_i·S_i) и время реверберации T = 0,161·V/A (формула Сэбина) рассчитываются по октавам, постоянная помещения R учитывается по полосам; иначе отражения учитываются по среднему α или не учитываются.",
+    "Коэффициенты звукопоглощения отделочных материалов — типовые справочные значения (не нормируемые), требуют сверки с паспортами материалов и справочниками; формула Сэбина — справочная методика.",
+    "При расчёте по сети распространение выполняется по участкам от корня к выпускам (решёткам, диффузорам, оборудованию) с затуханием по длине (таблица 7.1 СП 271) и дополнительным затуханием; уровни выпусков и дополнительных источников суммируются энергетически (10·lg Σ 10^(0,1·L)); местные сопротивления, ответвления и генерация в выпусках не рассчитываются.",
   ];
 
   const normatives = [
     "СП 51.13330.2011 (с изм. № 1–4) «Защита от шума» — таблица 1, поз. 1, 4, 5–7, 9, 13, 14, 19, 20, примечания 3–4 (предельные уровни и поправки сверены).",
     "СП 271.1325800.2016 «Системы шумоглушения воздушного отопления, вентиляции и кондиционирования воздуха» — таблица 5.1 (допустимые УЗД систем ОВК с поправкой −5 дБ; справочно), п. 7.2.1, таблица 7.1 (затухание в прямых металлических воздуховодах; проверено), приложение В (таблицы В.1–В.4 — справочно); универсальные формы спектра вентилятора и снижения глушителя по октавам СП 271 не задаёт (таблица 6.1, прил. Б, В) — в расчёте допущения.",
     "СП 60.13330.2020 (с изм. 1–3) — вентиляторы, воздуховоды, требования к шуму в помещениях.",
+    "Акустика помещения (A = ΣαS, T = 0,161·V/A) и распространение шума по сети — расчётная методика; коэффициенты звукопоглощения отделки — справочные значения, требуют сверки (см. отчёт о верификации).",
   ];
 
   return { title: "Акустический расчёт систем вентиляции", entries, assumptions, normatives };

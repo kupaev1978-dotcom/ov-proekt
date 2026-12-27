@@ -693,6 +693,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 .act-print-document { display: none; }
 
+/* Акустика помещения: коэффициенты отделки по октавам */
+.acoustic-cell-input { width: 56px; min-width: 48px; padding: 4px 5px; font-size: 12px; }
+.acoustic-finish-table select { min-width: 170px; font-size: 12px; padding: 4px 6px; }
+.acoustic-finish-table td, .acoustic-finish-table th { padding: 5px 4px; }
+.acoustic-finish-table input { min-width: 48px; }
+
 /* План этажа: подложка и разметка помещений */
 .plan-toolbar {
   display: flex;

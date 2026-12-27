@@ -298,6 +298,18 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
       blocks.push({ kind: "heading", text: entry.title, level: 2 });
       blocks.push({ kind: "list", items: entry.intro });
       blocks.push({ kind: "table", rows: entry.octaveRows });
+      if (entry.roomRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Акустика помещения — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.roomRows });
+      }
+      if (entry.networkRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Распространение шума по сети — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.networkRows });
+      }
+      if (entry.networkOctaveRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Октавные уровни на выпусках сети — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.networkOctaveRows });
+      }
       const spectrum = entrySpectrum(data, entry.title);
       if (spectrum) {
         blocks.push({

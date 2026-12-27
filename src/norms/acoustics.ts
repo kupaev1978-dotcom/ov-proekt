@@ -158,6 +158,9 @@ export const DUCT_ATTENUATION_CLASSES: { maxMm: number; values: number[] }[] = [
   { maxMm: Number.POSITIVE_INFINITY, values: [0.03, 0.03, 0.03, 0.06, 0.06, 0.06, 0.06, 0.06] },
 ];
 
+/** Константа формулы Сэбина T = 0,161·V/A (справочная методика). */
+export const SABINE_CONSTANT = 0.161;
+
 export const ACOUSTICS_DEFAULTS = {
   sourceDba: 78,
   ductLengthM: 12,

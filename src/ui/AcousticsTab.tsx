@@ -3,18 +3,77 @@ import type { CatalogRecord } from "../catalog/schema";
 import {
   calcSystemAcoustics,
   selectSilencers,
+  type AcousticExtraSource,
   type AcousticInput,
+  type AcousticNetworkSection,
   type SilencerCandidate,
   type SilencerCandidateResult,
 } from "../core/acoustics";
+import type { RoomFinishRow } from "../core/roomAcoustics";
 import { formatRu } from "../core/units";
 import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
 import { loadCatalogs } from "../domain/catalogService";
+import { calcNetwork } from "../domain/ductNetwork";
 import { parseSavedSelection, silencerCandidatesFromCatalogs } from "../domain/equipment";
-import { defaultAcousticInput, deleteAcousticsCalc, parseAcousticsCalc, saveAcousticsCalc } from "../domain/acousticsService";
+import { deleteAcousticsCalc, parseAcousticsCalc, saveAcousticsCalc } from "../domain/acousticsService";
+import {
+  buildAcousticNetworkSections,
+  defaultAcousticInput,
+  defaultExtraSource,
+  defaultRoomFinishArea,
+  defaultRoomFinishRow,
+} from "../domain/acousticsData";
 import type { ProjectData } from "../domain/projectService";
-import { NOISE_LIMIT_PRESETS, ACOUSTICS_SOURCE, type NoisePresetId } from "../norms/acoustics";
+import {
+  ACOUSTICS_SOURCE,
+  NOISE_LIMIT_PRESETS,
+  OCTAVE_BANDS_HZ,
+  noisePresetForPurpose,
+  type NoisePresetId,
+} from "../norms/acoustics";
+import {
+  DEFAULT_ROOM_FINISH_ID,
+  ROOM_FINISH_PRESETS,
+  ROOM_FINISHES_SOURCE,
+  estimatedRoomSurfaceM2,
+  getRoomFinishPreset,
+} from "../norms/roomFinishes";
 import NumberField from "./NumberField";
+
+function CellNumberInput({
+  value,
+  onChange,
+  label,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+  label: string;
+}) {
+  const [text, setText] = useState(() => String(value).replace(".", ","));
+  useEffect(() => {
+    const parsed = Number(text.replace(/\s/g, "").replace(",", "."));
+    if (!Number.isFinite(parsed) || Math.abs(parsed - value) > 1e-9) setText(String(value).replace(".", ","));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <input
+      className="acoustic-cell-input"
+      aria-label={label}
+      value={text}
+      inputMode="decimal"
+      onChange={(e) => {
+        const t = e.target.value;
+        setText(t);
+        const n = Number(t.replace(/\s/g, "").replace(",", "."));
+        if (t.trim() !== "" && Number.isFinite(n)) onChange(n);
+      }}
+      onBlur={() => {
+        const n = Number(text.replace(/\s/g, "").replace(",", "."));
+        if (!Number.isFinite(n)) setText(String(value).replace(".", ","));
+      }}
+    />
+  );
+}
 
 export default function AcousticsTab({ data, onChanged }: { data: ProjectData; onChanged: () => Promise<void> }) {
   const [input, setInput] = useState<AcousticInput>(() => defaultAcousticInput());
@@ -59,6 +118,113 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
     setInput((prev) => ({ ...prev, [key]: value }));
     setMessage(null);
     setIssue(null);
+  };
+
+  const applyRoom = (roomId: string) => {
+    if (roomId === "") {
+      setInput((prev) => ({ ...prev, roomId: undefined, roomLabel: undefined }));
+      setMessage(null);
+      setIssue(null);
+      return;
+    }
+    const room = data.rooms.find((r) => r.id === roomId);
+    if (!room) return;
+    const roomVolume = room.areaM2 * Math.max(0.1, room.heightM);
+    setInput((prev) => ({
+      ...prev,
+      roomId: room.id,
+      roomLabel: `${room.number} · ${room.name}`,
+      roomVolumeM3: roomVolume,
+      presetId: noisePresetForPurpose(room.purpose),
+      roomFinishes:
+        prev.roomFinishes && prev.roomFinishes.length > 0
+          ? prev.roomFinishes
+          : [defaultRoomFinishRow(defaultRoomFinishArea(roomVolume), DEFAULT_ROOM_FINISH_ID)],
+    }));
+    setMessage(null);
+    setIssue(null);
+  };
+
+  const applyNetwork = (networkId: string) => {
+    if (networkId === "") {
+      setInput((prev) => ({
+        ...prev,
+        networkId: undefined,
+        networkLabel: undefined,
+        networkSections: undefined,
+      }));
+      setMessage(null);
+      setIssue(null);
+      return;
+    }
+    const network = data.networks.find((n) => n.id === networkId);
+    if (!network) return;
+    const sections: AcousticNetworkSection[] = buildAcousticNetworkSections(network, data.rooms);
+    let flow = 0;
+    try {
+      flow = calcNetwork(network).totalFlowM3h;
+    } catch {
+      flow = 0;
+    }
+    setInput((prev) => ({
+      ...prev,
+      systemCode: network.systemCode || prev.systemCode,
+      networkId: network.id,
+      networkLabel: `${network.systemCode} (${network.systemKind === "supply" ? "приточная" : "вытяжная"})`,
+      networkSections: sections,
+    }));
+    if (flow > 0) setFlowM3h(Math.round(flow));
+    setMessage(null);
+    setIssue(null);
+  };
+
+  const updateFinish = (index: number, patch: Partial<RoomFinishRow>) => {
+    update(
+      "roomFinishes",
+      (input.roomFinishes ?? []).map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    );
+  };
+
+  const addFinish = () => {
+    update("roomFinishes", [...(input.roomFinishes ?? []), defaultRoomFinishRow(0, DEFAULT_ROOM_FINISH_ID)]);
+  };
+
+  const removeFinish = (index: number) => {
+    update(
+      "roomFinishes",
+      (input.roomFinishes ?? []).filter((_row, i) => i !== index),
+    );
+  };
+
+  const applyFinishPreset = (index: number, presetId: string) => {
+    if (presetId === "custom") {
+      updateFinish(index, { presetId: "custom" });
+      return;
+    }
+    const preset = getRoomFinishPreset(presetId);
+    updateFinish(index, {
+      name: preset.label,
+      presetId: preset.id,
+      absorption: preset.absorption.slice(),
+    });
+  };
+
+  const updateExtraSource = (index: number, patch: Partial<AcousticExtraSource>) => {
+    update(
+      "extraSources",
+      (input.extraSources ?? []).map((s, i) => (i === index ? { ...s, ...patch } : s)),
+    );
+  };
+
+  const addExtraSource = () => {
+    update("extraSources", [...(input.extraSources ?? []), defaultExtraSource()]);
+  };
+
+  const removeExtraSource = (index: number) => {
+    update(
+      "extraSources",
+      (input.extraSources ?? []).filter((_s, i) => i !== index),
+    );
   };
 
   const applyFan = (id: string) => {
@@ -204,6 +370,39 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
           </label>
         </div>
         <div className="form-row">
+          <label>
+            Помещение (расчётная точка и отделка)
+            <select value={input.roomId ?? ""} onChange={(e) => applyRoom(e.target.value)}>
+              <option value="">— не выбрано (вручную) —</option>
+              {data.rooms.map((r) => {
+                const floor = data.floors.find((f) => f.id === r.floorId);
+                return (
+                  <option key={r.id} value={r.id}>
+                    эт. {floor?.number ?? "—"} · {r.number} · {r.name}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          <label>
+            Сеть воздуховодов для распространения шума
+            <select value={input.networkId ?? ""} onChange={(e) => applyNetwork(e.target.value)}>
+              <option value="">— без сети (одиночный тракт) —</option>
+              {data.networks.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.systemCode} · {n.systemKind === "supply" ? "приточная" : "вытяжная"} · участков {n.sections.length}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {input.networkLabel && (
+          <p className="muted small">
+            Выбрана сеть: {input.networkLabel}; участков для расчёта: {input.networkSections?.length ?? 0}. Расчёт
+            распространяет октавные уровни по участкам до выпусков (решёток, диффузоров, оборудования) и суммирует их.
+          </p>
+        )}
+        <div className="form-row">
           <NumberField label="Уровень звука вентилятора, дБА" value={input.sourceDba} onChange={(n) => update("sourceDba", n)} />
           <NumberField label="Расход системы, м³/ч" value={flowM3h} onChange={setFlowM3h} />
           <NumberField label="Длина тракта, м" value={input.ductLengthM} onChange={(n) => update("ductLengthM", n)} />
@@ -220,9 +419,9 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
             onChange={(n) => update("roomVolumeM3", n > 0 ? n : undefined)}
           />
           <NumberField
-            label="Среднее звукопоглощение α"
+            label="Среднее звукопоглощение α (если отделка не задана)"
             value={input.meanAbsorption ?? 0.2}
-            hint="Применяется при заданном объёме помещения; площадь поверхностей оценивается как 6·V^(2/3)"
+            hint="Применяется при заданном объёме помещения, если не задана таблица отделки; площадь поверхностей оценивается как 6·V^(2/3)"
             onChange={(n) => update("meanAbsorption", n > 0 && n < 1 ? n : 0.2)}
           />
         </div>
@@ -283,6 +482,159 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
             <button onClick={clearSilencer}>Снять глушитель</button>
           </div>
         )}
+        {(input.roomVolumeM3 ?? 0) > 0 && (
+          <div className="form-section">
+            <h3>Отделка помещения: A и время реверберации T</h3>
+            <p className="muted small">
+              Эквивалентная площадь звукопоглощения A = Σ(α_i·S_i) и время реверберации T = 0,161·V/A по октавным
+              полосам 63…8000 Гц. Коэффициенты звукопоглощения — справочные, требуют сверки: {ROOM_FINISHES_SOURCE}.
+            </p>
+            {(input.roomFinishes ?? []).length > 0 ? (
+              <div className="table-wrap">
+                <table className="table acoustic-finish-table">
+                  <thead>
+                    <tr>
+                      <th>Отделка / материал</th>
+                      <th>S, м²</th>
+                      {OCTAVE_BANDS_HZ.map((freq) => (
+                        <th key={freq}>{freq}</th>
+                      ))}
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(input.roomFinishes ?? []).map((row, idx) => {
+                      const presetValue =
+                        row.presetId && ROOM_FINISH_PRESETS.some((p) => p.id === row.presetId) ? row.presetId : "custom";
+                      return (
+                        <tr key={idx}>
+                          <td className="basis">
+                            <select value={presetValue} onChange={(e) => applyFinishPreset(idx, e.target.value)}>
+                              {ROOM_FINISH_PRESETS.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.label}
+                                </option>
+                              ))}
+                              <option value="custom">Свои коэффициенты</option>
+                            </select>
+                            {presetValue === "custom" && (
+                              <input
+                                value={row.name}
+                                onChange={(e) => updateFinish(idx, { name: e.target.value, presetId: "custom" })}
+                                placeholder="Название отделки"
+                              />
+                            )}
+                          </td>
+                          <td>
+                            <CellNumberInput
+                              value={row.areaM2}
+                              onChange={(n) => updateFinish(idx, { areaM2: Math.max(0, n) })}
+                              label="Площадь отделки, м²"
+                            />
+                          </td>
+                          {OCTAVE_BANDS_HZ.map((freq, band) => (
+                            <td key={freq}>
+                              <CellNumberInput
+                                value={row.absorption[band] ?? 0}
+                                onChange={(n) =>
+                                  updateFinish(idx, {
+                                    presetId: "custom",
+                                    absorption: row.absorption.map((v, i) =>
+                                      i === band ? Math.min(1, Math.max(0, n)) : v,
+                                    ),
+                                  })
+                                }
+                                label={`Коэффициент звукопоглощения ${freq} Гц`}
+                              />
+                            </td>
+                          ))}
+                          <td className="actions">
+                            <button type="button" onClick={() => removeFinish(idx)} title="Удалить строку отделки">
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="muted small">Отделка не задана — используется среднее α из параметров выше.</p>
+            )}
+            <div className="form-row">
+              <button type="button" onClick={addFinish}>
+                Добавить строку отделки
+              </button>
+              <button
+                type="button"
+                disabled={!(input.roomVolumeM3 && input.roomVolumeM3 > 0)}
+                onClick={() =>
+                  update("roomFinishes", [
+                    defaultRoomFinishRow(defaultRoomFinishArea(input.roomVolumeM3 ?? 0), DEFAULT_ROOM_FINISH_ID),
+                  ])
+                }
+              >
+                Заполнить по объёму (6·V^(2/3))
+              </button>
+              <span className="muted small">
+                Оценочная площадь поверхностей: {formatRu(estimatedRoomSurfaceM2(input.roomVolumeM3 ?? 0), 1)} м²
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="form-section">
+          <h3>Дополнительные источники шума</h3>
+          <p className="muted small">
+            Суммируются с основным источником по звуковой мощности (10·lg Σ 10^(0,1·L)); для источников без паспортного
+            октавного спектра применяется справочная форма спектра вентилятора.
+          </p>
+          {(input.extraSources ?? []).length > 0 && (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Источник</th>
+                    <th>Уровень звука, дБА</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {(input.extraSources ?? []).map((src, idx) => (
+                    <tr key={src.id || idx}>
+                      <td className="basis">
+                        <input
+                          value={src.label}
+                          onChange={(e) => updateExtraSource(idx, { label: e.target.value })}
+                          placeholder="Название источника"
+                        />
+                      </td>
+                      <td>
+                        <CellNumberInput
+                          value={src.sourceDba}
+                          onChange={(n) =>
+                            updateExtraSource(idx, { sourceDba: Math.max(0, n), octavePowerDb: undefined })
+                          }
+                          label="Уровень звука дополнительного источника, дБА"
+                        />
+                      </td>
+                      <td className="actions">
+                        <button type="button" onClick={() => removeExtraSource(idx)}>
+                          Удалить
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <button type="button" onClick={addExtraSource}>
+            Добавить источник
+          </button>
+        </div>
+
         <div className="form-row">
           <button className="primary" disabled={!calc.ok} onClick={() => void save()}>
             Сохранить расчёт
@@ -319,7 +671,14 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
               Требуется дополнительное снижение: {formatRu(v.requiredReductionDb, 1)} дБ по октавам /{" "}
               {formatRu(v.requiredReductionDba, 1)} дБА. Предельный уровень: {v.presetLabel}. Модель распространения:{" "}
               {v.spreadingModel === "room" ? "помещение с отражениями" : "свободное поле"}
-              {v.roomConstantM2 !== null ? `, R = ${formatRu(v.roomConstantM2, 1)} м²` : ""}.
+              {v.roomConstantM2 !== null ? `, R(500 Гц) = ${formatRu(v.roomConstantM2, 1)} м²` : ""}
+              {v.roomAcoustics
+                ? `; отделка: S = ${formatRu(v.roomAcoustics.totalSurfaceM2, 1)} м², A(500) = ${formatRu(v.roomAcoustics.equivalentAbsorptionAreaM2[3] ?? 0, 2)} м², T(500) = ${v.roomAcoustics.reverberationTimeSec[3] !== null ? formatRu(v.roomAcoustics.reverberationTimeSec[3] ?? 0, 2) : "—"} с`
+                : ""}
+              {v.network
+                ? `; по сети: выпусков ${v.network.terminals.length}, включено ${v.network.includedTerminalIds.length}, суммарно ${formatRu(v.network.summedDba, 1)} дБА`
+                : ""}
+              .
             </p>
             <ul className="checks">
               {v.checks.map((c) => (
@@ -367,12 +726,135 @@ export default function AcousticsTab({ data, onChanged }: { data: ProjectData; o
             </ul>
           </section>
 
+          {v.roomAcoustics && (
+            <section className="card">
+              <h2>Акустика помещения{input.roomLabel ? `: ${input.roomLabel}` : ""}</h2>
+              <p>
+                Объём помещения: <strong>{formatRu(v.roomAcoustics.volumeM3, 1)} м³</strong> · площадь отделки:{" "}
+                <strong>{formatRu(v.roomAcoustics.totalSurfaceM2, 1)} м²</strong> · A(500 Гц):{" "}
+                <strong>{formatRu(v.roomAcoustics.equivalentAbsorptionAreaM2[3] ?? 0, 2)} м²</strong> · T(500 Гц):{" "}
+                <strong>
+                  {v.roomAcoustics.reverberationTimeSec[3] !== null
+                    ? `${formatRu(v.roomAcoustics.reverberationTimeSec[3] ?? 0, 2)} с`
+                    : "—"}
+                </strong>
+              </p>
+              <p className="muted small">
+                Эквивалентная площадь звукопоглощения A = Σ(α_i·S_i); время реверберации T = 0,161·V/A (формула Сэбина,
+                справочная методика). Коэффициенты звукопоглощения отделки — справочные: {ROOM_FINISHES_SOURCE}.
+              </p>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Гц</th>
+                      <th>A, м²</th>
+                      <th>α средний</th>
+                      <th>T, с</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v.roomAcoustics.bandsHz.map((freq, i) => (
+                      <tr key={freq}>
+                        <td>{freq}</td>
+                        <td>{formatRu(v.roomAcoustics?.equivalentAbsorptionAreaM2[i] ?? 0, 2)}</td>
+                        <td>{formatRu(v.roomAcoustics?.meanAbsorption[i] ?? 0, 3)}</td>
+                        <td>
+                          {v.roomAcoustics?.reverberationTimeSec[i] !== null &&
+                          v.roomAcoustics?.reverberationTimeSec[i] !== undefined
+                            ? formatRu(v.roomAcoustics.reverberationTimeSec[i] ?? 0, 2)
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {v.network && (
+            <section className="card">
+              <h2>Распространение шума по сети{input.networkLabel ? `: ${input.networkLabel}` : ""}</h2>
+              <p>
+                Выпусков в сети: <strong>{v.network.terminals.length}</strong> · включено в расчёт:{" "}
+                <strong>{v.network.includedTerminalIds.length}</strong>
+                {v.network.targetRoomMatched ? " (выбранное помещение)" : ""} · суммарный уровень:{" "}
+                <strong>{formatRu(v.network.summedDba, 1)} дБА</strong> · предел:{" "}
+                <strong>{formatRu(v.network.limitDba, 0)} дБА</strong> · запас:{" "}
+                <strong className={v.network.marginDba >= 0 ? "" : "warn"}>
+                  {formatRu(v.network.marginDba, 1)} дБ
+                </strong>
+              </p>
+              <p className="muted small">
+                Уровни на выпусках получены вычитанием затухания по пути (длина участков — СП 271.1325800.2016, таблица
+                7.1) и суммированием по мощности. Местные сопротивления, ответвления и генерация в решётках не
+                рассчитываются.
+              </p>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Выпуск</th>
+                      <th>Тип</th>
+                      <th>Помещение</th>
+                      <th>Участки пути</th>
+                      <th>L_w вып. (500), дБ</th>
+                      <th>Затухание (500), дБ</th>
+                      <th>L_p (500), дБ</th>
+                      <th>L_A, дБА</th>
+                      <th>Запас, дБА</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v.network.terminals.map((t) => (
+                      <tr key={t.sectionId} className={t.inTargetRoom ? "" : "muted"}>
+                        <td className="basis">{t.terminalLabel}</td>
+                        <td>{t.kind === "grille" ? "решётка" : t.kind === "diffuser" ? "диффузор" : t.kind === "equipment" ? "оборудование" : "выпуск"}</td>
+                        <td>{t.roomLabel ?? "—"}</td>
+                        <td className="basis">{t.pathSectionIds.length}</td>
+                        <td>{formatRu(t.terminalPowerDb[3] ?? 0, 1)}</td>
+                        <td>{formatRu(t.pathAttenuationDb[3] ?? 0, 1)}</td>
+                        <td>{formatRu(t.receiverLpDb[3] ?? 0, 1)}</td>
+                        <td className={t.receiverDba > t.limitDba ? "warn" : ""}>{formatRu(t.receiverDba, 1)}</td>
+                        <td className={(t.marginDba ?? 0) < 0 ? "warn" : ""}>{formatRu(t.marginDba, 1)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <details>
+                <summary>Октавные уровни звуковой мощности на выпусках, дБ</summary>
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Выпуск</th>
+                        {v.network.terminals[0]?.terminalPowerDb.map((_val, i) => <th key={i}>{OCTAVE_BANDS_HZ[i]}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {v.network.terminals.map((t) => (
+                        <tr key={t.sectionId}>
+                          <td className="basis">{t.terminalLabel}</td>
+                          {t.terminalPowerDb.map((level, i) => (
+                            <td key={i}>{formatRu(level, 1)}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </section>
+          )}
+
           <section className="card">
             <h2>Подбор шумоглушителей</h2>
             <p className="muted small">
-              Кандидаты из каталогов шумоглушителей проверяются по акустике, скорости в живом сечении (расход{" "}
-              {formatRu(flowM3h, 0)} м³/ч), номинальному расходу и типоразмеру воздуховода. Значения демо-каталога —
-              синтетические.
+              Кандидаты из каталогов шумоглушителей проверяются по акустике (с учётом отделки помещения и распространения
+              по сети, если они заданы), скорости в живом сечении (расход {formatRu(flowM3h, 0)} м³/ч), номинальному
+              расходу и типоразмеру воздуховода. Значения демо-каталога — синтетические.
             </p>
             {!catalogs ? (
               <p className="muted">Загрузка каталогов…</p>

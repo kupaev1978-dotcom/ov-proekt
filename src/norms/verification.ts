@@ -14,6 +14,12 @@ import {
   SILENCER_SPECTRUM_SHAPE,
   TONAL_NOISE_CORRECTION_DB,
 } from "./acoustics";
+import {
+  ROOM_ACOUSTICS_METHOD_SOURCE,
+  ROOM_ACOUSTICS_SOURCE,
+  ROOM_FINISHES_SOURCE,
+  ROOM_FINISH_PRESETS,
+} from "./roomFinishes";
 import { CLIMATE_CITIES, CLIMATE_DATE } from "./climate";
 import {
   DUCT_FITTINGS,
@@ -1055,6 +1061,51 @@ function buildGroups(): VerificationGroup[] {
         FIRE_VERIFY_DATE,
         `круглые, дБ/м: 75–200 — ${DUCT_ATTENUATION_CLASSES[0]!.values.map((v) => String(v).replace(".", ",")).join("/")}; 210–400 — ${DUCT_ATTENUATION_CLASSES[1]!.values.map((v) => String(v).replace(".", ",")).join("/")}; 410–800 — ${DUCT_ATTENUATION_CLASSES[2]!.values.map((v) => String(v).replace(".", ",")).join("/")}; 810–1600 — ${DUCT_ATTENUATION_CLASSES[3]!.values.map((v) => String(v).replace(".", ",")).join("/")}; при теплоизоляции ×2`,
         "В расчёте приняты значения для круглых металлических воздуховодов (63…8000 Гц); для прямоугольных таблица даёт большие значения на низких частотах; для d > 1600 мм данных нет — принята строка 810–1600 мм (допущение); теплоизоляция не учитывается.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("acoustics"),
+        "acoustics",
+        "Эквивалентная площадь звукопоглощения и время реверберации по отделке (формула Сэбина)",
+        "СП 51.13330.2011; расчётная методика",
+        "2011, изм. 1–4",
+        "справочная методика: A = Σ(α_i·S_i); T = 0,161·V/A",
+        "needs_check",
+        ROOM_ACOUSTICS_METHOD_SOURCE,
+        VERIFY_DATE,
+        "A = Σ(α_i·S_i), м²; T = 0,161·V/A, с",
+        "Формула Сэбина принята для диффузного поля; СП 51 задаёт допустимые уровни шума, но не унифицирует расчёт времени реверберации — методика справочная, требует сверки по проектной методике.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("acoustics"),
+        "acoustics",
+        "Коэффициенты звукопоглощения отделочных материалов (справочная библиотека)",
+        "Справочные данные; СП 51.13330.2011; СП 271.1325800.2016",
+        "—",
+        "коэффициенты звукопоглощения 63…8000 Гц",
+        "needs_check",
+        ROOM_FINISHES_SOURCE,
+        VERIFY_DATE,
+        `${ROOM_FINISH_PRESETS.length} материалов: ${ROOM_FINISH_PRESETS.map((p) => p.label).join(", ")}`,
+        "Значения типовые справочные, не нормируемые; уточнять по паспортам материалов, справочникам и проектной отделке.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("acoustics"),
+        "acoustics",
+        "Распространение шума по сети воздуховодов до решёток и оборудования",
+        "СП 271.1325800.2016; расчётная методика",
+        "2016",
+        "п. 7.2.1, таблица 7.1; суммирование 10·lg Σ10^(0,1·L)",
+        "needs_check",
+        `${SP271_SOURCE}; ${ROOM_ACOUSTICS_SOURCE}`,
+        VERIFY_DATE,
+        "L_w,вып = L_w,ист − ΣΔL_уч; L_Σ = 10·lg Σ 10^(0,1·L_i)",
+        "Затухание по длине участков — по проверенной таблице 7.1 СП 271; местные сопротивления, ответвления, генерация в решётках и суммирование источников — расчётные допущения, требуют сверки.",
       ),
     );
     groups.push(group("acoustics", "Акустика и шумоглушение", items));
