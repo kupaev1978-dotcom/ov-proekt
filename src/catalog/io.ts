@@ -9,6 +9,8 @@ import { CATALOG_VERIFICATION_LABELS, type CatalogVerificationStatus } from "../
 import {
   AHU_SECTION_LABELS,
   CATALOG_KINDS,
+  COIL_KIND_LABELS,
+  COIL_MEDIUM_LABELS,
   CURTAIN_MOUNTING_LABELS,
   CURTAIN_TYPE_LABELS,
   FAN_EXECUTION_LABELS,
@@ -25,6 +27,9 @@ import {
   type CatalogKind,
   type CatalogRecord,
   type ChillerItem,
+  type CoilItem,
+  type CoilKind,
+  type CoilMedium,
   type CurtainItem,
   type CurtainMounting,
   type CurtainType,
@@ -211,6 +216,33 @@ const SILENCER_COLUMNS: ColumnDef[] = [
   { key: "date", label: "Дата" },
 ];
 
+const COILS_COLUMNS: ColumnDef[] = [
+  { key: "model", label: "Модель" },
+  { key: "brand", label: "Бренд" },
+  { key: "name", label: "Наименование" },
+  { key: "coilKind", label: "Вид (нагреватель/охладитель)" },
+  { key: "medium", label: "Среда (водяной/электрический)" },
+  { key: "ratedAirflowM3h", label: "Номинальный расход воздуха, м³/ч" },
+  { key: "airflowMinM3h", label: "Расход воздуха мин, м³/ч" },
+  { key: "airflowMaxM3h", label: "Расход воздуха макс, м³/ч" },
+  { key: "powerKw", label: "Мощность, кВт" },
+  { key: "faceAreaM2", label: "Площадь живого сечения, м²" },
+  { key: "maxFaceVelocityMs", label: "Макс. скорость в сечении, м/с" },
+  { key: "airPressureDropPa", label: "Сопротивление по воздуху, Па" },
+  { key: "waterFlowM3h", label: "Расход теплоносителя, м³/ч" },
+  { key: "waterPressureDropKPa", label: "Сопротивление по теплоносителю, кПа" },
+  { key: "nominalTempHeadK", label: "Номинальный температурный напор, К" },
+  { key: "maxAirTempC", label: "Макс. температура воздуха, °C" },
+  { key: "widthMm", label: "Ширина, мм" },
+  { key: "heightMm", label: "Высота, мм" },
+  { key: "depthMm", label: "Глубина, мм" },
+  { key: "massKg", label: "Масса, кг" },
+  { key: "priceRub", label: "Цена, ₽" },
+  { key: "notes", label: "Примечание" },
+  { key: "source", label: "Источник" },
+  { key: "date", label: "Дата" },
+];
+
 const PUMP_COLUMNS: ColumnDef[] = [
   { key: "model", label: "Модель" },
   { key: "brand", label: "Бренд" },
@@ -383,6 +415,9 @@ export function catalogColumns(kind: CatalogKind): ColumnDef[] {
     case "silencers":
       base = SILENCER_COLUMNS;
       break;
+    case "coils":
+      base = COILS_COLUMNS;
+      break;
     case "pumps":
       base = PUMP_COLUMNS;
       break;
@@ -506,6 +541,22 @@ function parseSilencerShape(v: string | undefined): "round" | "rect" | null {
   if (!s) return null;
   if (s.includes("круг") || s === "round") return "round";
   if (s.includes("прямоуг") || s === "rect") return "rect";
+  return null;
+}
+
+function parseCoilKind(v: string | undefined): CoilKind | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("нагрев") || s.includes("калорифер") || s === "heater") return "heater";
+  if (s.includes("охлад") || s === "cooler") return "cooler";
+  return null;
+}
+
+function parseCoilMedium(v: string | undefined): CoilMedium | null {
+  const s = norm(v ?? "");
+  if (!s) return null;
+  if (s.includes("электр") || s === "electric") return "electric";
+  if (s.includes("вод") || s === "water") return "water";
   return null;
 }
 
@@ -796,6 +847,27 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem, catalog?: Ca
         noiseReductionDba: numOut(item.noiseReductionDba),
         insertionLossDb: serializeNumberList(item.insertionLossDb),
         maxVelocityMs: numOut(item.maxVelocityMs),
+      };
+    case "coil":
+      return {
+        ...base,
+        coilKind: COIL_KIND_LABELS[item.coilKind],
+        medium: COIL_MEDIUM_LABELS[item.medium],
+        ratedAirflowM3h: numOut(item.ratedAirflowM3h),
+        airflowMinM3h: numOut(item.airflowMinM3h),
+        airflowMaxM3h: numOut(item.airflowMaxM3h),
+        powerKw: numOut(item.powerKw),
+        faceAreaM2: numOut(item.faceAreaM2),
+        maxFaceVelocityMs: numOut(item.maxFaceVelocityMs),
+        airPressureDropPa: numOut(item.airPressureDropPa),
+        waterFlowM3h: numOut(item.waterFlowM3h),
+        waterPressureDropKPa: numOut(item.waterPressureDropKPa),
+        nominalTempHeadK: numOut(item.nominalTempHeadK),
+        maxAirTempC: numOut(item.maxAirTempC),
+        widthMm: numOut(item.widthMm),
+        heightMm: numOut(item.heightMm),
+        depthMm: numOut(item.depthMm),
+        massKg: numOut(item.massKg),
       };
     case "pump":
       return {
@@ -1190,6 +1262,71 @@ function buildSilencerFromRecord(rec: Record<string, string>, defaults: BuildDef
   };
 }
 
+function buildCoilFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): CoilItem | null {
+  const common = commonFromRecord(rec, defaults);
+  if (!common.model) {
+    issues.push(`${label}: не указана модель — строка пропущена.`);
+    return null;
+  }
+  const coilKind = parseCoilKind(rec.coilKind);
+  if (!coilKind) {
+    issues.push(`${label} (${common.model}): не указан или неизвестен вид (нагреватель/охладитель) — строка пропущена.`);
+    return null;
+  }
+  const medium = parseCoilMedium(rec.medium);
+  if (!medium) {
+    issues.push(`${label} (${common.model}): не указана или неизвестна среда (водяной/электрический) — строка пропущена.`);
+    return null;
+  }
+  const rated = parseNum(rec.ratedAirflowM3h);
+  const power = parseNum(rec.powerKw);
+  const faceArea = parseNum(rec.faceAreaM2);
+  const maxVelocity = parseNum(rec.maxFaceVelocityMs);
+  const airDp = parseNum(rec.airPressureDropPa);
+  if (
+    rated === null || rated <= 0 ||
+    power === null || power <= 0 ||
+    faceArea === null || faceArea <= 0 ||
+    maxVelocity === null || maxVelocity <= 0 ||
+    airDp === null || airDp < 0
+  ) {
+    issues.push(`${label} (${common.model}): нужны номинальный расход воздуха, мощность, площадь живого сечения, допустимая скорость и сопротивление по воздуху — строка пропущена.`);
+    return null;
+  }
+  const flowMinRaw = parseNum(rec.airflowMinM3h);
+  const flowMaxRaw = parseNum(rec.airflowMaxM3h);
+  const flowMin = flowMinRaw !== null && flowMinRaw >= 0 ? flowMinRaw : Math.round(rated * 0.5);
+  const flowMax = flowMaxRaw !== null && flowMaxRaw > 0 ? flowMaxRaw : Math.round(rated * 1.25);
+  if (flowMax < flowMin) {
+    issues.push(`${label} (${common.model}): максимальный расход воздуха меньше минимального — строка пропущена.`);
+    return null;
+  }
+  const waterFlow = parseNum(rec.waterFlowM3h);
+  const waterDp = parseNum(rec.waterPressureDropKPa);
+  return {
+    id: newId(),
+    kind: "coil",
+    ...common,
+    coilKind,
+    medium,
+    ratedAirflowM3h: rated,
+    airflowMinM3h: flowMin,
+    airflowMaxM3h: flowMax,
+    powerKw: power,
+    faceAreaM2: faceArea,
+    maxFaceVelocityMs: maxVelocity,
+    airPressureDropPa: airDp,
+    waterFlowM3h: waterFlow !== null && waterFlow > 0 ? waterFlow : undefined,
+    waterPressureDropKPa: waterDp !== null && waterDp >= 0 ? waterDp : undefined,
+    nominalTempHeadK: parseNum(rec.nominalTempHeadK) ?? undefined,
+    maxAirTempC: parseNum(rec.maxAirTempC) ?? undefined,
+    widthMm: parseNum(rec.widthMm) ?? undefined,
+    heightMm: parseNum(rec.heightMm) ?? undefined,
+    depthMm: parseNum(rec.depthMm) ?? undefined,
+    massKg: parseNum(rec.massKg) ?? undefined,
+  };
+}
+
 function buildPumpFromRecord(rec: Record<string, string>, defaults: BuildDefaults, label: string, issues: string[]): PumpItem | null {
   const common = commonFromRecord(rec, defaults);
   if (!common.model) {
@@ -1459,6 +1596,8 @@ function buildItemFromRecord(
       return buildFilterFromRecord(rec, defaults, label, issues);
     case "silencers":
       return buildSilencerFromRecord(rec, defaults, label, issues);
+    case "coils":
+      return buildCoilFromRecord(rec, defaults, label, issues);
     case "pumps":
       return buildPumpFromRecord(rec, defaults, label, issues);
     case "splits":

@@ -111,6 +111,7 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
     data.rooms,
     data.climate,
     resolveAirHandling(data.project),
+    data.selections,
   );
   const networkReport = buildNetworkReport(data.project.name, data.networks, data.rooms);
   const equipmentReport = buildEquipmentReport(data.selections);

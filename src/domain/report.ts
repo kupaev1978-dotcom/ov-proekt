@@ -18,6 +18,8 @@ import {
 } from "./airTreatment";
 import { calcNetwork } from "./ductNetwork";
 import { parseSavedSelection } from "./equipment";
+import { parseSavedCoilSelection } from "./coilData";
+import { COIL_KIND_LABELS, COIL_MEDIUM_LABELS } from "../catalog/schema";
 import { parseSmokeCalc } from "./smokeData";
 import { parsePressCalc } from "./pressurizationData";
 import { parseAcousticsCalc } from "./acousticsData";
@@ -301,6 +303,7 @@ export function buildAirTreatmentReport(
   rooms: RoomRow[],
   climate: ClimateParams,
   settings: AirHandlingSettings,
+  selections: SelectionRow[] = [],
 ): AirTreatmentReport {
   const intro = [
     `Объект: ${projectName}`,
@@ -365,12 +368,83 @@ export function buildAirTreatmentReport(
     tables.push({ title: AIR_PERIOD_LABELS[period], rows });
   }
 
+  const coilRows: ReportRow[] = [
+    {
+      cells: [
+        "Помещение",
+        "Вид",
+        "Среда",
+        "Мощность требуемая, кВт",
+        "Мощность каталога, кВт",
+        "Расход воздуха, м³/ч",
+        "Скорость в сечении, м/с",
+        "Δp по воздуху, Па",
+        "Расход теплоносителя, м³/ч",
+        "Δp по теплоносителю, кПа",
+        "Модель",
+        "Производитель, каталог, источник",
+        "Определяющий период и параметры воздуха",
+        "Статус",
+      ],
+      kind: "header",
+    },
+  ];
+  let heaterCount = 0;
+  let coolerCount = 0;
+  for (const row of selections) {
+    const coil = parseSavedCoilSelection(row);
+    if (!coil) continue;
+    if (coil.kind === "heater") heaterCount++;
+    else coolerCount++;
+    const item = coil.selected.item;
+    const airText =
+      coil.input.airInletTC !== undefined && coil.input.airOutletTC !== undefined
+        ? `${coil.input.governingPeriod ?? "—"}: ${formatRu(coil.input.airInletTC, 1)} → ${formatRu(coil.input.airOutletTC, 1)} °C`
+        : coil.input.governingPeriod ?? "—";
+    const status = coil.selected.ok
+      ? "подобран"
+      : `не проходит проверки${coil.selected.issues.length > 0 ? `: ${coil.selected.issues.join(" ")}` : ""}`;
+    coilRows.push({
+      cells: [
+        coil.roomLabel,
+        COIL_KIND_LABELS[coil.kind],
+        COIL_MEDIUM_LABELS[item.medium],
+        formatRu(coil.input.requiredPowerKw, 2),
+        formatRu(item.powerKw, 2),
+        formatRu(coil.selected.requiredAirflowM3h, 0),
+        coil.selected.faceVelocityMs !== null ? formatRu(coil.selected.faceVelocityMs, 2) : "—",
+        coil.selected.airPressureDropPa !== null ? formatRu(coil.selected.airPressureDropPa, 1) : "—",
+        item.medium === "water" && coil.selected.requiredWaterFlowM3h !== null
+          ? formatRu(coil.selected.requiredWaterFlowM3h, 3)
+          : "—",
+        coil.selected.waterPressureDropKPa !== null ? formatRu(coil.selected.waterPressureDropKPa, 1) : "—",
+        `${item.model} (${catalogManufacturer(item)})`,
+        catalogSourceText(item),
+        airText,
+        status,
+      ],
+      kind: "data",
+    });
+  }
+  const coilCount = heaterCount + coolerCount;
+  if (coilCount > 0) {
+    tables.push({ title: "Подбор калориферов и охладителей", rows: coilRows });
+    intro.push(
+      `Сохранённых подборов калориферов и охладителей: ${coilCount} (нагревателей — ${heaterCount}, охладителей — ${coolerCount}).`,
+    );
+  }
+
   const assumptions = [
     "Расчёт обработки воздуха выполнен по стационарным параметрам для холодного и тёплого периодов; переходный период — на экране приложения (принято +8 °C и φ = 70 %).",
     "Температура приточного воздуха: холодный период — равна температуре помещения, тёплый период — ниже температуры помещения на 5 К; влагосодержание притока — из влажного баланса помещения при санитарной норме влажности.",
     "Плотность воздуха принята 1,2 кг/м³; для нагревателей принят теплоноситель 95/70 °C, для охладителей — холодная вода 7/12 °C (справочно, проверить по проекту).",
     "Расчёт является проектной оценкой и не заменяет подбор установки по каталогу производителя.",
   ];
+  if (coilCount > 0) {
+    assumptions.push(
+      "Подбор калориферов и охладителей выполнен по каталогам: проверены мощность, расход воздуха, скорость в живом сечении, гидравлическое сопротивление по воздуху, расход и сопротивление по теплоносителю. Сопротивления пересчитаны квадратично от номинального расхода; для электрических нагревателей теплоноситель не учитывается.",
+    );
+  }
 
   const normatives = [
     "СП 60.13330.2020 (с изм. 1–3) «Отопление, вентиляция и кондиционирование воздуха» — обработка воздуха, рециркуляция, минимальная подача наружного воздуха.",

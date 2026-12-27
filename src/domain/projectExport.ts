@@ -5,12 +5,15 @@
 
 import { ENGINE_VERSION } from "../core/result";
 import { formatRu } from "../core/units";
+import { COIL_KIND_LABELS, COIL_MEDIUM_LABELS } from "../catalog/schema";
+import { catalogManufacturer, catalogSourceText } from "../core/catalogRef";
 import type { DocBlock } from "../io/docx";
 import type { XlsxSheet } from "../io/xlsxWrite";
 import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
 import { purposeLabel } from "../norms/purposes";
 import { calcNetwork } from "./ductNetwork";
+import { parseSavedCoilSelection } from "./coilData";
 import { parseAcousticsCalc } from "./acousticsData";
 import { resolveDocForm } from "./docForm";
 import { isReportSectionSelected, resolveReportSections, type ReportSectionId } from "./reportSections";
@@ -740,6 +743,58 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
 
   // 8д. Энергоэффективность
   if (hasSection("energy")) sheets.push(buildEnergyEfficiencySheet(data));
+
+  // 8е. Подобранные калориферы и охладители
+  if (hasSection("airTreatment")) {
+    const coilRows: Cell[][] = [
+      [
+        "Помещение",
+        "Вид",
+        "Среда",
+        "Требуемая мощность, кВт",
+        "Мощность каталога, кВт",
+        "Расход воздуха, м³/ч",
+        "Скорость в сечении, м/с",
+        "Δp по воздуху, Па",
+        "Расход теплоносителя, м³/ч",
+        "Δp по теплоносителю, кПа",
+        "Модель",
+        "Производитель, каталог, источник",
+        "Определяющий период и параметры воздуха",
+        "Статус",
+      ],
+    ];
+    let coilCount = 0;
+    for (const row of data.selections) {
+      const coil = parseSavedCoilSelection(row);
+      if (!coil) continue;
+      coilCount++;
+      const item = coil.selected.item;
+      const airText =
+        coil.input.airInletTC !== undefined && coil.input.airOutletTC !== undefined
+          ? `${coil.input.governingPeriod ?? "—"}: ${formatRu(coil.input.airInletTC, 1)} → ${formatRu(coil.input.airOutletTC, 1)} °C`
+          : coil.input.governingPeriod ?? "—";
+      coilRows.push([
+        coil.roomLabel,
+        COIL_KIND_LABELS[coil.kind],
+        COIL_MEDIUM_LABELS[item.medium],
+        num(coil.input.requiredPowerKw, 2),
+        num(item.powerKw, 2),
+        num(coil.selected.requiredAirflowM3h, 0),
+        coil.selected.faceVelocityMs !== null ? num(coil.selected.faceVelocityMs, 2) : "—",
+        coil.selected.airPressureDropPa !== null ? num(coil.selected.airPressureDropPa, 1) : "—",
+        item.medium === "water" && coil.selected.requiredWaterFlowM3h !== null
+          ? num(coil.selected.requiredWaterFlowM3h, 3)
+          : "—",
+        coil.selected.waterPressureDropKPa !== null ? num(coil.selected.waterPressureDropKPa, 1) : "—",
+        `${item.model} (${catalogManufacturer(item)})`,
+        catalogSourceText(item),
+        airText,
+        coil.selected.ok ? "подобран" : `не проходит проверки${coil.selected.issues.length > 0 ? `: ${coil.selected.issues.join(" ")}` : ""}`,
+      ]);
+    }
+    if (coilCount > 0) sheets.push({ name: "Калориферы и охладители", rows: coilRows });
+  }
 
   // 9. Спецификация и ВОР
   const spec = buildSpecification(data);

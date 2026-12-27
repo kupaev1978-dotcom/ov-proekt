@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CATALOG_KINDS,
   CATALOG_KIND_LABELS,
+  COIL_KIND_LABELS,
+  COIL_MEDIUM_LABELS,
   CURTAIN_MOUNTING_LABELS,
   CURTAIN_TYPE_LABELS,
   FAN_EXECUTION_LABELS,
@@ -154,6 +156,24 @@ function itemSpecs(item: CatalogItem): string {
         `Lном ${optRu(item.ratedFlowM3h, 0, "м³/ч")}`,
         `Δp ${optRu(item.pressureDropPa, 0, "Па")}`,
         item.noiseReductionDba !== undefined ? `−${formatRu(item.noiseReductionDba, 0)} дБА` : "снижение шума: нет данных",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "coil":
+      return [
+        `${COIL_KIND_LABELS[item.coilKind]} · ${COIL_MEDIUM_LABELS[item.medium]}`,
+        `Q ${formatRu(item.powerKw, 2)} кВт`,
+        `Lном ${formatRu(item.ratedAirflowM3h, 0)} м³/ч`,
+        `диапазон ${formatRu(item.airflowMinM3h, 0)}…${formatRu(item.airflowMaxM3h, 0)} м³/ч`,
+        `F ${formatRu(item.faceAreaM2, 3)} м²`,
+        `v ≤ ${formatRu(item.maxFaceVelocityMs, 1)} м/с`,
+        `Δp возд. ${formatRu(item.airPressureDropPa, 0)} Па`,
+        item.medium === "water" && item.waterFlowM3h !== undefined
+          ? `теплоноситель ${formatRu(item.waterFlowM3h, 2)} м³/ч`
+          : "",
+        item.medium === "water" && item.waterPressureDropKPa !== undefined
+          ? `Δp т/н ${formatRu(item.waterPressureDropKPa, 1)} кПа`
+          : "",
       ]
         .filter(Boolean)
         .join(" · ");

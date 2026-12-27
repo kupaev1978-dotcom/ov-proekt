@@ -10,6 +10,7 @@ import type {
   FanItem,
   GrilleItem,
   ChillerItem,
+  CoilItem,
   CurtainItem,
   FanCoilItem,
   PumpItem,
@@ -30,6 +31,7 @@ import type {
   GrilleCandidate,
   GrilleCandidateResult,
 } from "../core/equipmentSelection";
+import type { CoilCandidate } from "../core/coilSelection";
 import type {
   ChillerCandidate,
   CurtainCandidate,
@@ -271,6 +273,48 @@ export function grilleCandidatesFromCatalogs(catalogs: CatalogRecord[]): GrilleC
         throwM: item.throwM,
         material: item.material,
         priceRub: item.priceRub,
+        source: item.source,
+        date: item.date,
+        demo: item.demo,
+        ...itemSourceMeta(item, cat),
+        catalogName: cat.name,
+        catalogRef: catalogRefOf(cat),
+      });
+    }
+  }
+  return out;
+}
+
+export function coilCandidatesFromCatalogs(catalogs: CatalogRecord[]): CoilCandidate[] {
+  const out: CoilCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "coils") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "coil") continue;
+      const item = raw as CoilItem;
+      const dims = [item.widthMm, item.heightMm, item.depthMm];
+      out.push({
+        id: item.id,
+        brand: item.brand,
+        model: item.model,
+        name: item.name,
+        coilKind: item.coilKind,
+        medium: item.medium,
+        ratedAirflowM3h: item.ratedAirflowM3h,
+        airflowMinM3h: item.airflowMinM3h,
+        airflowMaxM3h: item.airflowMaxM3h,
+        powerKw: item.powerKw,
+        faceAreaM2: item.faceAreaM2,
+        maxFaceVelocityMs: item.maxFaceVelocityMs,
+        airPressureDropPa: item.airPressureDropPa,
+        waterFlowM3h: item.waterFlowM3h,
+        waterPressureDropKPa: item.waterPressureDropKPa,
+        nominalTempHeadK: item.nominalTempHeadK,
+        maxAirTempC: item.maxAirTempC,
+        dimensions: dims.every((v) => v !== undefined) ? `${item.widthMm}×${item.heightMm}×${item.depthMm} мм` : undefined,
+        massKg: item.massKg,
+        priceRub: item.priceRub,
+        notes: item.notes,
         source: item.source,
         date: item.date,
         demo: item.demo,

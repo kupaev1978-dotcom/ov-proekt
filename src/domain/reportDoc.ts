@@ -61,7 +61,13 @@ export function buildProjectDocBlocks(
 
   const air = buildAirExchangeReport(data.project.name, data.summary, data.floors);
   const loads = buildLoadsReport(data.project.name, data.summary, data.climate);
-  const airTreatment = buildAirTreatmentReport(data.project.name, data.rooms, data.climate, resolveAirHandling(data.project));
+  const airTreatment = buildAirTreatmentReport(
+    data.project.name,
+    data.rooms,
+    data.climate,
+    resolveAirHandling(data.project),
+    data.selections,
+  );
   const networkReport = buildNetworkReport(data.project.name, data.networks, data.rooms);
   const equipmentReport = buildEquipmentReport(data.selections);
   const smokeReport = buildSmokeReport(data.smokeCalcs);

@@ -10,6 +10,7 @@ import type { ProjectData } from "./projectService";
 import { calcNetwork } from "./ductNetwork";
 import { ductSteelThicknessMm } from "../norms/ducts";
 import { parseSavedSelection } from "./equipment";
+import { parseSavedCoilSelection } from "./coilData";
 import { parseHvacSelection } from "./hvacData";
 import { parseSmokeCalc } from "./smokeData";
 import { parsePressCalc } from "./pressurizationData";
@@ -81,6 +82,39 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
 
   // Оборудование из подборов (фазы 4–5)
   for (const row of data.selections) {
+    const coil = parseSavedCoilSelection(row);
+    if (coil) {
+      const item = coil.selected.item;
+      const category = coil.kind === "heater" ? "Калориферы и нагреватели" : "Охладители";
+      const name =
+        coil.kind === "heater"
+          ? item.medium === "electric"
+            ? "Нагреватель электрический"
+            : "Калорифер водяной"
+          : item.medium === "electric"
+            ? "Охладитель электрический"
+            : "Охладитель водяной";
+      const details = [
+        `требуемая мощность ${formatRu(coil.input.requiredPowerKw, 2)} кВт`,
+        `мощность каталога ${formatRu(item.powerKw, 2)} кВт`,
+        coil.selected.faceVelocityMs !== null ? `v = ${formatRu(coil.selected.faceVelocityMs, 2)} м/с` : "",
+        coil.selected.airPressureDropPa !== null ? `Δp возд. ${formatRu(coil.selected.airPressureDropPa, 1)} Па` : "",
+        item.medium === "water" && coil.selected.requiredWaterFlowM3h !== null
+          ? `теплоноситель ${formatRu(coil.selected.requiredWaterFlowM3h, 3)} м³/ч`
+          : "",
+        coil.selected.waterPressureDropKPa !== null ? `Δp теплоносителя ${formatRu(coil.selected.waterPressureDropKPa, 1)} кПа` : "",
+      ].filter(Boolean);
+      addItem(
+        category,
+        name,
+        `${item.model} (${catalogManufacturer(item)})`,
+        "шт.",
+        1,
+        `${catalogSourceText(item)} / ${coil.roomLabel}${details.length > 0 ? ` · ${details.join("; ")}` : ""}`,
+        item.massKg,
+      );
+      continue;
+    }
     if (row.kind === "fan" || row.kind === "ahu" || row.kind === "grille") {
       const parsed = parseSavedSelection(row);
       if (!parsed) continue;
@@ -343,6 +377,8 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     "Вентиляторы",
     "Вентиляторы дымоудаления",
     "Вентиляторы подпора",
+    "Калориферы и нагреватели",
+    "Охладители",
     "Центральные установки",
     "Кондиционеры",
     "VRF/VRV (наружные блоки)",

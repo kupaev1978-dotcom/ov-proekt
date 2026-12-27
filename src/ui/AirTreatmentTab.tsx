@@ -1,6 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AirPeriod, AirScheme, HumidificationMode, RecoveryMode, AirTreatmentResult } from "../core/airHandling";
+import type { CatalogRecord } from "../catalog/schema";
 import { formatRu } from "../core/units";
+import { loadCatalogs } from "../domain/catalogService";
 import type { ProjectData } from "../domain/projectService";
 import { updateProjectAirHandling } from "../domain/projectService";
 import {
@@ -14,6 +16,7 @@ import {
   resolveAirHandling,
 } from "../domain/airTreatment";
 import IDChart, { type IDChartPoint } from "./IDChart";
+import AirCoilPicker from "./AirCoilPicker";
 
 function parseNum(value: string, fallback: number): number {
   const n = Number(value.replace(/\s/g, "").replace(",", "."));
@@ -56,6 +59,20 @@ export default function AirTreatmentTab({
   const roomId = candidates.some((c) => c.room.id === roomIdState) ? roomIdState : candidates[0]?.room.id ?? "";
   const [period, setPeriod] = useState<AirPeriod>("warm");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [catalogs, setCatalogs] = useState<CatalogRecord[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void loadCatalogs()
+      .then((list) => {
+        if (alive) setCatalogs(list);
+      })
+      .catch(() => {
+        if (alive) setCatalogs([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const settings = useMemo(
     () => ({
@@ -358,6 +375,15 @@ export default function AirTreatmentTab({
             </table>
           </div>
         </section>
+      )}
+      {current && results && (
+        <AirCoilPicker
+          data={data}
+          onChanged={onChanged}
+          room={current.room}
+          results={results}
+          catalogs={catalogs}
+        />
       )}
     </>
   );

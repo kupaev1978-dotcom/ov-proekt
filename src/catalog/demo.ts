@@ -10,6 +10,7 @@ import type {
   AhuSectionSpec,
   CatalogRecord,
   ChillerItem,
+  CoilItem,
   CurtainItem,
   FanCoilItem,
   FanCurvePoint,
@@ -1137,6 +1138,101 @@ function buildPumps(): PumpItem[] {
   }));
 }
 
+function buildCoils(): CoilItem[] {
+  const items: CoilItem[] = [];
+  const flows = [1000, 2500, 5000, 10000, 20000];
+  let n = 0;
+  const add = (
+    spec: Omit<
+      CoilItem,
+      "id" | "kind" | "brand" | "source" | "date" | "demo" | "name" | "notes" | "manufacturer" | "verificationStatus"
+    > & { name: string },
+  ) => {
+    items.push({
+      ...spec,
+      id: `demo-coil-${++n}`,
+      kind: "coil",
+      brand: BRAND,
+      source: DEMO_SOURCE,
+      date: DEMO_DATE,
+      demo: true,
+      notes: "Демонстрационная позиция: характеристики синтетические, не каталог производителя; теплоноситель 95/70 °C, холодоноситель 7/12 °C.",
+    });
+  };
+  flows.forEach((flow, index) => {
+    const faceAreaM2 = krub(flow / 3600 / 2.0, 3);
+    const heaterPowerKw = [16, 40, 80, 160, 320][index]!;
+    const heaterWaterFlow = krub((heaterPowerKw / (4.186 * 25)) * 3.6, 3);
+    add({
+      coilKind: "heater",
+      medium: "water",
+      model: `ДЕМО-КВ-${flow}`,
+      name: `Калорифер водяной ДЕМО-КВ-${flow}`,
+      ratedAirflowM3h: flow,
+      airflowMinM3h: Math.round(flow * 0.5),
+      airflowMaxM3h: Math.round(flow * 1.25),
+      powerKw: heaterPowerKw,
+      faceAreaM2,
+      maxFaceVelocityMs: 2.5,
+      airPressureDropPa: Math.round(70 + flow * 0.002),
+      waterFlowM3h: heaterWaterFlow,
+      waterPressureDropKPa: Math.round(18 + heaterPowerKw * 0.12),
+      nominalTempHeadK: 25,
+      maxAirTempC: 120,
+      widthMm: Math.round(Math.sqrt(faceAreaM2 * 1.2) * 1000),
+      heightMm: Math.round(Math.sqrt(faceAreaM2 / 1.2) * 1000),
+      depthMm: 220 + index * 30,
+      massKg: Math.round(35 + heaterPowerKw * 0.8),
+      priceRub: Math.round(38000 + heaterPowerKw * 2200),
+    });
+    add({
+      coilKind: "heater",
+      medium: "electric",
+      model: `ДЕМО-КЭ-${flow}`,
+      name: `Нагреватель электрический ДЕМО-КЭ-${flow}`,
+      ratedAirflowM3h: flow,
+      airflowMinM3h: Math.round(flow * 0.5),
+      airflowMaxM3h: Math.round(flow * 1.25),
+      powerKw: heaterPowerKw,
+      faceAreaM2,
+      maxFaceVelocityMs: 2.5,
+      airPressureDropPa: Math.round(28 + flow * 0.001),
+      nominalTempHeadK: 25,
+      maxAirTempC: 100,
+      widthMm: Math.round(Math.sqrt(faceAreaM2 * 1.2) * 1000),
+      heightMm: Math.round(Math.sqrt(faceAreaM2 / 1.2) * 1000),
+      depthMm: 160 + index * 20,
+      massKg: Math.round(18 + heaterPowerKw * 0.35),
+      priceRub: Math.round(24000 + heaterPowerKw * 1400),
+    });
+    const coolerPowerKw = [15, 38, 75, 150, 300][index]!;
+    const coolerWaterFlow = krub((coolerPowerKw / (4.186 * 5)) * 3.6, 3);
+    add({
+      coilKind: "cooler",
+      medium: "water",
+      model: `ДЕМО-ОХ-${flow}`,
+      name: `Охладитель водяной ДЕМО-ОХ-${flow}`,
+      ratedAirflowM3h: flow,
+      airflowMinM3h: Math.round(flow * 0.5),
+      airflowMaxM3h: Math.round(flow * 1.25),
+      powerKw: coolerPowerKw,
+      faceAreaM2,
+      maxFaceVelocityMs: 2.5,
+      airPressureDropPa: Math.round(105 + flow * 0.003),
+      waterFlowM3h: coolerWaterFlow,
+      waterPressureDropKPa: Math.round(24 + coolerPowerKw * 0.14),
+      nominalTempHeadK: 8,
+      maxAirTempC: 60,
+      widthMm: Math.round(Math.sqrt(faceAreaM2 * 1.2) * 1000),
+      heightMm: Math.round(Math.sqrt(faceAreaM2 / 1.2) * 1000),
+      depthMm: 240 + index * 35,
+      massKg: Math.round(32 + coolerPowerKw * 0.7),
+      priceRub: Math.round(41000 + coolerPowerKw * 2400),
+    });
+  });
+  return items;
+}
+
 function enrichDemoCatalog(cat: CatalogRecord): CatalogRecord {
   const withExtras = cat.items.map((item) => {
     if (item.kind === "fan" && !item.soundPowerByOctaveDb) {
@@ -1192,6 +1288,7 @@ export function buildDemoCatalogs(): CatalogRecord[] {
     mk("demo-valves", "Демонстрационный каталог клапанов и арматуры", "valves", buildValves(), "1.0"),
     mk("demo-filters", "Демонстрационный каталог фильтров", "filters", buildFilters(), "1.0"),
     mk("demo-silencers", "Демонстрационный каталог шумоглушителей", "silencers", buildSilencers(), "1.0"),
+    mk("demo-coils", "Демонстрационный каталог калориферов и охладителей", "coils", buildCoils(), "1.0"),
     mk("demo-pumps", "Демонстрационный каталог насосов", "pumps", buildPumps(), "1.0"),
     mk("demo-splits", "Демонстрационный каталог кондиционеров", "splits", buildSplits(), "1.0"),
     mk("demo-vrf", "Демонстрационный каталог VRF/VRV", "vrf", buildVrf(), "1.0"),

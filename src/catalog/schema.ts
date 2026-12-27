@@ -16,6 +16,7 @@ export type CatalogKind =
   | "valves"
   | "filters"
   | "silencers"
+  | "coils"
   | "pumps"
   | "splits"
   | "vrf"
@@ -30,6 +31,7 @@ export const CATALOG_KIND_LABELS: Record<CatalogKind, string> = {
   valves: "Клапаны и арматура",
   filters: "Фильтры",
   silencers: "Шумоглушители",
+  coils: "Калориферы и охладители",
   pumps: "Насосы",
   splits: "Кондиционеры (сплит, мультисплит, прецизионные)",
   vrf: "VRF/VRV — блоки",
@@ -45,6 +47,7 @@ export const CATALOG_KINDS: CatalogKind[] = [
   "valves",
   "filters",
   "silencers",
+  "coils",
   "pumps",
   "splits",
   "vrf",
@@ -271,6 +274,52 @@ export interface SilencerItem extends CatalogBaseItem {
   maxVelocityMs?: number;
 }
 
+// --- Калориферы и охладители ---------------------------------------------------
+
+export type CoilKind = "heater" | "cooler";
+export type CoilMedium = "water" | "electric";
+
+export const COIL_KIND_LABELS: Record<CoilKind, string> = {
+  heater: "Нагреватель",
+  cooler: "Охладитель",
+};
+
+export const COIL_MEDIUM_LABELS: Record<CoilMedium, string> = {
+  water: "Водяной",
+  electric: "Электрический",
+};
+
+export interface CoilItem extends CatalogBaseItem {
+  kind: "coil";
+  coilKind: CoilKind;
+  medium: CoilMedium;
+  /** Номинальный расход воздуха, м³/ч. */
+  ratedAirflowM3h: number;
+  /** Рабочий диапазон расхода воздуха, м³/ч. */
+  airflowMinM3h: number;
+  airflowMaxM3h: number;
+  /** Номинальная тепловая/холодная мощность, кВт. */
+  powerKw: number;
+  /** Площадь живого (фронтального) сечения, м². */
+  faceAreaM2: number;
+  /** Допустимая скорость воздуха в живом сечении, м/с. */
+  maxFaceVelocityMs: number;
+  /** Сопротивление по воздуху при номинальном расходе, Па. */
+  airPressureDropPa: number;
+  /** Номинальный расход теплоносителя/холодоносителя, м³/ч (для водяных аппаратов). */
+  waterFlowM3h?: number;
+  /** Сопротивление по теплоносителю при номинальном расходе, кПа (для водяных аппаратов). */
+  waterPressureDropKPa?: number;
+  /** Номинальный температурный напор, К (справочно). */
+  nominalTempHeadK?: number;
+  /** Максимальная температура воздуха на выходе, °C. */
+  maxAirTempC?: number;
+  widthMm?: number;
+  heightMm?: number;
+  depthMm?: number;
+  massKg?: number;
+}
+
 // --- Насосы ------------------------------------------------------------------
 
 export type PumpType = "circulation" | "in-line" | "console";
@@ -444,7 +493,7 @@ export interface CurtainItem extends CatalogBaseItem {
   voltageV?: number;
 }
 
-export type CatalogItem = FanItem | AhuItem | GrilleItem | ValveItem | FilterItem | SilencerItem | PumpItem | SplitItem | VrfItem | ChillerItem | FanCoilItem | CurtainItem;
+export type CatalogItem = FanItem | AhuItem | GrilleItem | ValveItem | FilterItem | SilencerItem | CoilItem | PumpItem | SplitItem | VrfItem | ChillerItem | FanCoilItem | CurtainItem;
 
 export type CatalogItemFor<K extends CatalogKind> = K extends "fans"
   ? FanItem
@@ -458,17 +507,19 @@ export type CatalogItemFor<K extends CatalogKind> = K extends "fans"
           ? FilterItem
           : K extends "silencers"
             ? SilencerItem
-            : K extends "pumps"
-              ? PumpItem
-              : K extends "splits"
-                ? SplitItem
-                : K extends "vrf"
-                  ? VrfItem
-                  : K extends "chillers"
-                    ? ChillerItem
-                    : K extends "fanCoils"
-                      ? FanCoilItem
-                      : CurtainItem;
+            : K extends "coils"
+              ? CoilItem
+              : K extends "pumps"
+                ? PumpItem
+                : K extends "splits"
+                  ? SplitItem
+                  : K extends "vrf"
+                    ? VrfItem
+                    : K extends "chillers"
+                      ? ChillerItem
+                      : K extends "fanCoils"
+                        ? FanCoilItem
+                        : CurtainItem;
 
 export function itemKindOf(kind: CatalogKind): CatalogItem["kind"] {
   switch (kind) {
@@ -484,6 +535,8 @@ export function itemKindOf(kind: CatalogKind): CatalogItem["kind"] {
       return "filter";
     case "silencers":
       return "silencer";
+    case "coils":
+      return "coil";
     case "pumps":
       return "pump";
     case "splits":
