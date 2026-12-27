@@ -4,7 +4,7 @@
  */
 
 import type { FanSelectionCandidateResult } from "../core/equipmentSelection";
-import type { SmokeInput, SmokeResult } from "../core/smoke";
+import type { SmokeFireSourceInput, SmokeInput, SmokeResult } from "../core/smoke";
 import type { CalculationRow } from "../db/db";
 import { SMOKE_DEFAULTS, SMOKE_SCENARIO_LABELS, type SmokeScenario } from "../norms/smoke";
 
@@ -13,6 +13,14 @@ export interface SavedSmokeData {
   result: SmokeResult;
   selectedFan: FanSelectionCandidateResult | null;
   fanAlternatives: FanSelectionCandidateResult[];
+}
+
+/** Очаги по умолчанию для многоочагового сценария (расположение демонстрационное, редактируется). */
+export function defaultFireSources(fireAreaM2: number = SMOKE_DEFAULTS.fireAreaM2): SmokeFireSourceInput[] {
+  return [
+    { name: "Очаг 1", xM: 0, yM: 0, fireAreaM2 },
+    { name: "Очаг 2", xM: SMOKE_DEFAULTS.multiFireSpacingM, yM: 0, fireAreaM2 },
+  ];
 }
 
 export function defaultSmokeInput(scenario: SmokeScenario = "room", systemCode = "ДУ1"): SmokeInput {
@@ -36,6 +44,13 @@ export function defaultSmokeInput(scenario: SmokeScenario = "room", systemCode =
     corridorLengthM: SMOKE_DEFAULTS.corridorLengthM,
     corridorShape: "straight",
     airChangeRate: SMOKE_DEFAULTS.airChangeRate,
+    parkingMethod: "airChange",
+    parkingStorage: "maneuver",
+    parkingFirePowerKw: SMOKE_DEFAULTS.parkingFirePowerKw,
+    parkingUpperTierCarTopM: SMOKE_DEFAULTS.parkingUpperTierCarTopM,
+    evacuationPathHeightM: SMOKE_DEFAULTS.evacuationPathHeightM,
+    firePlumeMode: scenario === "multi" ? "auto" : undefined,
+    fireSources: scenario === "multi" ? defaultFireSources() : undefined,
     valveCount: SMOKE_DEFAULTS.valveCount,
     valveAreaM2: SMOKE_DEFAULTS.valveAreaM2,
     maxValveVelocityMs: SMOKE_DEFAULTS.maxValveVelocityMs,

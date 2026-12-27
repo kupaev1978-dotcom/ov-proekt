@@ -248,6 +248,10 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
       blocks.push({ kind: "table", rows: entry.paramsRows });
       blocks.push({ kind: "heading", text: `Проверки — ${entry.title}`, level: 2 });
       blocks.push({ kind: "table", rows: entry.checksRows });
+      if (entry.fireSourcesRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Очаги пожара — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.fireSourcesRows });
+      }
     }
   }
 

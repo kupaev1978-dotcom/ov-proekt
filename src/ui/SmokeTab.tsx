@@ -9,12 +9,20 @@ import type { CalculationRow } from "../db/db";
 import { loadCatalogs } from "../domain/catalogService";
 import { fanCandidatesFromCatalogs } from "../domain/equipment";
 import type { ProjectData } from "../domain/projectService";
-import { defaultSmokeInput, deleteSmokeCalc, parseSmokeCalc, saveSmokeCalc } from "../domain/smokeService";
+import { defaultFireSources, defaultSmokeInput, deleteSmokeCalc, parseSmokeCalc, saveSmokeCalc } from "../domain/smokeService";
 import {
+  FIRE_PLUME_MODE_LABELS,
+  PARKING_METHOD_LABELS,
+  PARKING_STORAGE_LABELS,
+  PARKING_VNIIPO,
+  SMOKE_DEFAULTS,
   SMOKE_FAN_EXECUTIONS,
   SMOKE_SCENARIO_LABELS,
   SMOKE_SCENARIOS,
   SMOKE_SOURCE,
+  type FirePlumeMode,
+  type ParkingCalculationMethod,
+  type ParkingStorageType,
   type SmokeScenario,
 } from "../norms/smoke";
 import FanCurveChart from "./FanCurveChart";
@@ -64,7 +72,31 @@ const SCENARIO_SHORT: Record<SmokeScenario, string> = {
   atrium: "Атриум",
   parking: "Паркинг",
   mgn: "Зона МГН",
+  multi: "Многоочаговый пожар",
 };
+
+function FireSourceInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (n: number) => void;
+}) {
+  return (
+    <input
+      aria-label={label}
+      inputMode="decimal"
+      style={{ width: 76 }}
+      value={String(value).replace(".", ",")}
+      onChange={(e) => {
+        const n = Number(e.target.value.replace(/\s/g, "").replace(",", "."));
+        if (e.target.value.trim() !== "" && Number.isFinite(n)) onChange(n);
+      }}
+    />
+  );
+}
 
 export default function SmokeTab({ data, onChanged }: { data: ProjectData; onChanged: () => Promise<void> }) {
   const [input, setInput] = useState<SmokeInput>(() => defaultSmokeInput("room"));
@@ -86,6 +118,17 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
 
   const update = <K extends keyof SmokeInput>(key: K, value: SmokeInput[K]) => {
     setInput((prev) => ({ ...prev, [key]: value }));
+    setMessage(null);
+    setIssue(null);
+  };
+
+  const updateFireSource = (index: number, patch: Partial<NonNullable<SmokeInput["fireSources"]>[number]>) => {
+    setInput((prev) => {
+      const list = (prev.fireSources ?? defaultFireSources(prev.fireAreaM2)).map((s, i) =>
+        i === index ? { ...s, ...patch } : s,
+      );
+      return { ...prev, fireSources: list };
+    });
     setMessage(null);
     setIssue(null);
   };
@@ -185,7 +228,14 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
               value={scenario}
               onChange={(e) => {
                 const next = e.target.value as SmokeScenario;
-                setInput((prev) => ({ ...prev, scenario: next, name: `Дымоудаление: ${SMOKE_SCENARIO_LABELS[next].toLowerCase()}` }));
+                setInput((prev) => ({
+                  ...prev,
+                  scenario: next,
+                  name: `Дымоудаление: ${SMOKE_SCENARIO_LABELS[next].toLowerCase()}`,
+                  ...(next === "multi" && (!prev.fireSources || prev.fireSources.length === 0)
+                    ? { fireSources: defaultFireSources(prev.fireAreaM2), firePlumeMode: "auto" as FirePlumeMode }
+                    : {}),
+                }));
                 setMessage(null);
               }}
             >
@@ -219,9 +269,9 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
       <section className="card">
         <h2>Исходные данные</h2>
 
-        {scenario === "room" || scenario === "atrium" || scenario === "mgn" ? (
+        {scenario === "room" || scenario === "atrium" || scenario === "mgn" || scenario === "multi" ? (
           <>
-            <h3>Помещение / дымовая зона</h3>
+            <h3>{scenario === "multi" ? "Помещение / дымовая зона (многоочаговый пожар)" : "Помещение / дымовая зона"}</h3>
             <div className="form-row">
               <NumInput label="Площадь помещения (зоны), м²" value={input.roomAreaM2} onChange={(n) => update("roomAreaM2", n)} />
               <NumInput label="Высота помещения, м" value={input.roomHeightM} onChange={(n) => update("roomHeightM", n)} />
@@ -229,6 +279,12 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
                 label="Высота незадымляемой зоны y, м"
                 value={input.smokeFreeHeightM}
                 onChange={(n) => update("smokeFreeHeightM", n)}
+              />
+              <NumInput
+                label="Высота путей эвакуации (верх проёмов), м"
+                value={input.evacuationPathHeightM ?? SMOKE_DEFAULTS.evacuationPathHeightM}
+                onChange={(n) => update("evacuationPathHeightM", n)}
+                hint="Проверка незадымления: нижняя граница дымового слоя должна быть не ниже этой высоты"
               />
               <NumInput
                 label="Площадь теплообмена дымового слоя F, м²"
@@ -283,10 +339,28 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
             <div className="form-row">
               <NumInput label="Площадь паркинга, м²" value={input.roomAreaM2} onChange={(n) => update("roomAreaM2", n)} />
               <NumInput label="Высота, м" value={input.roomHeightM} onChange={(n) => update("roomHeightM", n)} />
+              <label>
+                Вариант расчёта
+                <select
+                  value={input.parkingMethod ?? "airChange"}
+                  onChange={(e) => update("parkingMethod", e.target.value as ParkingCalculationMethod)}
+                >
+                  {(Object.keys(PARKING_METHOD_LABELS) as ParkingCalculationMethod[]).map((m) => (
+                    <option key={m} value={m}>
+                      {PARKING_METHOD_LABELS[m]}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <NumInput
-                label="Кратность воздухообмена n, 1/ч"
-                value={input.airChangeRate ?? 0}
-                onChange={(n) => update("airChangeRate", n)}
+                label="Высота незадымляемой зоны y (низ дымового слоя), м"
+                value={input.smokeFreeHeightM}
+                onChange={(n) => update("smokeFreeHeightM", n)}
+              />
+              <NumInput
+                label={input.parkingMethod === "vniiipo" ? "Верх дверных проёмов эвакуационных выходов, м" : "Высота путей эвакуации, м"}
+                value={input.evacuationPathHeightM ?? SMOKE_DEFAULTS.evacuationPathHeightM}
+                onChange={(n) => update("evacuationPathHeightM", n)}
               />
               <NumInput
                 label="Площадь теплообмена дымового слоя F, м²"
@@ -294,26 +368,194 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
                 onChange={(n) => update("smokeZoneAreaM2", n)}
               />
             </div>
+            {(input.parkingMethod ?? "airChange") === "vniiipo" ? (
+              <>
+                <div className="form-row">
+                  <label>
+                    Тип хранения автомобилей
+                    <select
+                      value={input.parkingStorage ?? "maneuver"}
+                      onChange={(e) => update("parkingStorage", e.target.value as ParkingStorageType)}
+                    >
+                      {(Object.keys(PARKING_STORAGE_LABELS) as ParkingStorageType[]).map((s) => (
+                        <option key={s} value={s}>
+                          {PARKING_STORAGE_LABELS[s]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <NumInput
+                    label="Расчётная мощность очага Q_f (манежный), кВт"
+                    value={input.parkingFirePowerKw ?? PARKING_VNIIPO.firePowerKw}
+                    onChange={(n) => update("parkingFirePowerKw", n)}
+                    hint="По МР к СП 7.13130.2013, п. 3.1.2 — до 5,0 МВт; для 2-/3-ярусного хранения удваивается/утраивается"
+                  />
+                  {(input.parkingStorage ?? "maneuver") !== "maneuver" && (
+                    <NumInput
+                      label="Верх автомобилей верхнего яруса, м (0 — не задано)"
+                      value={input.parkingUpperTierCarTopM ?? 0}
+                      onChange={(n) => update("parkingUpperTierCarTopM", Math.max(0, n))}
+                    />
+                  )}
+                </div>
+                <p className="muted small">
+                  Методика ВНИИПО (МР к СП 7.13130.2013, п. 3.1.2): для закрытых автостоянок применяется зависимость (8)
+                  G_к = 0,032·(r·Q_f)^(3/5)·(H − h); Q_f до {formatRu(PARKING_VNIIPO.firePowerLimitKw / 1000, 1)} МВт для
+                  манежного паркинга; нижняя граница дымового слоя — не ниже верха дверных проёмов эвакуационных выходов
+                  {input.parkingStorage !== undefined && input.parkingStorage !== "maneuver"
+                    ? " и верха автомобилей верхнего яруса"
+                    : ""}
+                  . Значения Q_f и коэффициенты 2/3 — по тексту МР, требуют сверки с проектом.
+                </p>
+              </>
+            ) : (
+              <div className="form-row">
+                <NumInput
+                  label="Кратность воздухообмена n, 1/ч"
+                  value={input.airChangeRate ?? 0}
+                  onChange={(n) => update("airChangeRate", n)}
+                />
+              </div>
+            )}
           </>
         )}
 
         <h3>Очаг пожара</h3>
-        <div className="form-row">
-          <NumInput label="Площадь очага F_очага, м²" value={input.fireAreaM2} onChange={(n) => update("fireAreaM2", n)} />
-          <NumInput
-            label="Удельная скорость выгорания ψ_уд, кг/(м²·с)"
-            value={input.burnRateKgM2s}
-            onChange={(n) => update("burnRateKgM2s", n)}
-          />
-          <NumInput
-            label="Теплота сгорания Q_н, кДж/кг"
-            value={input.heatOfCombustionKJkg}
-            onChange={(n) => update("heatOfCombustionKJkg", n)}
-          />
-          <NumInput label="Полнота сгорания η" value={input.combustionEfficiency} onChange={(n) => update("combustionEfficiency", n)} />
-          <NumInput label="Доля конвективной теплоты α_к" value={input.convectiveShare} onChange={(n) => update("convectiveShare", n)} />
-          <NumInput label="Температура внутреннего воздуха, °C" value={input.ambientTempC} onChange={(n) => update("ambientTempC", n)} />
-        </div>
+        {scenario === "multi" ? (
+          <>
+            <p className="muted small">
+              Многоочаговый сценарий: задайте число очагов, их координаты в плане помещения и площадь каждого очага.
+              Координаты используются для оценки взаимного расположения и расстояния между очагами; пожарная нагрузка
+              (Q_н, ψ_уд, η) — общая для всех очагов.
+            </p>
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Очаг</th>
+                    <th>X, м</th>
+                    <th>Y, м</th>
+                    <th>Площадь очага F_i, м²</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {(input.fireSources ?? defaultFireSources(input.fireAreaM2)).map((s, i) => (
+                    <tr key={i}>
+                      <td>
+                        <input
+                          aria-label={`Название очага ${i + 1}`}
+                          value={s.name ?? `Очаг ${i + 1}`}
+                          onChange={(e) => updateFireSource(i, { name: e.target.value })}
+                        />
+                      </td>
+                      <td>
+                        <FireSourceInput label={`X очага ${i + 1}, м`} value={s.xM} onChange={(n) => updateFireSource(i, { xM: n })} />
+                      </td>
+                      <td>
+                        <FireSourceInput label={`Y очага ${i + 1}, м`} value={s.yM} onChange={(n) => updateFireSource(i, { yM: n })} />
+                      </td>
+                      <td>
+                        <FireSourceInput
+                          label={`Площадь очага ${i + 1}, м²`}
+                          value={s.fireAreaM2}
+                          onChange={(n) => updateFireSource(i, { fireAreaM2: Math.max(0.01, n) })}
+                        />
+                      </td>
+                      <td className="actions">
+                        <button
+                          disabled={(input.fireSources ?? defaultFireSources(input.fireAreaM2)).length <= 1}
+                          onClick={() =>
+                            setInput((prev) => ({
+                              ...prev,
+                              fireSources: (prev.fireSources ?? defaultFireSources(prev.fireAreaM2)).filter((_x, idx) => idx !== i),
+                            }))
+                          }
+                        >
+                          Удалить
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="form-row">
+              <button
+                onClick={() =>
+                  setInput((prev) => {
+                    const list = (prev.fireSources ?? defaultFireSources(prev.fireAreaM2)).slice();
+                    const maxX = list.reduce((m, s) => Math.max(m, s.xM), 0);
+                    list.push({
+                      name: `Очаг ${list.length + 1}`,
+                      xM: maxX + SMOKE_DEFAULTS.multiFireSpacingM,
+                      yM: 0,
+                      fireAreaM2: prev.fireAreaM2,
+                    });
+                    return { ...prev, fireSources: list };
+                  })
+                }
+              >
+                Добавить очаг
+              </button>
+              <label>
+                Режим учёта очагов
+                <select
+                  value={input.firePlumeMode ?? "auto"}
+                  onChange={(e) => update("firePlumeMode", e.target.value as FirePlumeMode)}
+                >
+                  {(Object.keys(FIRE_PLUME_MODE_LABELS) as FirePlumeMode[]).map((m) => (
+                    <option key={m} value={m}>
+                      {FIRE_PLUME_MODE_LABELS[m]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="form-row">
+              <NumInput
+                label="Удельная скорость выгорания ψ_уд, кг/(м²·с)"
+                value={input.burnRateKgM2s}
+                onChange={(n) => update("burnRateKgM2s", n)}
+              />
+              <NumInput
+                label="Теплота сгорания Q_н, кДж/кг"
+                value={input.heatOfCombustionKJkg}
+                onChange={(n) => update("heatOfCombustionKJkg", n)}
+              />
+              <NumInput label="Полнота сгорания η" value={input.combustionEfficiency} onChange={(n) => update("combustionEfficiency", n)} />
+              <NumInput label="Доля конвективной теплоты α_к" value={input.convectiveShare} onChange={(n) => update("convectiveShare", n)} />
+              <NumInput label="Температура внутреннего воздуха, °C" value={input.ambientTempC} onChange={(n) => update("ambientTempC", n)} />
+            </div>
+          </>
+        ) : scenario === "parking" && (input.parkingMethod ?? "airChange") === "vniiipo" ? (
+          <div className="form-row">
+            <NumInput label="Доля конвективной теплоты α_к" value={input.convectiveShare} onChange={(n) => update("convectiveShare", n)} />
+            <NumInput label="Температура внутреннего воздуха, °C" value={input.ambientTempC} onChange={(n) => update("ambientTempC", n)} />
+            <NumInput
+              label="Площадь теплообмена дымового слоя F, м²"
+              value={input.smokeZoneAreaM2}
+              onChange={(n) => update("smokeZoneAreaM2", n)}
+            />
+          </div>
+        ) : (
+          <div className="form-row">
+            <NumInput label="Площадь очага F_очага, м²" value={input.fireAreaM2} onChange={(n) => update("fireAreaM2", n)} />
+            <NumInput
+              label="Удельная скорость выгорания ψ_уд, кг/(м²·с)"
+              value={input.burnRateKgM2s}
+              onChange={(n) => update("burnRateKgM2s", n)}
+            />
+            <NumInput
+              label="Теплота сгорания Q_н, кДж/кг"
+              value={input.heatOfCombustionKJkg}
+              onChange={(n) => update("heatOfCombustionKJkg", n)}
+            />
+            <NumInput label="Полнота сгорания η" value={input.combustionEfficiency} onChange={(n) => update("combustionEfficiency", n)} />
+            <NumInput label="Доля конвективной теплоты α_к" value={input.convectiveShare} onChange={(n) => update("convectiveShare", n)} />
+            <NumInput label="Температура внутреннего воздуха, °C" value={input.ambientTempC} onChange={(n) => update("ambientTempC", n)} />
+          </div>
+        )}
         <p className="muted small">Нормативная и методическая основа: {SMOKE_SOURCE}. Значения по умолчанию — для проверки сценария, редактируются.</p>
 
         <h3>Дымовые клапаны / дымоприёмники</h3>
@@ -400,7 +642,61 @@ export default function SmokeTab({ data, onChanged }: { data: ProjectData; onCha
             <strong>{formatRu(v.compensationM3h, 0)} м³/ч</strong> ({formatRu(v.compensationRatio * 100, 0)} %) · сечение шахты:{" "}
             {formatRu(v.shaftAreaM2, 3)} м²
             {v.flameHeightM !== null ? ` · высота факела: ${formatRu(v.flameHeightM, 2)} м` : ""}
+            {v.smokeLayerThicknessM !== null && v.smokeLayerThicknessM !== undefined
+              ? ` · толщина дымового слоя: ${formatRu(Math.max(0, v.smokeLayerThicknessM), 2)} м`
+              : ""}
           </p>
+          {v.parkingMethod && (
+            <p className="muted small">
+              Вариант паркинга: <strong>{PARKING_METHOD_LABELS[v.parkingMethod]}</strong>
+              {v.parkingMethod === "vniiipo"
+                ? ` · ${PARKING_STORAGE_LABELS[v.parkingStorage ?? "maneuver"]}; Q_f = ${formatRu((v.parkingFirePowerKw ?? 0) / 1000, 2)} МВт × ${v.parkingTierFactor ?? 1} = ${formatRu(v.fireHeatKw / 1000, 2)} МВт`
+                : ""}
+            </p>
+          )}
+          {v.fireSources && v.fireSources.length > 0 && (
+            <>
+              <p className="muted small">
+                Очагов пожара: <strong>{v.fireSources.length}</strong> · минимальное расстояние между очагами:{" "}
+                <strong>
+                  {v.minFireSourceSpacingM !== null && v.minFireSourceSpacingM !== undefined
+                    ? `${formatRu(v.minFireSourceSpacingM, 2)} м`
+                    : "—"}
+                </strong>{" "}
+                · режим: <strong>{v.firePlumeModeUsed === "merged" ? "объединённый факел" : "независимые колонки"}</strong>
+              </p>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Очаг</th>
+                      <th>X, м</th>
+                      <th>Y, м</th>
+                      <th>F, м²</th>
+                      <th>Q_пож, МВт</th>
+                      <th>Q_к, кВт</th>
+                      <th>G_i колонки, кг/с</th>
+                      <th>Ветвь</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v.fireSources.map((s, i) => (
+                      <tr key={i}>
+                        <td>{s.name}</td>
+                        <td>{formatRu(s.xM, 2)}</td>
+                        <td>{formatRu(s.yM, 2)}</td>
+                        <td>{formatRu(s.fireAreaM2, 2)}</td>
+                        <td>{formatRu(s.fireHeatKw / 1000, 2)}</td>
+                        <td>{formatRu(s.convectiveKw, 1)}</td>
+                        <td>{formatRu(s.massFlowKgS, 3)}</td>
+                        <td>{s.branch === "flame-zone" ? "ф. (8), зона факела" : "ф. (7), колонка"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
 
           <h3>Проверки</h3>
           <ul className="checks">

@@ -654,6 +654,7 @@ export interface SmokeReportEntry {
   intro: string[];
   paramsRows: ReportRow[];
   checksRows: ReportRow[];
+  fireSourcesRows: ReportRow[];
 }
 
 export interface SmokeReport {
@@ -671,8 +672,16 @@ export function buildSmokeReport(calcs: CalculationRow[]): SmokeReport {
     if (!parsed) continue;
     const { input, result, selectedFan } = parsed;
     const title = `${input.systemCode || "ДУ"} — ${input.name || SMOKE_SCENARIO_LABELS[input.scenario]}`;
+    const methodLabel =
+      result.parkingMethod === "vniiipo"
+        ? "способ расчёта паркинга: по методике ВНИИПО (МР к СП 7.13130.2013, п. 3.1.2, ф. (8))"
+        : result.parkingMethod === "airChange"
+          ? "способ расчёта паркинга: по кратности воздухообмена"
+          : input.scenario === "multi"
+            ? "многоочаговый сценарий (оценочная модель)"
+            : "";
     const intro = [
-      `Сценарий: ${SMOKE_SCENARIO_LABELS[input.scenario]}`,
+      `Сценарий: ${SMOKE_SCENARIO_LABELS[input.scenario]}${methodLabel ? `; ${methodLabel}` : ""}`,
       `Массовый расход дыма: ${formatRu(result.massFlowKgS, 3)} кг/с`,
       `Температура дыма: ${formatRu(result.smokeTempC, 1)} °C; плотность ${formatRu(result.densityKgM3, 3)} кг/м³`,
       `Объёмный расход при температуре дыма: ${formatRu(result.volumeFlowM3h, 0)} м³/ч`,
@@ -680,9 +689,47 @@ export function buildSmokeReport(calcs: CalculationRow[]): SmokeReport {
       `Компенсационный приток: ${formatRu(result.compensationM3h, 0)} м³/ч (${formatRu(result.compensationRatio * 100, 0)} %)`,
       `Требуемый напор вентилятора: ${formatRu(result.requiredPressurePa, 0)} Па`,
     ];
+    if (result.fireSources && result.fireSources.length > 0) {
+      intro.push(
+        `Очагов пожара: ${result.fireSources.length}; минимальное расстояние между очагами: ${result.minFireSourceSpacingM !== null && result.minFireSourceSpacingM !== undefined ? `${formatRu(result.minFireSourceSpacingM, 2)} м` : "—"}; режим: ${result.firePlumeModeUsed === "merged" ? "объединённый факел" : "независимые очаги"}.`,
+      );
+    }
 
     const paramsRows: ReportRow[] = [{ cells: ["Параметр", "Значение"], kind: "header" }];
     const add = (p: string, v: string) => paramsRows.push({ cells: [p, v], kind: "data" });
+    if (result.parkingMethod) {
+      add(
+        "Вариант расчёта паркинга",
+        result.parkingMethod === "vniiipo"
+          ? "по методике ВНИИПО (МР к СП 7.13130.2013, п. 3.1.2, ф. (8))"
+          : "по кратности воздухообмена",
+      );
+    }
+    if (result.parkingMethod === "vniiipo") {
+      add(
+        "Тип хранения и коэффициент мощности",
+        `${result.parkingStorage ?? "maneuver"}; k = ${result.parkingTierFactor ?? 1}`,
+      );
+      add(
+        "Расчётная мощность очага Q_f",
+        `${formatRu((result.parkingFirePowerKw ?? 0) / 1000, 2)} МВт × ${result.parkingTierFactor ?? 1} = ${formatRu(result.fireHeatKw / 1000, 2)} МВт (МР п. 3.1.2: до 5,0 МВт для манежного паркинга)`,
+      );
+    }
+    if (result.fireSources && result.fireSources.length > 0) {
+      add("Количество очагов пожара", `${result.fireSources.length} шт.`);
+      add(
+        "Минимальное расстояние между очагами",
+        result.minFireSourceSpacingM !== null && result.minFireSourceSpacingM !== undefined
+          ? `${formatRu(result.minFireSourceSpacingM, 2)} м`
+          : "—",
+      );
+      add(
+        "Режим учёта очагов",
+        result.firePlumeModeUsed === "merged"
+          ? "объединённый факел с суммарной Q_к"
+          : "сумма независимых конвективных колонок",
+      );
+    }
     add("Теплота пожара Q_пож", `${formatRu(result.fireHeatKw / 1000, 2)} МВт`);
     add("Конвективная составляющая Q_к", `${formatRu(result.convectiveKw, 1)} кВт`);
     if (result.flameHeightM !== null) add("Высота факела", `${formatRu(result.flameHeightM, 2)} м`);
@@ -690,6 +737,18 @@ export function buildSmokeReport(calcs: CalculationRow[]): SmokeReport {
     add("Температура дыма", `${formatRu(result.smokeTempC, 1)} °C`);
     add("Плотность дыма", `${formatRu(result.densityKgM3, 3)} кг/м³`);
     add("Объёмный расход дыма", `${formatRu(result.volumeFlowM3h, 0)} м³/ч`);
+    if (result.smokeLayerThicknessM !== null && result.smokeLayerThicknessM !== undefined) {
+      add(
+        "Дымовой слой и незадымляемая зона",
+        `толщина ${formatRu(Math.max(0, result.smokeLayerThicknessM), 2)} м; нижняя граница z = ${formatRu(Math.max(0, input.roomHeightM - result.smokeLayerThicknessM), 2)} м`,
+      );
+    }
+    if (result.requiredEvacuationHeightM !== null && result.requiredEvacuationHeightM !== undefined) {
+      add(
+        "Требуемая высота путей эвакуации",
+        `${formatRu(result.requiredEvacuationHeightM, 2)} м (проверка незадымления: ${result.evacuationSmokeFreeOk === false ? "не проходит" : result.evacuationSmokeFreeOk === true ? "проходит" : "не выполнялась"})`,
+      );
+    }
     add(
       "Дымовые клапаны",
       `${result.valveCount} шт. × ${formatRu(result.valveAreaM2, 3)} м²; v = ${formatRu(result.valveVelocityMs, 2)} м/с`,
@@ -724,12 +783,32 @@ export function buildSmokeReport(calcs: CalculationRow[]): SmokeReport {
       checksRows.push({ cells: [c.title, c.ok ? "проходит" : "не проходит", c.message], kind: "data" });
     }
 
-    entries.push({ title, intro, paramsRows, checksRows });
+    const fireSourcesRows: ReportRow[] = [
+      { cells: ["Очаг", "X, м", "Y, м", "F, м²", "Q_пож, МВт", "Q_к, кВт", "G_i колонки, кг/с", "Ветвь формулы"], kind: "header" },
+    ];
+    for (const s of result.fireSources ?? []) {
+      fireSourcesRows.push({
+        cells: [
+          s.name,
+          formatRu(s.xM, 2),
+          formatRu(s.yM, 2),
+          formatRu(s.fireAreaM2, 2),
+          formatRu(s.fireHeatKw / 1000, 2),
+          formatRu(s.convectiveKw, 1),
+          formatRu(s.massFlowKgS, 3),
+          s.branch === "flame-zone" ? "ф. (8), зона факела" : "ф. (7), колонка",
+        ],
+        kind: "data",
+      });
+    }
+
+    entries.push({ title, intro, paramsRows, checksRows, fireSourcesRows });
   }
 
   const assumptions = [
     "Расчёт дымоудаления — проектная оценка: нормативные пределы и требования приняты по СП 7.13130.2013 (с изм. № 1–3) — дымовая зона ≤ 3000 м², 500 м² на дымоприёмник, шаг 45/30/20 м, исполнения вентиляторов по п. 7.11 а, отрицательный дисбаланс ≤ 30 %, перепад на закрытых дверях эвакуационных выходов ≤ 150 Па; методики сверены с МР к СП 7.13130.2013 (МД 137-13, 2013): формулы (3), (7), (8), (17), высота факела и коэффициент α(T).",
-    "Расход дыма из помещения/атриума/зоны МГН определён по формулам конвективной колонки (7), (8) МР; из коридора — по формуле (17) G = k·A_д·√H_д; для паркинга — по кратности (принята 6 1/ч; по СП 113.13330.2023 п. 8.3.10 воздухообмен определяется расчётом по ассимиляции; формула (8) МР с Q_f = 5,0 МВт не используется). Коэффициенты η = 0,9, r = 0,7 и площадь очага 2 м² — принятые допущения; Q_н = 13,8 МДж/кг и ψ_уд = 0,0145 кг/(м²·с) — прил. 1 МР («мебель + бытовые изделия»).",
+    "Расход дыма из помещения/атриума/зоны МГН определён по формулам конвективной колонки (7), (8) МР; из коридора — по формуле (17) G = k·A_д·√H_д. Для паркинга сохранены два варианта: по кратности воздухообмена (принята 6 1/ч; по СП 113.13330.2023 п. 8.3.10 воздухообмен определяется расчётом по ассимиляции) и по методике ВНИИПО (МР п. 3.1.2, зависимость (8), Q_f до 5,0 МВт для манежного паркинга; для двух-/трёхъярусного механизированного хранения — 2·Q_f / 3·Q_f). Коэффициенты η = 0,9, r = 0,7 и площадь очага 2 м² — принятые допущения; Q_н = 13,8 МДж/кг и ψ_уд = 0,0145 кг/(м²·с) — прил. 1 МР («мебель + бытовые изделия»).",
+    "Многоочаговый сценарий — оценочная модель: отдельной методики в МР к СП 7.13130.2013 нет; расход дыма определяется суммированием независимых колонок (7)/(8) или объединением очагов в один факел с суммарной Q_к; автоматический порог слияния 2·z — геометрическое допущение. Проверка незадымления путей эвакуации выполнена геометрически по положению нижней границы дымового слоя относительно принятой высоты путей эвакуации (для паркинга — верха дверных проёмов эвакуационных выходов и верха автомобилей верхнего яруса); время эвакуации и динамика опускания слоя не моделируются. Требуется сверка с проектом/СТУ.",
     "Температура дыма определена по упрощённому стационарному тепловому балансу с коэффициентом теплоотдачи α(T) по МР; полная формула (4) МР (с периметром дымового слоя и экспонентой), а также формулы (9), (16), (18) не реализованы — для ответственных объектов уточнить расчётом по полной методике.",
     "Подсосы через закрытые клапаны и стенки шахты и компенсационный приток учтены по справочным формулам; минимальное сопротивление дымогазопроницанию клапана — 2,4·10³ м³/кг (СП 7.13130.2013 п. 7.5); по прил. 3 МР типовые значения S_dm клапанов — 29 300…38 300 м³/кг в зависимости от температуры; коэффициенты подсосов стенок шахты f = 0,009/0,027 — справочные (классы герметичности). Окончательные значения — по паспортам клапанов и проекту.",
     "Требования к электроснабжению (I категория), АВР и ИБП, а также перепад давления на дверях эвакуации проверяются в разделах ЭОМ и подпора; управление противодымной вентиляцией — по СП 7.13130.2013 пп. 7.20–7.22 (опережение вытяжки 20–30 с).",
@@ -740,7 +819,7 @@ export function buildSmokeReport(calcs: CalculationRow[]): SmokeReport {
     "СП 60.13330.2020 (с изм. 1–3) «Отопление, вентиляция и кондиционирование воздуха» — вентиляторы, воздуховоды, балансировка.",
     "СП 113.13330.2023 (с изм. № 1–4) «Стоянки автомобилей» — пп. 8.3.1, 8.3.10–8.3.14, 8.3.21: вентиляция и противодымная защита паркингов, воздухообмен расчётом (проверено).",
     "ГОСТ Р 53300-2009 (с изм. № 1) «Противодымная защита зданий и сооружений. Методы приемо-сдаточных и периодических испытаний» — таблица 1 (проверено; ссылка).",
-    "Методические рекомендации к СП 7.13130.2013 (МД 137-13, ФГБУ ВНИИПО МЧС России, 2013) — формулы (3), (4), (7)–(9), (16)–(18), (59), (61), (65), приложения 1 и 3 (проверено; в расчёте реализованы формулы (3), (7), (8), (17) и α(T)).",
+    "Методические рекомендации к СП 7.13130.2013 (МД 137-13, ФГБУ ВНИИПО МЧС России, 2013) — формулы (3), (4), (7)–(9), (16)–(18), (59), (61), (65), п. 3.1.2, приложения 1 и 3 (проверено; в расчёте реализованы формулы (3), (7), (8), (17), α(T) и п. 3.1.2 для паркинга; многоочаговая модель — принятое допущение).",
   ];
 
   return { title: "Дымоудаление", entries, assumptions, normatives };

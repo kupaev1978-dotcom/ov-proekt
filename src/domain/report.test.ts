@@ -206,6 +206,41 @@ describe("отчёт по дымоудалению", () => {
     const broken: CalculationRow = { ...row, id: "bad", resultJson: "not-json" };
     expect(buildSmokeReport([broken]).entries).toHaveLength(0);
   });
+
+  it("паркинг ВНИИПО и многоочаговый сценарий выводятся в отчёт с таблицей очагов и проверками", () => {
+    const parkingInput = {
+      ...defaultSmokeInput("parking", "ДУ-П"),
+      parkingMethod: "vniiipo" as const,
+      parkingStorage: "mechanical2" as const,
+      roomHeightM: 4,
+      smokeFreeHeightM: 2.8,
+      parkingUpperTierCarTopM: 2.6,
+    };
+    const parkingResult = calcSmoke(parkingInput).value!;
+    const multiInput = defaultSmokeInput("multi", "ДУ-М");
+    const multiResult = calcSmoke(multiInput).value!;
+    const makeRow = (id: string, inputObj: object, resultObj: object): CalculationRow => ({
+      id,
+      projectId: "p1",
+      kind: "smoke",
+      inputJson: JSON.stringify(inputObj),
+      resultJson: JSON.stringify({ result: resultObj, selectedFan: null, fanAlternatives: [] }),
+      engineVersion: "0.1.0",
+      createdAt: "",
+    });
+    const rep = buildSmokeReport([
+      makeRow("sp", parkingInput, parkingResult),
+      makeRow("sm", multiInput, multiResult),
+    ]);
+    expect(rep.entries).toHaveLength(2);
+    const parkingEntry = rep.entries.find((e) => e.title.includes("ДУ-П"))!;
+    expect(parkingEntry.paramsRows.some((r) => r.cells[0]?.includes("Расчётная мощность очага"))).toBe(true);
+    expect(parkingEntry.checksRows.some((r) => r.cells[0]?.includes("Незадымление"))).toBe(true);
+    const multiEntry = rep.entries.find((e) => e.title.includes("ДУ-М"))!;
+    expect(multiEntry.fireSourcesRows.length).toBeGreaterThan(2);
+    expect(multiEntry.paramsRows.some((r) => r.cells[0]?.includes("Количество очагов"))).toBe(true);
+    expect(rep.assumptions.join(" ")).toContain("Многоочаговый сценарий");
+  });
 });
 
 describe("отчёт по подпору воздуха и зонам МГН", () => {

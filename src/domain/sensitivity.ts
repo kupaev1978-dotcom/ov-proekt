@@ -49,9 +49,28 @@ function perturbSmoke(input: SmokeInput): { factor: string; input: SmokeInput } 
     };
   }
   if (input.scenario === "parking") {
+    if (input.parkingMethod === "vniiipo") {
+      return {
+        factor: "Расчётная мощность очага пожара Q_f +20 %",
+        input: { ...input, parkingFirePowerKw: (input.parkingFirePowerKw ?? 5000) * SMOKE_FACTOR },
+      };
+    }
     return {
       factor: "Кратность воздухообмена +20 %",
       input: { ...input, airChangeRate: (input.airChangeRate ?? 0) * SMOKE_FACTOR },
+    };
+  }
+  if (input.scenario === "multi") {
+    return {
+      factor: "Площадь каждого очага пожара +20 %",
+      input: {
+        ...input,
+        fireSources:
+          input.fireSources && input.fireSources.length > 0
+            ? input.fireSources.map((s) => ({ ...s, fireAreaM2: s.fireAreaM2 * SMOKE_FACTOR }))
+            : undefined,
+        fireAreaM2: input.fireAreaM2 * SMOKE_FACTOR,
+      },
     };
   }
   return {

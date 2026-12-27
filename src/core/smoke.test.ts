@@ -171,11 +171,117 @@ describe("дымоудаление из паркинга", () => {
     expect(v.massFlowKgS).toBeCloseTo(0.6, 6);
     expect(v.plumeBranch).toBe("rate");
     expect(v.smokeTempC).toBeGreaterThan(20);
+    expect(v.parkingMethod).toBe("airChange");
+    expect(v.checks.find((c) => c.code === "EVACUATION_SMOKE_FREE")!.ok).toBe(true);
   });
 
   it("нулевая кратность — ошибка", () => {
     const r = calcSmoke(baseInput({ scenario: "parking", airChangeRate: 0 }));
     expect(r.ok).toBe(false);
     expect(r.errors[0]!.code).toBe("BAD_RATE");
+  });
+
+  it("по методике ВНИИПО: Q_f = 5,0 МВт, формула (8), проверка незадымления", () => {
+    const v = calcSmoke(
+      baseInput({
+        scenario: "parking",
+        parkingMethod: "vniiipo",
+        parkingStorage: "maneuver",
+        parkingFirePowerKw: 5000,
+        roomHeightM: 3.5,
+        smokeFreeHeightM: 2.5,
+      }),
+    ).value!;
+    expect(v.fireHeatKw).toBeCloseTo(5000, 6);
+    expect(v.convectiveKw).toBeCloseTo(3500, 6);
+    const expectedG = 0.032 * Math.pow(3500, 3 / 5) * 2.5;
+    expect(v.massFlowKgS).toBeCloseTo(expectedG, 3);
+    expect(v.plumeBranch).toBe("flame-zone");
+    expect(v.parkingTierFactor).toBe(1);
+    expect(v.smokeTempC).toBeGreaterThan(20);
+    expect(v.checks.find((c) => c.code === "EVACUATION_SMOKE_FREE")!.ok).toBe(true);
+    expect(v.checks.find((c) => c.code === "PARKING_FIRE_POWER")!.ok).toBe(true);
+    expect(v.warnings.some((w) => w.code === "PARKING_VNIIPO_ASSUMPTIONS")).toBe(true);
+  });
+
+  it("механизированное хранение: мощность 2·Q_f и ограничение по верху автомобилей", () => {
+    const v = calcSmoke(
+      baseInput({
+        scenario: "parking",
+        parkingMethod: "vniiipo",
+        parkingStorage: "mechanical2",
+        parkingFirePowerKw: 5000,
+        roomHeightM: 4,
+        smokeFreeHeightM: 2.5,
+        parkingUpperTierCarTopM: 2.6,
+      }),
+    ).value!;
+    expect(v.fireHeatKw).toBeCloseTo(10_000, 6);
+    expect(v.parkingTierFactor).toBe(2);
+    expect(v.massFlowKgS).toBeCloseTo(0.032 * Math.pow(7000, 3 / 5) * 2.5, 3);
+    expect(v.checks.find((c) => c.code === "EVACUATION_SMOKE_FREE")!.ok).toBe(false);
+
+    const ok = calcSmoke(
+      baseInput({
+        scenario: "parking",
+        parkingMethod: "vniiipo",
+        parkingStorage: "mechanical2",
+        roomHeightM: 4,
+        smokeFreeHeightM: 2.8,
+        parkingUpperTierCarTopM: 2.6,
+      }),
+    ).value!;
+    expect(ok.checks.find((c) => c.code === "EVACUATION_SMOKE_FREE")!.ok).toBe(true);
+  });
+});
+
+describe("многоочаговый сценарий", () => {
+  const sources = [
+    { name: "Очаг A", xM: 0, yM: 0, fireAreaM2: 2 },
+    { name: "Очаг B", xM: 6, yM: 0, fireAreaM2: 2 },
+  ];
+
+  it("независимые очаги: расход равен сумме колонок", () => {
+    const v = calcSmoke(
+      baseInput({ scenario: "multi", fireSources: sources, firePlumeMode: "auto", roomHeightM: 3.5, smokeFreeHeightM: 2.5 }),
+    ).value!;
+    expect(v.fireSources).toHaveLength(2);
+    expect(v.minFireSourceSpacingM).toBeCloseTo(6, 6);
+    expect(v.firePlumeModeUsed).toBe("separate");
+    const single = plumeMassFlow(v.fireSources![0]!.convectiveKw, 2.5).g;
+    expect(v.fireSources![0]!.massFlowKgS).toBeCloseTo(single, 6);
+    expect(v.massFlowKgS).toBeCloseTo(2 * single, 6);
+    expect(v.checks.find((c) => c.code === "EVACUATION_SMOKE_FREE")!.ok).toBe(true);
+    expect(v.warnings.some((w) => w.code === "MULTI_FIRE_MODEL")).toBe(true);
+  });
+
+  it("близко расположенные очаги объединяются в один факел (авто)", () => {
+    const closeSources = [
+      { name: "Очаг A", xM: 0, yM: 0, fireAreaM2: 2 },
+      { name: "Очаг B", xM: 3, yM: 0, fireAreaM2: 2 },
+    ];
+    const v = calcSmoke(
+      baseInput({ scenario: "multi", fireSources: closeSources, firePlumeMode: "auto", roomHeightM: 3.5, smokeFreeHeightM: 2.5 }),
+    ).value!;
+    expect(v.firePlumeModeUsed).toBe("merged");
+    expect(v.massFlowKgS).toBeCloseTo(plumeMassFlow(v.convectiveKw, 2.5).g, 6);
+    expect(v.massFlowKgS).toBeLessThan(2 * plumeMassFlow(v.fireSources![0]!.convectiveKw, 2.5).g);
+  });
+
+  it("низкая граница дымового слоя не проходит проверку путей эвакуации", () => {
+    const v = calcSmoke(
+      baseInput({ scenario: "multi", fireSources: sources, roomHeightM: 3.5, smokeFreeHeightM: 2.0 }),
+    ).value!;
+    const check = v.checks.find((c) => c.code === "EVACUATION_SMOKE_FREE")!;
+    expect(check.ok).toBe(false);
+    expect(v.evacuationSmokeFreeOk).toBe(false);
+  });
+
+  it("некорректная площадь очага — ошибка", () => {
+    const r = calcSmoke(
+      baseInput({ scenario: "multi", fireSources: [{ name: "Очаг", xM: 0, yM: 0, fireAreaM2: 0 }] }),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.errors[0]!.code).toBe("BAD_FIRE_SOURCES");
   });
 });

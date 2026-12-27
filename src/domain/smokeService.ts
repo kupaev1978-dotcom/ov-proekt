@@ -7,7 +7,7 @@ import { ENGINE_VERSION } from "../core/result";
 import { db, type CalculationRow } from "../db/db";
 import { type SavedSmokeData, parseSmokeCalc } from "./smokeData";
 
-export { defaultSmokeInput, parseSmokeCalc } from "./smokeData";
+export { defaultFireSources, defaultSmokeInput, parseSmokeCalc } from "./smokeData";
 export type { SavedSmokeData } from "./smokeData";
 
 export async function listSmokeCalcs(projectId: string): Promise<CalculationRow[]> {

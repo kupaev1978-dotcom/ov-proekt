@@ -136,6 +136,10 @@ export function buildProjectDocBlocks(
       blocks.push(rowTable(entry.paramsRows));
       blocks.push({ type: "heading", text: `Проверки — ${entry.title}`, level: 2 });
       blocks.push(rowTable(entry.checksRows));
+      if (entry.fireSourcesRows.length > 1) {
+        blocks.push({ type: "heading", text: `Очаги пожара — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.fireSourcesRows));
+      }
     }
   }
 

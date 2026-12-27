@@ -20,7 +20,9 @@ export default function SmokeScheme({ scenario, result }: Props) {
           ? "Атриум"
           : scenario === "mgn"
             ? "Зона МГН"
-            : "Помещение";
+            : scenario === "multi"
+              ? "Многоочаговый пожар"
+              : "Помещение";
 
   return (
     <div className="smoke-scheme-wrap">

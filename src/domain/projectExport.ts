@@ -295,11 +295,13 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     [
       "Система",
       "Сценарий",
+      "Вариант / очаги",
       "Расход дыма, кг/с",
       "Температура дыма, °C",
       "Расход вентилятора, м³/ч",
       "Требуемый напор, Па",
       "Компенсация, м³/ч",
+      "Незадымление путей эвакуации",
       "Подобранный вентилятор",
     ],
   ];
@@ -311,14 +313,25 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     const fan = parsed.selectedFan
       ? `${parsed.selectedFan.fan.model} (${parsed.selectedFan.fan.brand})`
       : "—";
+    const variant =
+      parsed.result.parkingMethod === "vniiipo"
+        ? `ВНИИПО: ${parsed.result.parkingStorage ?? "maneuver"}; Q_f×${parsed.result.parkingTierFactor ?? 1}`
+        : parsed.result.parkingMethod === "airChange"
+          ? "по кратности"
+          : parsed.result.fireSources && parsed.result.fireSources.length > 0
+            ? `очагов ${parsed.result.fireSources.length}; ${parsed.result.firePlumeModeUsed === "merged" ? "объединённый факел" : "независимые колонки"}`
+            : "—";
+    const evac = parsed.result.checks.find((c) => c.code === "EVACUATION_SMOKE_FREE");
     smokeRows.push([
       parsed.input.systemCode || "ДУ",
       SMOKE_SCENARIO_LABELS[parsed.input.scenario] ?? parsed.input.scenario,
+      variant,
       num(parsed.result.massFlowKgS, 3),
       num(parsed.result.smokeTempC, 1),
       num(parsed.result.fanVolumeFlowM3h, 0),
       num(parsed.result.requiredPressurePa, 0),
       num(parsed.result.compensationM3h, 0),
+      evac ? (evac.ok ? "проходит" : "не проходит") : "—",
       fan,
     ]);
   }
