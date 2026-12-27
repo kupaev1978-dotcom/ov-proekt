@@ -201,7 +201,7 @@ export interface GrilleItem extends CatalogBaseItem {
 
 // --- Клапаны и арматура ------------------------------------------------------
 
-export type ValveType = "airDamper" | "checkValve" | "fireDamper" | "smokeDamper" | "balancingValve";
+export type ValveType = "airDamper" | "checkValve" | "fireDamper" | "smokeDamper" | "balancingValve" | "controlValve";
 
 export const VALVE_TYPE_LABELS: Record<ValveType, string> = {
   airDamper: "Клапан воздушный",
@@ -209,7 +209,15 @@ export const VALVE_TYPE_LABELS: Record<ValveType, string> = {
   fireDamper: "Клапан противопожарный",
   smokeDamper: "Клапан дымовой",
   balancingValve: "Клапан балансировочный",
+  controlValve: "Клапан регулирующий",
 };
+
+export interface ValveSettingPoint {
+  /** Настройка в единицах каталога (обороты, % или ступень). */
+  setting: number;
+  /** Пропускная способность Kv при этой настройке, м³/ч. */
+  kvM3h: number;
+}
 
 export interface ValveItem extends CatalogBaseItem {
   kind: "valve";
@@ -219,8 +227,12 @@ export interface ValveItem extends CatalogBaseItem {
   heightMm?: number;
   fireResistanceClass?: string;
   pressureDropPa?: number;
-  /** Пропускная способность Kv, м³/ч (для гидравлической балансировки). */
+  /** Пропускная способность Kv (Kvs — максимальная), м³/ч. */
   kvM3h?: number;
+  /** Табличная характеристика Kv по настройке (для балансировочных клапанов). */
+  settingCurve?: ValveSettingPoint[];
+  /** Единица настройки: «оборот», «%», «ступень» и т. п. */
+  settingUnit?: string;
   maxVelocityMs?: number;
   actuator?: string;
   voltageV?: number;
@@ -282,6 +294,8 @@ export interface PumpItem extends CatalogBaseItem {
   powerKw: number;
   efficiency: number;
   maxTempC?: number;
+  /** Требуемый кавитационный запас NPSHr, м (по каталогу). */
+  npshRequiredM?: number;
   curve: PumpCurvePoint[];
   massKg?: number;
   widthMm?: number;

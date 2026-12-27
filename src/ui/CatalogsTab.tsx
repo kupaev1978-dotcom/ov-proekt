@@ -118,6 +118,8 @@ function itemSpecs(item: CatalogItem): string {
             ? `${item.widthMm}×${item.heightMm} мм`
             : "размеры: нет данных",
         item.fireResistanceClass ? `класс ${item.fireResistanceClass}` : "",
+        item.kvM3h !== undefined ? `Kvs ${formatRu(item.kvM3h, 2)} м³/ч` : "Kv: нет данных",
+        item.settingCurve && item.settingCurve.length >= 2 ? `настройка: ${item.settingCurve.length} точек` : "",
         item.pressureDropPa !== undefined ? `Δp ${formatRu(item.pressureDropPa, 0)} Па` : "Δp: нет данных",
         item.actuator ?? "",
       ]

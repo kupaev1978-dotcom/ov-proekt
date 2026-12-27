@@ -439,7 +439,12 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
       "Требуемый напор, м",
       "Худшая ветвь",
       "Потери, Па",
+      "Арматура",
+      "Увязка колец",
       "Насос",
+      "Рабочая точка",
+      "NPSH",
+      "Кавитация",
       "Статус",
     ],
   ];
@@ -449,7 +454,37 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     if (!parsed) continue;
     hydCount++;
     const r = parsed.result;
-    const allOk = r.checks.every((c) => c.ok);
+    const pump = parsed.selectedPump;
+    const allOk = r.checks.every((c) => c.ok) && (!pump || pump.ok);
+    const valveSummary = r.branches
+      .map((b) => {
+        const parts: string[] = [];
+        if (b.controlValve) parts.push(`рег. ${b.controlValve.valve.model} (a=${b.controlValve.authority !== null ? b.controlValve.authority.toFixed(2) : "—"})`);
+        if (b.balancingValve) {
+          parts.push(
+            `бал. ${b.balancingValve.valve.model} (${b.balancingValve.setting !== null ? `${b.balancingValve.setting.toFixed(2)} ${b.balancingValve.settingUnit}` : "—"})`,
+          );
+        }
+        return parts.length > 0 ? `${b.name}: ${parts.join(", ")}` : "";
+      })
+      .filter(Boolean)
+      .join("; ");
+    const ringSummary = (r.rings ?? [])
+      .map((ring) => `${ring.ringId}: ${ring.maxNaturalMismatchPercent.toFixed(1)} % / ${ring.maxFinalMismatchPercent.toFixed(1)} %`)
+      .join("; ");
+    const npshText =
+      pump && pump.npshRequiredM !== null && pump.npshRequiredM !== undefined
+        ? `${pump.npshAvailableM !== null && pump.npshAvailableM !== undefined ? pump.npshAvailableM.toFixed(2) : "—"} / ${pump.npshRequiredM.toFixed(2)} м`
+        : pump
+          ? `${pump.npshAvailableM !== null && pump.npshAvailableM !== undefined ? pump.npshAvailableM.toFixed(2) : "—"} / нет данных`
+          : "—";
+    const cavitationText = pump
+      ? pump.cavitationChecked === false || pump.npshRequiredM === null || pump.npshRequiredM === undefined
+        ? "не проверялась"
+        : pump.cavitationOk
+          ? `запас ${(pump.npshMarginM ?? 0).toFixed(2)} м`
+          : "недостаточен"
+      : "—";
     hydRows.push([
       parsed.input.systemCode || "ХС",
       parsed.input.mode === "cooling" ? "холодоснабжение" : "теплоснабжение",
@@ -457,7 +492,12 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
       num(r.requiredPumpHeadM, 2),
       r.worstBranchName,
       num(r.worstPathPa, 0),
-      parsed.selectedPump ? `${parsed.selectedPump.item.model} (${parsed.selectedPump.item.brand})` : "—",
+      valveSummary || "—",
+      ringSummary || "—",
+      pump ? `${pump.item.model} (${pump.item.brand})` : "—",
+      pump && pump.workingQ_M3h !== null && pump.workingH_M !== null ? `${pump.workingQ_M3h.toFixed(2)} м³/ч; ${pump.workingH_M.toFixed(2)} м` : "—",
+      npshText,
+      cavitationText,
       allOk ? "в пределах" : "есть замечания",
     ]);
   }

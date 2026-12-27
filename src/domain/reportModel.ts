@@ -354,6 +354,18 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
       blocks.push({ kind: "table", rows: entry.checksRows });
       blocks.push({ kind: "heading", text: `Ветви — ${entry.title}`, level: 2 });
       blocks.push({ kind: "table", rows: entry.branchesRows });
+      if (entry.valvesRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Арматура и настройка — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.valvesRows });
+      }
+      if (entry.equipmentRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Потери в оборудовании — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.equipmentRows });
+      }
+      if (entry.ringsRows.length > 1) {
+        blocks.push({ kind: "heading", text: `Увязка колец — ${entry.title}`, level: 2 });
+        blocks.push({ kind: "table", rows: entry.ringsRows });
+      }
       blocks.push({ kind: "heading", text: `Подбор насоса — ${entry.title}`, level: 2 });
       blocks.push({ kind: "table", rows: entry.pumpRows });
     }

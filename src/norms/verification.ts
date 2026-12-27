@@ -35,9 +35,13 @@ import { ENVELOPE_KINDS } from "./envelope";
 import {
   HYDRAULICS_DEFAULTS,
   HYDRAULICS_SOURCE,
+  NPSH_DEFAULTS,
   PIPE_MATERIALS,
   PIPE_VELOCITY_LIMITS,
+  RING_BALANCING_LIMITS,
+  VALVE_AUTHORITY_LIMITS,
   WATER_PROPERTIES,
+  WATER_VAPOR_ANTOINE,
 } from "./hydraulics";
 import { MICROCLIMATE_DATE, PURPOSE_MICROCLIMATE } from "./microclimate";
 import { NATURAL_VENT_SOURCE } from "./naturalVentilation";
@@ -237,11 +241,11 @@ export const VERIFICATION_BENCHMARKS: VerificationBenchmark[] = [
   },
   {
     id: "hydraulics-pump",
-    title: "Гидравлика: потери на трение, требуемый напор и Kv балансировочного клапана",
+    title: "Гидравлика: потери на трение, требуемый напор, Kv и авторитет клапана, настройка, увязка ветвей и колец",
     module: "src/core/hydraulics.ts",
-    reference: "Δp = λ·(l/d)·ρv²/2 + Σζ·ρv²/2; Kv = G/√(Δp_бар); H_насоса = H_сети·(1 + запас/100)",
+    reference: "Δp = λ·(l/d)·ρv²/2 + Σζ·ρv²/2; Kv = G/√(Δp_бар); a = Δp_кл/(Δp_кл+Δp_контура); H_насоса = H_сети·(1 + запас/100); NPSHa = (p₀−p_н)/(ρg)+H_ст−Δp_вс/(ρg)",
     testFile: "src/core/hydraulics.test.ts",
-    note: "Эталон ручного расчёта для водяной сети и подбора насоса.",
+    note: "Эталон ручного расчёта для водяной сети, арматуры, увязки и подбора насоса с проверкой кавитации.",
   },
 ];
 
@@ -1183,6 +1187,81 @@ function buildGroups(): VerificationGroup[] {
         VERIFY_DATE,
         `ΔT = ${HYDRAULICS_DEFAULTS.deltaTK} К; запас ${HYDRAULICS_DEFAULTS.reservePercent} %; запас двигателя ${HYDRAULICS_DEFAULTS.motorReserve}`,
         "Параметры расчёта задаются пользователем; значения по умолчанию — допущения, требуют сверки с проектом.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("hydraulics"),
+        "hydraulics",
+        "Авторитет регулирующего клапана",
+        "СП 60.13330.2020 (с изм. 1–3); методики производителей регулирующих клапанов",
+        "2020, изм. 1–3",
+        "справочное требование",
+        VALVE_AUTHORITY_LIMITS.status,
+        VALVE_AUTHORITY_LIMITS.source,
+        VERIFY_DATE,
+        `a = Δp_кл/(Δp_кл + Δp_контура) ≥ ${VALVE_AUTHORITY_LIMITS.controlMin}; целевое значение ${VALVE_AUTHORITY_LIMITS.controlTarget}`,
+        "Авторитет вычисляется по каталогу Kvs клапана; минимальное значение принято справочно, сверить с методикой производителя и проектом.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("hydraulics"),
+        "hydraulics",
+        "Настройка балансировочного клапана по характеристике Kv каталога",
+        "Каталоги балансировочных клапанов; СП 124.13330.2012 (с изм. 1–3)",
+        "2012, изм. 1–3",
+        "справочная модель",
+        "needs_check",
+        HYDRAULICS_SOURCE,
+        VERIFY_DATE,
+        "Kv = G/√(Δp/1 бар); настройка — обратная интерполяция таблицы Kv(setting) каталога; при отсутствии таблицы — линейная зависимость (справочно)",
+        "Требуемая настройка и Kv берутся из каталога арматуры; при отсутствии заводской таблицы настройки применяется линейное допущение.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("hydraulics"),
+        "hydraulics",
+        "Увязка ветвей и колец (параллельных ветвей)",
+        "СП 124.13330.2012 (с изм. 1–3); СП 60.13330.2020 (с изм. 1–3)",
+        "2012, изм. 1–3 / 2020, изм. 1–3",
+        "расчётная проверка",
+        RING_BALANCING_LIMITS.status,
+        RING_BALANCING_LIMITS.source,
+        VERIFY_DATE,
+        `Q_ест,i = Q_Σ·(1/√S_i)/Σ(1/√S_j); S_i = Δp_i/Q_i²; допустимая невязка ±${RING_BALANCING_LIMITS.tolerancePercent} %`,
+        "Кольца рассматриваются как группы параллельных ветвей с равенством потерь давления; сложные многокольцевые схемы требуют узлового расчёта. Допуск невязки — справочное допущение.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("hydraulics"),
+        "hydraulics",
+        "Проверка кавитации насоса (NPSH)",
+        "СП 60.13330.2020 (с изм. 1–3); паспорта насосов",
+        "2020, изм. 1–3",
+        "справочная проверка",
+        NPSH_DEFAULTS.status,
+        NPSH_DEFAULTS.source,
+        VERIFY_DATE,
+        `NPSHa = (p₀ − p_н)/(ρg) + H_ст − Δp_вс/(ρg) ≥ NPSHr + ${NPSH_DEFAULTS.safetyMarginM} м; p_атм = ${NPSH_DEFAULTS.atmosphericPressureKPa} кПа; коэффициенты Антуана ${WATER_VAPOR_ANTOINE.a}; ${WATER_VAPOR_ANTOINE.b}; ${WATER_VAPOR_ANTOINE.c} (${WATER_VAPOR_ANTOINE.tMinC}…${WATER_VAPOR_ANTOINE.tMaxC} °C)`,
+        "NPSHr принимается по каталогу насоса; запас 0,5 м и формула давления насыщенных паров — справочные, требуют сверки с паспортом и проектом.",
+      ),
+    );
+    items.push(
+      makeItem(
+        nextId("hydraulics"),
+        "hydraulics",
+        "Потери в оборудовании водяного контура",
+        "Паспорта и каталоги оборудования; СП 60.13330.2020 (с изм. 1–3)",
+        "2020, изм. 1–3",
+        "исходные данные",
+        "needs_check",
+        HYDRAULICS_SOURCE,
+        VERIFY_DATE,
+        "Δp_оборудования задаётся пользователем по паспортам (чиллер, теплообменник, фильтр, потребитель, арматура) и суммируется с потерями труб",
+        "Значения потерь в оборудовании не нормируются и принимаются по каталогу/паспорту конкретного оборудования.",
       ),
     );
     groups.push(group("hydraulics", "Гидравлика и тепловые сети", items));

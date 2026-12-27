@@ -1341,6 +1341,9 @@ export interface HydraulicsReportEntry {
   paramsRows: ReportRow[];
   checksRows: ReportRow[];
   branchesRows: ReportRow[];
+  valvesRows: ReportRow[];
+  equipmentRows: ReportRow[];
+  ringsRows: ReportRow[];
   pumpRows: ReportRow[];
 }
 
@@ -1371,17 +1374,45 @@ export function buildHydraulicsReport(calcs: CalculationRow[]): HydraulicsReport
     }
     const paramsRows: ReportRow[] = [{ cells: ["Параметр", "Значение"], kind: "header" }];
     const add = (p: string, v: string) => paramsRows.push({ cells: [p, v], kind: "data" });
-    add("Расчётный расход воды", `${formatRu(result.totalFlowM3h, 2)} м³/ч`);
+    add("Расход воды", `${formatRu(result.totalFlowM3h, 2)} м³/ч`);
     add("Худшая ветвь", result.worstBranchName);
     add("Потери по худшей ветви", `${formatRu(result.worstPathPa, 0)} Па`);
     add("Требуемый напор насоса", `${formatRu(result.requiredPumpHeadM, 2)} м вод. ст. (${formatRu(result.requiredPumpHeadPa, 0)} Па)`);
     add("Требуемый расход насоса", `${formatRu(result.requiredPumpFlowM3h, 2)} м³/ч`);
     add("Потери в магистрали (подача+обратка)", `${formatRu(result.main.pipeLossPa, 0)} Па`);
     add("Сопротивление чиллера", `${formatRu(result.chillerLossPa, 0)} Па`);
+    if (result.commonEquipmentLossPa !== undefined) {
+      add("Потери в общем оборудовании (всего)", `${formatRu(result.commonEquipmentLossPa, 0)} Па`);
+    }
+    add("Технологические потери в оборудовании", `${result.equipmentLosses?.length ?? 0} поз.`);
+    if (selectedPump) {
+      const npshText =
+        selectedPump.npshRequiredM !== null && selectedPump.npshRequiredM !== undefined
+          ? `NPSHa ${selectedPump.npshAvailableM !== null && selectedPump.npshAvailableM !== undefined ? formatRu(selectedPump.npshAvailableM, 2) : "—"} м / NPSHr ${formatRu(selectedPump.npshRequiredM, 2)} м (${selectedPump.cavitationOk ? "кавитация не возникает" : "кавитационный запас недостаточен"})`
+          : `NPSHa ${selectedPump.npshAvailableM !== null && selectedPump.npshAvailableM !== undefined ? formatRu(selectedPump.npshAvailableM, 2) : "—"} м; NPSHr не задан`;
+      add("Кавитационный запас выбранного насоса", npshText);
+    }
 
     const checksRows: ReportRow[] = [{ cells: ["Проверка", "Результат", "Сообщение"], kind: "header" }];
     for (const c of result.checks) {
       checksRows.push({ cells: [c.title, c.ok ? "проходит" : "не проходит", c.message], kind: "data" });
+    }
+    if (selectedPump?.checks) {
+      for (const c of selectedPump.checks) {
+        checksRows.push({
+          cells: [`Насос ${selectedPump.item.model}: ${c.title}`, c.ok ? "проходит" : "не проходит", c.message],
+          kind: "data",
+        });
+      }
+    } else if (selectedPump) {
+      checksRows.push({
+        cells: [
+          `Насос ${selectedPump.item.model}: проверки`,
+          selectedPump.ok ? "проходит" : "не проходит",
+          selectedPump.issues[0] ?? "Проверки насоса выполнены.",
+        ],
+        kind: "data",
+      });
     }
 
     const branchesRows: ReportRow[] = [
@@ -1406,35 +1437,154 @@ export function buildHydraulicsReport(calcs: CalculationRow[]): HydraulicsReport
       });
     }
 
+    const valvesRows: ReportRow[] = [
+      {
+        cells: [
+          "Ветвь",
+          "Тип клапана",
+          "Модель",
+          "Производитель, каталог, источник",
+          "Kv треб., м³/ч",
+          "Kvs, м³/ч",
+          "Δp, Па",
+          "Авторитет",
+          "Настройка",
+          "Статус",
+        ],
+        kind: "header",
+      },
+    ];
+    for (const b of result.branches) {
+      if (b.controlValve) {
+        valvesRows.push({
+          cells: [
+            b.name,
+            "Регулирующий",
+            b.controlValve.valve.model,
+            catalogSourceText(b.controlValve.valve),
+            "—",
+            formatRu(b.controlValve.valve.kvM3h, 2),
+            formatRu(b.controlValve.pressurePa, 0),
+            b.controlValve.authority !== null ? formatRu(b.controlValve.authority, 2) : "—",
+            "—",
+            b.controlValve.ok ? "подобран" : b.controlValve.issues[0] ?? "не проходит",
+          ],
+          kind: "data",
+        });
+      }
+      if (b.balancingValve) {
+        valvesRows.push({
+          cells: [
+            b.name,
+            "Балансировочный",
+            b.balancingValve.valve.model,
+            catalogSourceText(b.balancingValve.valve),
+            b.balancingKvRequired !== null ? formatRu(b.balancingKvRequired, 2) : "—",
+            formatRu(b.balancingValve.valve.kvM3h, 2),
+            formatRu(b.balancingValve.pressurePa, 0),
+            b.balancingValve.authority !== null ? formatRu(b.balancingValve.authority, 2) : "—",
+            b.balancingValve.setting !== null
+              ? `${formatRu(b.balancingValve.setting, 2)} ${b.balancingValve.settingUnit}${b.balancingValve.settingPercent !== null ? ` (${formatRu(b.balancingValve.settingPercent, 0)} %)` : ""}`
+              : "—",
+            b.balancingValve.ok ? "подобран" : b.balancingValve.issues[0] ?? "не проходит",
+          ],
+          kind: "data",
+        });
+      }
+    }
+
+    const equipmentRows: ReportRow[] = [
+      { cells: ["Контур", "Оборудование", "Потери, Па"], kind: "header" },
+    ];
+    for (const e of result.equipmentLosses ?? []) {
+      equipmentRows.push({
+        cells: [
+          e.scope === "common" ? "Общий" : `Ветвь «${e.branchName ?? "—"}»`,
+          e.name,
+          formatRu(e.pressurePa, 0),
+        ],
+        kind: "data",
+      });
+    }
+
+    const ringsRows: ReportRow[] = [
+      {
+        cells: ["Кольцо", "Ветви", "Расход расч., м³/ч", "Естественное распределение, м³/ч", "Естественная невязка, %", "Невязка после настройки, %", "Статус"],
+        kind: "header",
+      },
+    ];
+    for (const r of result.rings ?? []) {
+      ringsRows.push({
+        cells: [
+          r.ringId,
+          r.branchNames.join(", "),
+          formatRu(r.totalDesignFlowM3h, 2),
+          r.branches.map((b) => `${b.branchName}: ${formatRu(b.naturalFlowM3h, 2)}`).join("; "),
+          formatRu(r.maxNaturalMismatchPercent, 1),
+          formatRu(r.maxFinalMismatchPercent, 1),
+          r.ok ? "увязано" : "не увязано",
+        ],
+        kind: "data",
+      });
+    }
+
     const pumpRows: ReportRow[] = [
-      { cells: ["Модель", "Производитель, каталог, источник", "Q, м³/ч", "H, м", "N, кВт", "Рабочая точка", "Статус"], kind: "header" },
+      {
+        cells: [
+          "Модель",
+          "Производитель, каталог, источник",
+          "Q, м³/ч",
+          "H, м",
+          "КПД, %",
+          "N кат., кВт",
+          "N треб., кВт",
+          "Рабочая точка",
+          "NPSHa, м",
+          "NPSHr, м",
+          "Кавитация",
+          "Статус",
+        ],
+        kind: "header",
+      },
     ];
     const cands = [...(selectedPump ? [selectedPump] : []), ...pumpAlternatives.filter((p) => p.item.id !== selectedPump?.item.id)];
     for (const p of cands) {
+      const npsha = p.npshAvailableM;
+      const npshr = p.npshRequiredM;
       pumpRows.push({
         cells: [
           `${p.item.model} (${catalogManufacturer(p.item)})`,
           catalogSourceText(p.item),
           formatRu(p.item.flowM3h, 1),
           formatRu(p.item.headM, 1),
+          formatRu(p.efficiencyPercent !== undefined ? p.efficiencyPercent : p.item.efficiency * 100, 0),
           formatRu(p.item.powerKw, 2),
+          p.requiredMotorKw !== null ? formatRu(p.requiredMotorKw, 2) : "—",
           p.workingQ_M3h !== null && p.workingH_M !== null ? `${formatRu(p.workingQ_M3h, 2)} м³/ч; ${formatRu(p.workingH_M, 2)} м` : "—",
+          npsha !== null && npsha !== undefined ? formatRu(npsha, 2) : "—",
+          npshr !== null && npshr !== undefined ? formatRu(npshr, 2) : "нет данных",
+          p.cavitationChecked === false || npshr === null || npshr === undefined
+            ? "не проверялась"
+            : p.cavitationOk
+              ? `запас ${formatRu(p.npshMarginM ?? 0, 2)} м`
+              : "недостаточен",
           p.ok ? "подобран" : p.issues[0] ?? "не проходит проверки",
         ],
         kind: "data",
       });
     }
-    entries.push({ title, intro, paramsRows, checksRows, branchesRows, pumpRows });
+    entries.push({ title, intro, paramsRows, checksRows, branchesRows, valvesRows, equipmentRows, ringsRows, pumpRows });
   }
 
   return {
     title: "Гидравлика систем тепло- и холодоснабжения",
     entries,
     assumptions: [
-      "Гидравлический расчёт выполнен для двухтрубной симметричной схемы: магистраль (подача и обратка) и ветви к потребителям; потери в арматуре учитываются суммарным коэффициентом местных сопротивлений.",
+      "Гидравлический расчёт выполнен для двухтрубной симметричной схемы: магистраль (подача и обратка), ветви и кольца (группы параллельных ветвей) к потребителям; потери в трубопроводах и арматуре определяются по длине, местным сопротивлениям Σζ и каталогам.",
       "Свойства воды приняты при 20 °C (ρ = 998 кг/м³, c = 4,186 кДж/(кг·К), ν = 1,004·10⁻⁶ м²/с); шероховатость труб — по справочнику материалов; перед проектом сверить с сортаментом.",
-      "Балансировочные клапаны подбираются по требуемому Kv = G/√(Δp, бар) для ветвей с избытком располагаемого напора; подбор конкретной арматуры — по каталогу производителя.",
-      "Подбор насоса выполнен по кривой Q–H из каталога с проверкой рабочей точки и мощности двигателя; для демонстрационного каталога характеристики синтетические, для проверенных каталогов указаны производитель, модель и паспорт источника.",
+      "Kv и Kvs клапанов, характеристика настройки балансировочных клапанов и кривая Q–H насосов принимаются из каталогов; при отсутствии таблицы настройки применяется линейная зависимость Kv (справочно). Авторитет регулирующего клапана a = Δp_кл/(Δp_кл + Δp_контура) проверяется по справочному минимуму; для балансировочных клапанов настройка определяется обратной интерполяцией Kv(setting) с контролем невязки.",
+      "Увязка колец рассматривается как распределение расходов между параллельными ветвями по равенству потерь давления (S = Δp/Q²); сложные многокольцевые сети требуют узлового расчёта. Потери в оборудовании (чиллер, теплообменник, фильтр, потребитель) задаются по паспортам и суммируются с потерями труб.",
+      "Подбор насоса выполнен по кривой Q–H из каталога с проверкой рабочей точки, КПД, мощности двигателя и кавитационного запаса NPSHa ≥ NPSHr + запас; NPSHa рассчитан по давлению насыщенных паров воды (коэффициенты Антуана), давлению на всасывании и потерям всасывающей линии. Для демонстрационного каталога характеристики синтетические, для проверенных каталогов указаны производитель, модель и паспорт источника.",
     ],
     normatives: [
       "СП 124.13330.2012 (с изм. 1–3) «Тепловые сети» — гидравлический расчёт (справочно, требуется сверка).",

@@ -228,6 +228,18 @@ export function buildProjectDocBlocks(
       blocks.push(rowTable(entry.checksRows));
       blocks.push({ type: "heading", text: `Ветви — ${entry.title}`, level: 2 });
       blocks.push(rowTable(entry.branchesRows));
+      if (entry.valvesRows.length > 1) {
+        blocks.push({ type: "heading", text: `Арматура и настройка — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.valvesRows));
+      }
+      if (entry.equipmentRows.length > 1) {
+        blocks.push({ type: "heading", text: `Потери в оборудовании — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.equipmentRows));
+      }
+      if (entry.ringsRows.length > 1) {
+        blocks.push({ type: "heading", text: `Увязка колец — ${entry.title}`, level: 2 });
+        blocks.push(rowTable(entry.ringsRows));
+      }
       blocks.push({ type: "heading", text: `Подбор насоса — ${entry.title}`, level: 2 });
       blocks.push(rowTable(entry.pumpRows));
     }

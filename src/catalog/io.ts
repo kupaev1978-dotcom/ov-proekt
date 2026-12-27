@@ -43,6 +43,7 @@ import {
   type SilencerItem,
   type SplitItem,
   type ValveItem,
+  type ValveSettingPoint,
   type ValveType,
   type VrfComponent,
   type VrfItem,
@@ -159,6 +160,8 @@ const VALVE_COLUMNS: ColumnDef[] = [
   { key: "fireResistanceClass", label: "Класс огнестойкости" },
   { key: "pressureDropPa", label: "Сопротивление, Па" },
   { key: "kvM3h", label: "Kv, м³/ч" },
+  { key: "settingCurve", label: "Kv по настройке (настройка:Kv)" },
+  { key: "settingUnit", label: "Ед. настройки" },
   { key: "maxVelocityMs", label: "Макс. скорость, м/с" },
   { key: "actuator", label: "Привод" },
   { key: "voltageV", label: "Напряжение, В" },
@@ -218,6 +221,7 @@ const PUMP_COLUMNS: ColumnDef[] = [
   { key: "powerKw", label: "Мощность, кВт" },
   { key: "efficiency", label: "КПД, %" },
   { key: "maxTempC", label: "Температура макс, °C" },
+  { key: "npshRequiredM", label: "NPSHr, м" },
   { key: "pumpCurve", label: "Кривая Q–H (Q:H)" },
   { key: "widthMm", label: "Ширина, мм" },
   { key: "heightMm", label: "Высота, мм" },
@@ -493,6 +497,7 @@ function parseValveType(v: string | undefined): ValveType | null {
   if (s.includes("противопожар") || s === "firedamper") return "fireDamper";
   if (s.includes("дымов") || s === "smokedamper") return "smokeDamper";
   if (s.includes("балансир") || s === "balancingvalve") return "balancingValve";
+  if (s.includes("регулир") || s === "controlvalve") return "controlValve";
   return null;
 }
 
@@ -620,6 +625,27 @@ function parsePumpCurve(text: string | undefined): PumpCurvePoint[] {
   return points.sort((a, b) => a.qM3h - b.qM3h);
 }
 
+function serializeValveSettingCurve(curve: ValveSettingPoint[]): string {
+  return curve.map((p) => `${numOut(p.setting)}:${numOut(p.kvM3h)}`).join("; ");
+}
+
+function parseValveSettingCurve(text: string | undefined): ValveSettingPoint[] | undefined {
+  const points: ValveSettingPoint[] = [];
+  if (!text) return undefined;
+  for (const part of text.split(";")) {
+    const chunk = part.trim();
+    if (!chunk) continue;
+    const pieces = chunk.split(":").map((x) => x.trim());
+    const setting = parseNum(pieces[0]);
+    const kv = parseNum(pieces[1]);
+    if (setting === null || kv === null || setting < 0 || kv < 0) continue;
+    points.push({ setting, kvM3h: kv });
+  }
+  if (points.length === 0) return undefined;
+  points.sort((a, b) => a.setting - b.setting);
+  return points;
+}
+
 function parsePumpType(v: string | undefined): PumpType | null {
   const s = norm(v ?? "");
   if (!s) return null;
@@ -737,6 +763,8 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem, catalog?: Ca
         fireResistanceClass: item.fireResistanceClass ?? "",
         pressureDropPa: numOut(item.pressureDropPa),
         kvM3h: numOut(item.kvM3h),
+        settingCurve: serializeValveSettingCurve(item.settingCurve ?? []),
+        settingUnit: item.settingUnit ?? "",
         maxVelocityMs: numOut(item.maxVelocityMs),
         actuator: item.actuator ?? "",
         voltageV: numOut(item.voltageV),
@@ -778,6 +806,7 @@ export function itemToRecord(_kind: CatalogKind, item: CatalogItem, catalog?: Ca
         powerKw: numOut(item.powerKw),
         efficiency: numOut(item.efficiency * 100),
         maxTempC: numOut(item.maxTempC),
+        npshRequiredM: numOut(item.npshRequiredM),
         pumpCurve: serializePumpCurve(item.curve),
         widthMm: numOut(item.widthMm),
         heightMm: numOut(item.heightMm),
@@ -1081,6 +1110,8 @@ function buildValveFromRecord(rec: Record<string, string>, defaults: BuildDefaul
     fireResistanceClass: (rec.fireResistanceClass ?? "").trim() || undefined,
     pressureDropPa: parseNum(rec.pressureDropPa) ?? undefined,
     kvM3h: parseNum(rec.kvM3h) ?? undefined,
+    settingCurve: parseValveSettingCurve(rec.settingCurve),
+    settingUnit: (rec.settingUnit ?? "").trim() || undefined,
     maxVelocityMs: parseNum(rec.maxVelocityMs) ?? undefined,
     actuator: (rec.actuator ?? "").trim() || undefined,
     voltageV: parseNum(rec.voltageV) ?? undefined,
@@ -1195,6 +1226,10 @@ function buildPumpFromRecord(rec: Record<string, string>, defaults: BuildDefault
     powerKw: power,
     efficiency,
     maxTempC: parseNum(rec.maxTempC) ?? undefined,
+    npshRequiredM: (() => {
+      const npsh = parseNum(rec.npshRequiredM);
+      return npsh !== null && npsh >= 0 ? npsh : undefined;
+    })(),
     curve: useCurve,
     massKg: parseNum(rec.massKg) ?? undefined,
     widthMm: parseNum(rec.widthMm) ?? undefined,
@@ -1618,6 +1653,18 @@ function rawValueToString(key: string, value: unknown): string {
       if (Number.isFinite(q) && Number.isFinite(h) && q >= 0 && h >= 0) pts.push({ qM3h: q, hM: h });
     }
     return serializePumpCurve(pts);
+  }
+  if (key === "settingCurve" && Array.isArray(value)) {
+    const pts: ValveSettingPoint[] = [];
+    for (const raw of value) {
+      if (!raw || typeof raw !== "object") continue;
+      const o = raw as Record<string, unknown>;
+      const setting = Number(o.setting);
+      const kv = Number(o.kvM3h);
+      if (Number.isFinite(setting) && Number.isFinite(kv) && setting >= 0 && kv >= 0) pts.push({ setting, kvM3h: kv });
+    }
+    pts.sort((a, b) => a.setting - b.setting);
+    return serializeValveSettingCurve(pts);
   }
   if (key === "sections") {
     // Секции уже обработаны в виде массива выше; сюда попадает только неожиданный формат.

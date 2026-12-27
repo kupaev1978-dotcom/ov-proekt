@@ -5,7 +5,7 @@ import { catalogItemsChecksum } from "./checksum";
 import { catalogTemplateCsv, catalogToCsv, catalogToJson, parseCatalogCsv, parseCatalogJson } from "./io";
 import { CATALOG_KINDS, type AhuItem, type CatalogRecord, type FanItem } from "./schema";
 import { catalogSourceText } from "../core/catalogRef";
-import { fanCandidatesFromCatalogs, ahuCandidatesFromCatalogs, grilleCandidatesFromCatalogs } from "../domain/equipment";
+import { fanCandidatesFromCatalogs, ahuCandidatesFromCatalogs, grilleCandidatesFromCatalogs, pumpCandidatesFromCatalogs, valveCandidatesFromCatalogs } from "../domain/equipment";
 import { selectAhus, selectFans, selectGrilles } from "../core/equipmentSelection";
 
 const VERIFIED_FAN: FanItem = {
@@ -137,6 +137,30 @@ describe("демонстрационный каталог", () => {
     });
     expect(grilleRes.some((r) => r.ok)).toBe(true);
     expect(grilleRes.filter((r) => r.ok).every((r) => r.velocityMs <= r.grille.maxVelocityMs)).toBe(true);
+  });
+
+  it("демо-каталоги содержат арматуру с Kv/настройкой и насосы с NPSHr", () => {
+    const valves = valveCandidatesFromCatalogs(DEMO_CATALOGS);
+    expect(valves.some((v) => v.valveType === "balancingValve" && (v.settingCurve?.length ?? 0) >= 2)).toBe(true);
+    expect(valves.some((v) => v.valveType === "controlValve" && v.kvM3h > 0)).toBe(true);
+    const pumps = pumpCandidatesFromCatalogs(DEMO_CATALOGS);
+    expect(pumps.length).toBeGreaterThan(3);
+    expect(pumps.every((p) => p.npshRequiredM !== undefined && p.npshRequiredM > 0)).toBe(true);
+
+    const valvesCatalog = DEMO_CATALOGS.find((c) => c.kind === "valves")!;
+    const parsedValves = parseCatalogCsv("valves", catalogToCsv(valvesCatalog));
+    expect(parsedValves.issues).toEqual([]);
+    const balancing = parsedValves.catalog!.items.find(
+      (i) => i.kind === "valve" && i.valveType === "balancingValve" && (i.settingCurve?.length ?? 0) >= 2,
+    );
+    expect(balancing).toBeDefined();
+
+    const pumpsCatalog = DEMO_CATALOGS.find((c) => c.kind === "pumps")!;
+    const parsedPumps = parseCatalogCsv("pumps", catalogToCsv(pumpsCatalog));
+    expect(parsedPumps.issues).toEqual([]);
+    const firstPump = parsedPumps.catalog!.items[0]!;
+    expect(firstPump.kind).toBe("pump");
+    if (firstPump.kind === "pump") expect(firstPump.npshRequiredM).toBeGreaterThan(0);
   });
 });
 

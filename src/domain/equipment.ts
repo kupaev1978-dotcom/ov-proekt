@@ -15,12 +15,13 @@ import type {
   PumpItem,
   SilencerItem,
   SplitItem,
+  ValveItem,
   VrfItem,
 } from "../catalog/schema";
 import { catalogItemsChecksum } from "../catalog/checksum";
 import type { SilencerCandidate } from "../core/acoustics";
 import type { CatalogRef } from "../core/catalogRef";
-import type { PumpCandidate } from "../core/hydraulics";
+import type { HydraulicValveCandidate, PumpCandidate } from "../core/hydraulics";
 import type {
   AhuCandidate,
   AhuCandidateResult,
@@ -300,6 +301,7 @@ export function pumpCandidatesFromCatalogs(catalogs: CatalogRecord[]): PumpCandi
         powerKw: p.powerKw,
         efficiency: p.efficiency,
         maxTempC: p.maxTempC,
+        npshRequiredM: p.npshRequiredM,
         curve: p.curve,
         massKg: p.massKg,
         priceRub: p.priceRub,
@@ -307,6 +309,40 @@ export function pumpCandidatesFromCatalogs(catalogs: CatalogRecord[]): PumpCandi
         date: p.date,
         demo: p.demo,
         ...itemSourceMeta(p, cat),
+        catalogName: cat.name,
+        catalogRef: catalogRefOf(cat),
+      });
+    }
+  }
+  return out;
+}
+
+export function valveCandidatesFromCatalogs(catalogs: CatalogRecord[]): HydraulicValveCandidate[] {
+  const out: HydraulicValveCandidate[] = [];
+  for (const cat of catalogs) {
+    if (cat.kind !== "valves") continue;
+    for (const raw of cat.items) {
+      if (raw.kind !== "valve") continue;
+      const v = raw as ValveItem;
+      if (v.valveType !== "balancingValve" && v.valveType !== "controlValve") continue;
+      if (!(typeof v.kvM3h === "number" && v.kvM3h > 0)) continue;
+      out.push({
+        id: v.id,
+        brand: v.brand,
+        model: v.model,
+        name: v.name,
+        valveType: v.valveType,
+        diameterMm: v.diameterMm,
+        kvM3h: v.kvM3h,
+        settingCurve: v.settingCurve,
+        settingUnit: v.settingUnit,
+        pressureDropPa: v.pressureDropPa,
+        maxVelocityMs: v.maxVelocityMs,
+        actuator: v.actuator,
+        source: v.source,
+        date: v.date,
+        demo: v.demo,
+        ...itemSourceMeta(v, cat),
         catalogName: cat.name,
         catalogRef: catalogRefOf(cat),
       });

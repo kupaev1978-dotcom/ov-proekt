@@ -514,6 +514,44 @@ function buildValves(): ValveItem[] {
       notes: "Демонстрационная позиция; ручная настройка.",
     });
   }
+  const waterKvs: [number, number, number][] = [
+    [15, 2.5, 4],
+    [20, 4, 6.3],
+    [25, 6.5, 10],
+    [32, 10, 16],
+    [40, 16, 25],
+    [50, 25, 40],
+    [65, 40, 63],
+    [80, 63, 100],
+  ];
+  for (const [d, balKvs, ctrlKvs] of waterKvs) {
+    add({
+      model: `ДЕМО-КБ-Ду${d}`,
+      name: `${VALVE_TYPE_LABELS.balancingValve} ДЕМО-КБ-Ду${d}`,
+      valveType: "balancingValve",
+      diameterMm: d,
+      kvM3h: balKvs,
+      settingUnit: "оборот",
+      settingCurve: [0, 0.12, 0.3, 0.55, 1].map((k, i) => ({ setting: i, kvM3h: krub(balKvs * k, 2) })),
+      pressureDropPa: 20,
+      maxVelocityMs: 3,
+      priceRub: Math.round(3200 + d * 45),
+      notes: "Демонстрационная позиция (синтетическая характеристика Kv по настройке).",
+    });
+    add({
+      model: `ДЕМО-КР-Ду${d}`,
+      name: `${VALVE_TYPE_LABELS.controlValve} ДЕМО-КР-Ду${d}`,
+      valveType: "controlValve",
+      diameterMm: d,
+      kvM3h: ctrlKvs,
+      pressureDropPa: 30,
+      maxVelocityMs: 3,
+      actuator: "Электропривод 24 В, аналоговый сигнал",
+      voltageV: 24,
+      priceRub: Math.round(8500 + d * 70),
+      notes: "Демонстрационная позиция (синтетическая Kvs).",
+    });
+  }
   return items;
 }
 
@@ -1060,13 +1098,13 @@ const DEMO_FAN_SPECTRUM_SHAPE = [-9, -6, -4, -3, -3, -5, -8, -12];
 const DEMO_SILENCER_SHAPE = [0.45, 0.6, 0.8, 0.95, 1, 1.05, 1, 0.9];
 
 function buildPumps(): PumpItem[] {
-  const specs: { model: string; flow: number; head: number; power: number; eff: number; maxTemp: number }[] = [
-    { model: "ДЕМО-Н-25/15", flow: 8, head: 15, power: 0.75, eff: 0.45, maxTemp: 110 },
-    { model: "ДЕМО-Н-32/20", flow: 12, head: 20, power: 1.1, eff: 0.5, maxTemp: 110 },
-    { model: "ДЕМО-Н-40/25", flow: 20, head: 25, power: 2.2, eff: 0.55, maxTemp: 110 },
-    { model: "ДЕМО-Н-50/30", flow: 32, head: 30, power: 3.0, eff: 0.6, maxTemp: 110 },
-    { model: "ДЕМО-Н-65/35", flow: 45, head: 35, power: 5.5, eff: 0.62, maxTemp: 110 },
-    { model: "ДЕМО-Н-80/40", flow: 60, head: 40, power: 7.5, eff: 0.65, maxTemp: 110 },
+  const specs: { model: string; flow: number; head: number; power: number; eff: number; maxTemp: number; npsh: number }[] = [
+    { model: "ДЕМО-Н-25/15", flow: 8, head: 15, power: 0.75, eff: 0.45, maxTemp: 110, npsh: 1.5 },
+    { model: "ДЕМО-Н-32/20", flow: 12, head: 20, power: 1.1, eff: 0.5, maxTemp: 110, npsh: 1.8 },
+    { model: "ДЕМО-Н-40/25", flow: 20, head: 25, power: 2.2, eff: 0.55, maxTemp: 110, npsh: 2.2 },
+    { model: "ДЕМО-Н-50/30", flow: 32, head: 30, power: 3.0, eff: 0.6, maxTemp: 110, npsh: 2.8 },
+    { model: "ДЕМО-Н-65/35", flow: 45, head: 35, power: 5.5, eff: 0.62, maxTemp: 110, npsh: 3.2 },
+    { model: "ДЕМО-Н-80/40", flow: 60, head: 40, power: 7.5, eff: 0.65, maxTemp: 110, npsh: 3.8 },
   ];
   return specs.map((s, i) => ({
     id: `demo-pump-${i + 1}`,
@@ -1083,6 +1121,7 @@ function buildPumps(): PumpItem[] {
     powerKw: s.power,
     efficiency: s.eff,
     maxTempC: s.maxTemp,
+    npshRequiredM: s.npsh,
     curve: [
       { qM3h: 0, hM: krub(s.head * 1.2, 1) },
       { qM3h: krub(s.flow * 0.5, 1), hM: krub(s.head * 1.12, 1) },

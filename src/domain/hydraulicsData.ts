@@ -50,5 +50,12 @@ export function defaultHydraulicsInput(): HydraulicInput {
     terminalLossKPa: 25,
     chillerLossKPa: 40,
     reservePercent: 10,
+    fluidTempC: 7,
+    suctionPressureKPa: 101.325,
+    suctionStaticHeadM: 0,
+    suctionLossKPa: 0,
+    npshMarginM: 0.5,
+    controlValveAuthorityMin: 0.3,
+    ringTolerancePercent: 5,
   };
 }
