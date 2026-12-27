@@ -172,7 +172,7 @@ describe("автоматическая расстановка воздухора
     };
     const dxf = buildProjectDxf(withEquipment);
     expect(dxf).toContain("\n2\nEQUIPMENT\n");
-    expect(dxf).toContain(result.items[0]!.label ?? "");
+    expect(dxf).toContain((result.items[0]!.label ?? "").replace(/×/g, "x"));
     const model = buildReportDocument(withEquipment);
     const tables = model.blocks.filter((b) => b.kind === "table");
     expect(
