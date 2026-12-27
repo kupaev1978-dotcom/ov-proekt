@@ -1,7 +1,16 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ProjectData } from "../domain/projectService";
 import type { ReportRow } from "../domain/report";
 import { buildReportDocument, type ReportBlock } from "../domain/reportModel";
+import {
+  DEFAULT_REPORT_SECTIONS,
+  REPORT_SECTION_DEFS,
+  excludedReportSections,
+  resolveReportSections,
+  toggleReportSection,
+  type ReportSectionId,
+} from "../domain/reportSections";
+import { updateProject } from "../domain/projectService";
 import { buildReportPdf, buildReportPdfA, reportPdfFileName } from "../report/reportPdf";
 import { PDF_A2B_LIMITATIONS, type PdfA2bValidationResult } from "../io/pdfA";
 import { buildProjectDxf, dxfFileName, encodeDxfCp1251 } from "../io/dxf";
@@ -80,11 +89,20 @@ function renderBlock(block: ReportBlock, key: number) {
 export default function ReportView({
   data,
   onOpenJournal,
+  onChanged,
 }: {
   data: ProjectData;
   onOpenJournal?: () => void;
+  onChanged?: () => Promise<void>;
 }) {
   const model = useMemo(() => buildReportDocument(data), [data]);
+  const [selectedSections, setSelectedSections] = useState<ReportSectionId[]>(() => resolveReportSections(data.project));
+  const [sectionsBusy, setSectionsBusy] = useState(false);
+  const [sectionsError, setSectionsError] = useState<string | null>(null);
+  const excludedSections = useMemo(() => excludedReportSections(selectedSections), [selectedSections]);
+  useEffect(() => {
+    setSelectedSections(resolveReportSections(data.project));
+  }, [data.project]);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfMessage, setPdfMessage] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState(false);
@@ -94,6 +112,27 @@ export default function ReportView({
   const [pdfaValidation, setPdfaValidation] = useState<PdfA2bValidationResult | null>(null);
   const [dxfMessage, setDxfMessage] = useState<string | null>(null);
   const [dxfError, setDxfError] = useState(false);
+
+  const saveSections = async (next: ReportSectionId[]) => {
+    if (sectionsBusy) return;
+    setSectionsBusy(true);
+    setSectionsError(null);
+    const previous = selectedSections;
+    setSelectedSections(next);
+    try {
+      await updateProject(data.project.id, { reportSections: next });
+      if (onChanged) await onChanged();
+    } catch (e) {
+      setSelectedSections(previous);
+      setSectionsError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSectionsBusy(false);
+    }
+  };
+
+  const onToggleSection = (id: ReportSectionId, enabled: boolean) => {
+    void saveSections(toggleReportSection(selectedSections, id, enabled));
+  };
 
   const savePdf = async () => {
     setPdfBusy(true);
@@ -149,6 +188,48 @@ export default function ReportView({
 
   return (
     <section className="card report">
+      <details className="no-print report-sections" open={excludedSections.length > 0}>
+        <summary>
+          Состав отчёта: выбрано {selectedSections.length} из {REPORT_SECTION_DEFS.length}
+          {excludedSections.length > 0
+            ? ` · исключены: ${excludedSections.map((def) => def.label).join(", ")}`
+            : " · все разделы включены"}
+        </summary>
+        <p className="muted small">
+          Флажки разделов применяются к печатному отчёту, PDF, PDF/A, Word, Excel и архиву выпуска. Базовые разделы
+          «Общие сведения», «Расчётные расходы по помещениям» и «Сводка по системам» включаются всегда. Состав
+          сохраняется в проекте.
+        </p>
+        <div className="report-sections-grid">
+          {REPORT_SECTION_DEFS.map((def) => (
+            <label key={def.id} className="report-section-option" title={def.description}>
+              <input
+                type="checkbox"
+                checked={selectedSections.includes(def.id)}
+                disabled={sectionsBusy}
+                onChange={(e) => onToggleSection(def.id, e.target.checked)}
+              />
+              <span>{def.label}</span>
+            </label>
+          ))}
+        </div>
+        <div className="form-row">
+          <button
+            type="button"
+            disabled={sectionsBusy || excludedSections.length === 0}
+            onClick={() => void saveSections(DEFAULT_REPORT_SECTIONS)}
+          >
+            Включить все разделы
+          </button>
+        </div>
+        {excludedSections.length > 0 && (
+          <p className="warn small">
+            Исключённые разделы: {excludedSections.map((def) => def.title).join("; ")}.
+          </p>
+        )}
+        {sectionsBusy && <p className="muted small">Сохранение состава отчёта…</p>}
+        {sectionsError && <p className="warn small">{sectionsError}</p>}
+      </details>
       <div className="report-actions no-print">
         <button className="primary" onClick={() => window.print()}>
           Печать / PDF (A4)

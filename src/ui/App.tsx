@@ -420,7 +420,9 @@ function ProjectView({
         {screen === "catalogs" && <CatalogsTab />}
         {screen === "import" && <ImportTab data={data} onImported={afterChange} />}
         {screen === "systems" && <SystemsTab data={data} />}
-        {screen === "report" && <ReportView data={data} onOpenJournal={() => setScreen("journal")} />}
+        {screen === "report" && (
+          <ReportView data={data} onOpenJournal={() => setScreen("journal")} onChanged={afterChange} />
+        )}
         {screen === "journal" && <JournalView data={data} onNavigate={(next) => setScreen(next)} />}
         {screen === "acts" && <ActsTab data={data} onChanged={afterChange} />}
         {screen === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} onChanged={afterChange} />}

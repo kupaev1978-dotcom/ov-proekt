@@ -8,6 +8,7 @@ import { buildProjectDxf, dxfFileName, encodeDxfCp1251 } from "../io/dxf";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
 import { resolveDocForm, VOR_ACCESS_LEVELS, type ProjectDocForm, type VorAccessLevel } from "../domain/docForm";
 import { buildProjectJournal } from "../domain/projectJournal";
+import { excludedReportSections, resolveReportSections } from "../domain/reportSections";
 import { buildReleaseArchive, buildReleaseArchivePlan } from "../io/releaseArchive";
 import { updateProject } from "../domain/projectService";
 import {
@@ -147,6 +148,7 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
   const [savedForm, setSavedForm] = useState<string | null>(null);
   const journal = useMemo(() => buildProjectJournal(data), [data]);
   const archivePlan = useMemo(() => buildReleaseArchivePlan(data, { journal }), [data, journal]);
+  const excludedReportDefs = useMemo(() => excludedReportSections(resolveReportSections(data.project)), [data.project]);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveMessage, setArchiveMessage] = useState<string | null>(null);
   const [archiveError, setArchiveError] = useState<string | null>(null);
@@ -386,6 +388,12 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
           manifest.json со списком файлов, размерами и контрольными суммами SHA-256. Все файлы формируются заново
           офлайн из текущего состояния проекта.
         </p>
+        {excludedReportDefs.length > 0 && (
+          <p className="warn small">
+            Из отчётных файлов архива исключены разделы, отключённые в разделе «Отчёт»:{" "}
+            {excludedReportDefs.map((def) => def.title).join("; ")}.
+          </p>
+        )}
         <p className={journal.ready ? "ok small" : "warn small"}>
           Комплектность по журналу проекта: {journal.releaseMessage} Пройдено проверок {journal.okCount}, предупреждений{" "}
           {journal.warnCount}, ошибок {journal.errorCount}.

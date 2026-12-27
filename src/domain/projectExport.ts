@@ -13,6 +13,7 @@ import { purposeLabel } from "../norms/purposes";
 import { calcNetwork } from "./ductNetwork";
 import { parseAcousticsCalc } from "./acousticsData";
 import { resolveDocForm } from "./docForm";
+import { isReportSectionSelected, resolveReportSections, type ReportSectionId } from "./reportSections";
 import { buildElectricalSchedule } from "./electricalSchedule";
 import { buildEnergyEfficiency } from "./energyEfficiency";
 import type { ProjectEnergySettings } from "./energySettings";
@@ -173,6 +174,8 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
   const { project, building, floors, rooms, summary, climate, networks } = data;
   const sheets: XlsxSheet[] = [];
   const today = new Date().toLocaleDateString("ru-RU");
+  const reportSections = resolveReportSections(data.project);
+  const hasSection = (id: ReportSectionId): boolean => isReportSectionSelected(reportSections, id);
 
   // 1. Сводка
   const overview: Cell[][] = [
@@ -320,7 +323,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     num(summary.totalMoistureKgS * 3600, 0),
     "",
   ]);
-  sheets.push({ name: "Нагрузки", rows: loadsRows });
+  if (hasSection("loads")) sheets.push({ name: "Нагрузки", rows: loadsRows });
 
   // 6. Сети воздуховодов
   const networkSummaryRows: Cell[][] = [
@@ -399,9 +402,11 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     }
   }
   const netRows = sectionRows.length > 1 ? sectionRows : [["Сети воздуховодов не созданы."]];
-  sheets.push({ name: "Сети — участки", rows: netRows });
-  if (networkSummaryRows.length > 1) sheets.push({ name: "Сети — сводка", rows: networkSummaryRows });
-  if (mismatchRows.length > 1) sheets.push({ name: "Сети — увязка", rows: mismatchRows });
+  if (hasSection("networks")) {
+    sheets.push({ name: "Сети — участки", rows: netRows });
+    if (networkSummaryRows.length > 1) sheets.push({ name: "Сети — сводка", rows: networkSummaryRows });
+    if (mismatchRows.length > 1) sheets.push({ name: "Сети — увязка", rows: mismatchRows });
+  }
 
   // 7. Дымоудаление
   const smokeRows: Cell[][] = [
@@ -448,7 +453,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
       fan,
     ]);
   }
-  if (smokeCount > 0) sheets.push({ name: "Дымоудаление", rows: smokeRows });
+  if (hasSection("smoke") && smokeCount > 0) sheets.push({ name: "Дымоудаление", rows: smokeRows });
 
   // 8. Подпор
   const pressRows: Cell[][] = [
@@ -484,7 +489,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
       fan,
     ]);
   }
-  if (pressCount > 0) sheets.push({ name: "Подпор", rows: pressRows });
+  if (hasSection("press") && pressCount > 0) sheets.push({ name: "Подпор", rows: pressRows });
 
   // 8а. Акустика
   const acousticsRows: Cell[][] = [
@@ -523,7 +528,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
       ok ? "в пределах" : "превышение",
     ]);
   }
-  if (acousticsCount > 0) sheets.push({ name: "Акустика", rows: acousticsRows });
+  if (hasSection("acoustics") && acousticsCount > 0) sheets.push({ name: "Акустика", rows: acousticsRows });
 
   // 8б. Естественная вентиляция
   const naturalRows: Cell[][] = [
@@ -554,7 +559,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
       parsed.result.meetsRequirements ? "требования выполняются" : "не выполняется",
     ]);
   }
-  if (naturalCount > 0) sheets.push({ name: "Естественная вентиляция", rows: naturalRows });
+  if (hasSection("natural") && naturalCount > 0) sheets.push({ name: "Естественная вентиляция", rows: naturalRows });
 
   // 8в. Гидравлика
   const hydRows: Cell[][] = [
@@ -627,7 +632,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
       allOk ? "в пределах" : "есть замечания",
     ]);
   }
-  if (hydCount > 0) sheets.push({ name: "Гидравлика", rows: hydRows });
+  if (hasSection("hydraulics") && hydCount > 0) sheets.push({ name: "Гидравлика", rows: hydRows });
 
   // 8г. Электроснабжение и автоматика
   const electricalSchedule = buildElectricalSchedule(data);
@@ -687,7 +692,7 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
         ["Питающий кабель, мм²", ev.feederCableSectionMm2 ?? "не подобран"],
       );
     }
-    sheets.push({ name: "Электрика", rows: electricalRows });
+    if (hasSection("engineering")) sheets.push({ name: "Электрика", rows: electricalRows });
   }
   const kip = buildKipSchedule(data);
   if (kip.devices.length > 0 || kip.rows.length > 0 || kip.interlocks.length > 0) {
@@ -730,11 +735,11 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
         `${it.normative}${it.note ? `; ${it.note}` : ""}`,
       ]);
     }
-    sheets.push({ name: "Автоматика", rows: automationRows });
+    if (hasSection("engineering")) sheets.push({ name: "Автоматика", rows: automationRows });
   }
 
   // 8д. Энергоэффективность
-  sheets.push(buildEnergyEfficiencySheet(data));
+  if (hasSection("energy")) sheets.push(buildEnergyEfficiencySheet(data));
 
   // 9. Спецификация и ВОР
   const spec = buildSpecification(data);

@@ -9,6 +9,7 @@ import type { SavedAct } from "../domain/acts";
 import type { ProjectElectricalSettings } from "../domain/electricalSettings";
 import type { ProjectEnergySettings } from "../domain/energySettings";
 import type { ProjectBcfSettings } from "../domain/bcfSettings";
+import type { ReportSectionId } from "../domain/reportSections";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
@@ -48,6 +49,8 @@ export interface ProjectRow {
   energy?: ProjectEnergySettings;
   /** Автор и сохранённые пользователем комментарии для экспорта замечаний BCF. */
   bcf?: ProjectBcfSettings;
+  /** Выбранные разделы отчёта; отсутствие поля означает все разделы. */
+  reportSections?: ReportSectionId[];
   createdAt: string;
   updatedAt: string;
   formatVersion: number;
