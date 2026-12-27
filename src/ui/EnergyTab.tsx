@@ -38,8 +38,10 @@ export default function EnergyTab({
   onOpenReport?: () => void;
 }) {
   const [settings, setSettings] = useState<ProjectEnergySettings>(() => readEnergySettings(data.project));
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [excelMessage, setExcelMessage] = useState<string | null>(null);
+  const [excelError, setExcelError] = useState<string | null>(null);
   const assessment = useMemo(() => buildEnergyEfficiency(data, settings), [data, settings]);
 
   const patch = (part: Partial<ProjectEnergySettings>) => {
@@ -47,17 +49,17 @@ export default function EnergyTab({
   };
 
   const saveSettings = async (): Promise<boolean> => {
-    setError(null);
-    setMessage(null);
+    setSettingsError(null);
+    setSettingsMessage(null);
     try {
       const normalized = normalizeEnergySettings(settings);
       await updateProject(data.project.id, { energy: normalized });
       setSettings(normalized);
-      setMessage("Настройки расчёта сохранены в проекте и будут использованы в отчёте и Excel.");
+      setSettingsMessage("Настройки расчёта сохранены в проекте и будут использованы в отчёте и Excel.");
       if (onChanged) await onChanged();
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setSettingsError(e instanceof Error ? e.message : String(e));
       return false;
     }
   };
@@ -68,8 +70,8 @@ export default function EnergyTab({
   };
 
   const saveExcel = async () => {
-    setError(null);
-    setMessage(null);
+    setExcelError(null);
+    setExcelMessage(null);
     try {
       const normalized = normalizeEnergySettings(settings);
       await updateProject(data.project.id, { energy: normalized });
@@ -80,10 +82,10 @@ export default function EnergyTab({
         fileName,
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       );
-      setMessage(`Лист Excel с расчётом энергоэффективности сформирован: ${fileName}`);
+      setExcelMessage(`Лист Excel с расчётом энергоэффективности сформирован: ${fileName}`);
       if (onChanged) await onChanged();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setExcelError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -92,60 +94,15 @@ export default function EnergyTab({
   const recoveryCheck = assessment.checks.find((c) => c.code === "recovery");
 
   return (
+    <>
     <section className="card">
       <h2>Энергоэффективность и годовое энергопотребление</h2>
       <p className="muted small">
         Расчёт удельной мощности вентиляторов (SFP), годового потребления электроэнергии системами вентиляции и
         кондиционирования по климатическим данным и режиму работы, экономии от рекуперации теплоты и сравнение с
         целевыми удельными показателями. Климат: {assessment.climateCity}. Целевые показатели — справочные ориентиры
-        и требуют сверки с проектом и действующими нормативами.
+        и требуют сверки с проектом и действующими нормативами. Режим работы и коэффициенты — в карточке ниже.
       </p>
-
-      <div className="form-row">
-        <NumberField
-          label="Часов работы в сутки"
-          value={settings.hoursPerDay}
-          onChange={(n) => patch({ hoursPerDay: n })}
-          hint="Режим работы систем: часов в сутки"
-        />
-        <NumberField
-          label="Дней работы в неделю"
-          value={settings.daysPerWeek}
-          onChange={(n) => patch({ daysPerWeek: n })}
-          hint="Режим работы систем: дней в неделю"
-        />
-        <NumberField
-          label="Коэффициент загрузки вентиляторов"
-          value={settings.fanLoadFactor}
-          onChange={(n) => patch({ fanLoadFactor: n })}
-          hint="Средняя доля загрузки вентиляторов 0…1"
-        />
-        <NumberField
-          label="COP нагрева"
-          value={settings.heatingCop}
-          onChange={(n) => patch({ heatingCop: n })}
-          hint="1 — электронагрев; 2,5–4 — тепловой насос"
-        />
-        <NumberField
-          label="COP охлаждения"
-          value={settings.coolingCop}
-          onChange={(n) => patch({ coolingCop: n })}
-          hint="Холодильный коэффициент охлаждения"
-        />
-        <NumberField
-          label="t внутреннего воздуха, °C"
-          value={settings.indoorTempC}
-          onChange={(n) => patch({ indoorTempC: n })}
-        />
-        <NumberField
-          label="t приточного воздуха, °C"
-          value={settings.supplyTempC}
-          onChange={(n) => patch({ supplyTempC: n })}
-        />
-        <button onClick={() => void saveSettings()}>Сохранить настройки</button>
-      </div>
-      {message && <p className="ok small">{message}</p>}
-      {error && <p className="warn small">{error}</p>}
 
       <div className="stat-grid energy-stats">
         <div className="stat-card">
@@ -259,6 +216,8 @@ export default function EnergyTab({
           Скачать Excel (.xlsx)
         </button>
       </div>
+      {excelMessage && <p className="ok small">{excelMessage}</p>}
+      {excelError && <p className="warn small">{excelError}</p>}
 
       <details className="muted small">
         <summary>Допущения и примечания расчёта</summary>
@@ -269,5 +228,58 @@ export default function EnergyTab({
         </ul>
       </details>
     </section>
+
+    <section className="card">
+      <h2>Режим работы и коэффициенты расчёта</h2>
+      <p className="muted small">
+        Параметры сохраняются в проекте и используются в расчёте на этом экране, в отчёте и листе Excel.
+      </p>
+      <div className="form-row">
+        <NumberField
+          label="Часов работы в сутки"
+          value={settings.hoursPerDay}
+          onChange={(n) => patch({ hoursPerDay: n })}
+          hint="Режим работы систем: часов в сутки"
+        />
+        <NumberField
+          label="Дней работы в неделю"
+          value={settings.daysPerWeek}
+          onChange={(n) => patch({ daysPerWeek: n })}
+          hint="Режим работы систем: дней в неделю"
+        />
+        <NumberField
+          label="Коэффициент загрузки вентиляторов"
+          value={settings.fanLoadFactor}
+          onChange={(n) => patch({ fanLoadFactor: n })}
+          hint="Средняя доля загрузки вентиляторов 0…1"
+        />
+        <NumberField
+          label="COP нагрева"
+          value={settings.heatingCop}
+          onChange={(n) => patch({ heatingCop: n })}
+          hint="1 — электронагрев; 2,5–4 — тепловой насос"
+        />
+        <NumberField
+          label="COP охлаждения"
+          value={settings.coolingCop}
+          onChange={(n) => patch({ coolingCop: n })}
+          hint="Холодильный коэффициент охлаждения"
+        />
+        <NumberField
+          label="t внутреннего воздуха, °C"
+          value={settings.indoorTempC}
+          onChange={(n) => patch({ indoorTempC: n })}
+        />
+        <NumberField
+          label="t приточного воздуха, °C"
+          value={settings.supplyTempC}
+          onChange={(n) => patch({ supplyTempC: n })}
+        />
+        <button onClick={() => void saveSettings()}>Сохранить настройки</button>
+      </div>
+      {settingsMessage && <p className="ok small">{settingsMessage}</p>}
+      {settingsError && <p className="warn small">{settingsError}</p>}
+    </section>
+    </>
   );
 }
