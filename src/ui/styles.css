@@ -727,7 +727,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .plan-selected-info button { padding: 4px 10px; font-size: 13px; }
 .plan-draft-actions,
-.plan-scale-controls { align-items: flex-end; }
+.plan-scale-controls,
+.plan-equipment-controls { align-items: flex-end; }
 .plan-draft-actions button,
 .plan-scale-controls button { align-self: flex-end; }
 .plan-room-table { max-height: 320px; overflow-y: auto; margin-top: 8px; }

@@ -1,4 +1,4 @@
-import { db, type AirHandlingSettings, type CalculationRow, type DuctNetworkRow, type ProjectRow, type BuildingRow, type FloorRow, type RoomPlanPlacement, type RoomRow, type SelectionRow } from "../db/db";
+import { db, type AirHandlingSettings, type CalculationRow, type DuctNetworkRow, type ProjectRow, type BuildingRow, type FloorRow, type PlanEquipmentItem, type RoomPlanPlacement, type RoomRow, type SelectionRow } from "../db/db";
 import type { SavedAct } from "./acts";
 import { summarizeBuilding, type BuildingSummary } from "./roomCalc";
 import type { RoomImportRoom } from "../io/roomImport";
@@ -99,6 +99,32 @@ export async function updateRoomPlacement(roomId: string, placement?: RoomPlanPl
   if (placement) next.planPlacement = placement;
   else delete next.planPlacement;
   await db.rooms.put(next);
+}
+
+/** Добавить оборудование на план этажа с привязкой к системе и помещению. */
+export async function addFloorEquipment(
+  floorId: string,
+  item: Omit<PlanEquipmentItem, "id">,
+): Promise<PlanEquipmentItem> {
+  const floor = await db.floors.get(floorId);
+  if (!floor) throw new Error("Этаж не найден.");
+  const saved: PlanEquipmentItem = { ...item, id: crypto.randomUUID() };
+  const list = floor.planEquipment ? [...floor.planEquipment] : [];
+  list.push(saved);
+  await db.floors.put({ ...floor, planEquipment: list });
+  return saved;
+}
+
+/** Удалить оборудование с плана этажа. */
+export async function deleteFloorEquipment(floorId: string, equipmentId: string): Promise<void> {
+  const floor = await db.floors.get(floorId);
+  if (!floor?.planEquipment) return;
+  const list = floor.planEquipment.filter((item) => item.id !== equipmentId);
+  if (list.length === floor.planEquipment.length) return;
+  const next: FloorRow = { ...floor };
+  if (list.length > 0) next.planEquipment = list;
+  else delete next.planEquipment;
+  await db.floors.put(next);
 }
 
 export async function updateBuilding(id: string, patch: Partial<BuildingRow>): Promise<void> {

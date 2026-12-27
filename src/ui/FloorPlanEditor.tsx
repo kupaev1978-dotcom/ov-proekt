@@ -1,21 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
-import type { PlanPoint, RoomPlanPlacement, RoomRow } from "../db/db";
+import type { PlanEquipmentItem, PlanEquipmentKind, PlanPoint, RoomPlanPlacement, RoomRow } from "../db/db";
 import type { ProjectData } from "../domain/projectService";
-import { saveFloorPlanImage, updateFloor, updateRoomPlacement } from "../domain/projectService";
+import {
+  addFloorEquipment,
+  deleteFloorEquipment,
+  saveFloorPlanImage,
+  updateFloor,
+  updateRoomPlacement,
+} from "../domain/projectService";
 import { checkRoomPlanArea, placementCentroid, placementVertices, planPointDistance } from "../domain/floorPlan";
+import { PLAN_EQUIPMENT_KINDS, planEquipmentKindLabel } from "../domain/planEquipment";
 import { formatRu } from "../core/units";
 import { PLAN_IMAGE_MAX_BYTES, isSupportedPlanImage, readPlanImageFile } from "./planImageFile";
 
 const VIEW_H = 420;
 
-type Tool = "pan" | "rect" | "polygon" | "scale";
+type Tool = "pan" | "rect" | "polygon" | "scale" | "equipment";
 
 const TOOLS: { id: Tool; label: string }[] = [
   { id: "pan", label: "Панорама" },
   { id: "rect", label: "Прямоугольник" },
   { id: "polygon", label: "Контур" },
   { id: "scale", label: "Масштаб" },
+  { id: "equipment", label: "Оборудование" },
 ];
 
 interface ViewState {
@@ -45,6 +53,83 @@ function parseDecimal(value: string): number | null {
 
 function clampZoom(value: number): number {
   return Math.min(12, Math.max(0.2, value));
+}
+
+function EquipmentMarker({
+  item,
+  x,
+  y,
+  roomNumber,
+}: {
+  item: PlanEquipmentItem;
+  x: number;
+  y: number;
+  roomNumber?: string;
+}) {
+  const color = item.kind === "valve" ? "#b45309" : item.kind === "equipment" ? "#6d28d9" : "#0f766e";
+  const label = `${item.systemCode}${item.label ? ` · ${item.label}` : ""}`;
+  return (
+    <g>
+      <title>
+        {planEquipmentKindLabel(item.kind)}
+        {item.label ? ` ${item.label}` : ""} · система {item.systemCode}
+        {roomNumber ? ` · пом. ${roomNumber}` : ""}
+      </title>
+      {item.kind === "grille" ? (
+        <>
+          <rect x={x - 10} y={y - 6} width={20} height={12} rx={1} fill="#ffffff" stroke={color} strokeWidth={1.6} />
+          <line x1={x - 4} y1={y - 6} x2={x - 4} y2={y + 6} stroke={color} strokeWidth={1} />
+          <line x1={x + 4} y1={y - 6} x2={x + 4} y2={y + 6} stroke={color} strokeWidth={1} />
+        </>
+      ) : item.kind === "diffuser" ? (
+        <>
+          <circle cx={x} cy={y} r={9} fill="#ffffff" stroke={color} strokeWidth={1.6} />
+          <line x1={x - 9} y1={y} x2={x + 9} y2={y} stroke={color} strokeWidth={1} />
+          <line x1={x} y1={y - 9} x2={x} y2={y + 9} stroke={color} strokeWidth={1} />
+        </>
+      ) : item.kind === "valve" ? (
+        <>
+          <polygon points={`${x - 11},${y - 7} ${x - 11},${y + 7} ${x},${y}`} fill="#ffffff" stroke={color} strokeWidth={1.6} />
+          <polygon points={`${x + 11},${y - 7} ${x + 11},${y + 7} ${x},${y}`} fill="#ffffff" stroke={color} strokeWidth={1.6} />
+        </>
+      ) : (
+        <>
+          <rect x={x - 12} y={y - 8} width={24} height={16} rx={2} fill="#ffffff" stroke={color} strokeWidth={1.6} />
+          <line x1={x - 12} y1={y - 8} x2={x + 12} y2={y + 8} stroke={color} strokeWidth={1} />
+          <line x1={x - 12} y1={y + 8} x2={x + 12} y2={y - 8} stroke={color} strokeWidth={1} />
+        </>
+      )}
+      <text
+        x={x + 15}
+        y={y - 6}
+        fontSize={10}
+        fontWeight={600}
+        fill="#0f172a"
+        stroke="#ffffff"
+        strokeWidth={2.5}
+        paintOrder="stroke"
+        pointerEvents="none"
+        style={{ userSelect: "none" }}
+      >
+        {label}
+      </text>
+      {roomNumber && (
+        <text
+          x={x + 15}
+          y={y + 8}
+          fontSize={9}
+          fill="#475569"
+          stroke="#ffffff"
+          strokeWidth={2.5}
+          paintOrder="stroke"
+          pointerEvents="none"
+          style={{ userSelect: "none" }}
+        >
+          пом. {roomNumber}
+        </text>
+      )}
+    </g>
+  );
 }
 
 export default function FloorPlanEditor({ data, onChanged }: { data: ProjectData; onChanged: () => Promise<void> }) {
@@ -77,6 +162,22 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
   const [scalePoints, setScalePoints] = useState<PlanPoint[]>([]);
   const [scaleMeters, setScaleMeters] = useState("");
   const [scaleInput, setScaleInput] = useState("");
+  const [equipmentKind, setEquipmentKind] = useState<PlanEquipmentKind>("grille");
+  const [equipmentSystem, setEquipmentSystem] = useState("");
+  const [equipmentRoomId, setEquipmentRoomId] = useState<string>(() => floorRooms[0]?.id ?? "");
+  const [equipmentLabel, setEquipmentLabel] = useState("");
+
+  const systemCodes = useMemo(() => {
+    const codes = new Set<string>();
+    for (const sys of data.summary.systems) {
+      if (sys.code.trim() !== "") codes.add(sys.code.trim());
+    }
+    for (const room of floorRooms) {
+      if (room.supplySystem?.trim()) codes.add(room.supplySystem.trim());
+      if (room.exhaustSystem?.trim()) codes.add(room.exhaustSystem.trim());
+    }
+    return [...codes];
+  }, [data.summary.systems, floorRooms]);
 
   const [naturalDims, setNaturalDims] = useState<{ w: number; h: number } | null>(null);
   const imgW = floor.planWidthPx && floor.planWidthPx > 0 ? floor.planWidthPx : naturalDims?.w ?? 1000;
@@ -99,6 +200,9 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
     setPolyDraft([]);
     setScalePoints([]);
     setScaleMeters("");
+    setEquipmentSystem("");
+    setEquipmentRoomId(first);
+    setEquipmentLabel("");
     setMessage(null);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -387,6 +491,10 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
       setError(null);
       setMessage(null);
       setScalePoints((prev) => (prev.length >= 2 ? [pt] : [...prev, pt]));
+    } else if (tool === "equipment") {
+      const pt = toImagePoint(e.clientX, e.clientY);
+      if (!pt) return;
+      void placeEquipment(pt);
     }
   };
 
@@ -429,9 +537,60 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
     await saveScale(value);
   };
 
+  const placeEquipment = async (pt: PlanPoint) => {
+    const systemCode = equipmentSystem.trim();
+    if (systemCode === "") {
+      setError("Укажите систему для оборудования (например, П1 или В1).");
+      return;
+    }
+    const room = floorRooms.find((r) => r.id === equipmentRoomId) ?? selectedRoom;
+    if (!room) {
+      setError("Выберите помещение, к которому привязать оборудование.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const saved = await addFloorEquipment(floor.id, {
+        kind: equipmentKind,
+        systemCode,
+        roomId: room.id,
+        label: equipmentLabel.trim() || undefined,
+        x: pt.x,
+        y: pt.y,
+      });
+      setMessage(
+        `${planEquipmentKindLabel(saved.kind)} ${saved.systemCode} размещён(а) в помещении ${room.number}. Кликните по плану, чтобы добавить ещё одну позицию.`,
+      );
+      await onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeEquipment = async (equipmentId: string) => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await deleteFloorEquipment(floor.id, equipmentId);
+      setMessage("Оборудование удалено с плана.");
+      await onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const selectedCheck = selectedRoom ? checkRoomPlanArea(selectedRoom, floor) : null;
   const mismatchCount = floorRooms.filter((r) => checkRoomPlanArea(r, floor)?.mismatch).length;
   const placedRooms = floorRooms.filter((r) => r.planPlacement);
+  const floorEquipment = floor.planEquipment ?? [];
+  const equipmentRoom = floorRooms.find((r) => r.id === equipmentRoomId) ?? selectedRoom;
 
   return (
     <div className="form-section plan-editor">
@@ -488,6 +647,16 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
                     setRectDraft(null);
                     setPolyDraft([]);
                     setError(null);
+                    if (item.id === "equipment") {
+                      if (selectedRoom) {
+                        setEquipmentRoomId((prev) => prev || selectedRoom.id);
+                        if (!equipmentSystem.trim()) {
+                          setEquipmentSystem(selectedRoom.supplySystem?.trim() || selectedRoom.exhaustSystem?.trim() || systemCodes[0] || "");
+                        }
+                      } else if (!equipmentSystem.trim() && systemCodes[0]) {
+                        setEquipmentSystem(systemCodes[0]);
+                      }
+                    }
                   }}
                 >
                   {item.label}
@@ -513,6 +682,8 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
             {tool === "polygon" && "Кликайте по вершинам контура; завершите кнопкой «Завершить контур»."}
             {tool === "scale" &&
               "Кликните две точки с известным расстоянием (например, по размерной линии) и укажите длину в метрах."}
+            {tool === "equipment" &&
+              "Выберите тип, систему и помещение, затем кликните по плану, чтобы разместить оборудование."}
           </p>
           {floorRooms.length > 0 ? (
             <div className="form-row">
@@ -595,6 +766,65 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
                 Сохранить масштаб
               </button>
             </div>
+          )}
+
+          {tool === "equipment" && (
+            <>
+              <div className="form-row plan-equipment-controls">
+                <label>
+                  Тип оборудования
+                  <select value={equipmentKind} onChange={(e) => setEquipmentKind(e.target.value as PlanEquipmentKind)}>
+                    {PLAN_EQUIPMENT_KINDS.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Система
+                  <input
+                    list="plan-equipment-systems"
+                    value={equipmentSystem}
+                    onChange={(e) => setEquipmentSystem(e.target.value)}
+                    placeholder="например, П1 или В1"
+                  />
+                  <datalist id="plan-equipment-systems">
+                    {systemCodes.map((code) => (
+                      <option key={code} value={code} />
+                    ))}
+                  </datalist>
+                </label>
+                <label>
+                  Помещение
+                  <select
+                    value={equipmentRoom?.id ?? ""}
+                    onChange={(e) => setEquipmentRoomId(e.target.value)}
+                    disabled={floorRooms.length === 0}
+                  >
+                    {floorRooms.length === 0 && <option value="">нет помещений</option>}
+                    {floorRooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.number} — {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Марка / модель
+                  <input
+                    value={equipmentLabel}
+                    onChange={(e) => setEquipmentLabel(e.target.value)}
+                    placeholder="например, АМН 500×300"
+                  />
+                </label>
+              </div>
+              <p className="muted small">
+                {floorRooms.length === 0
+                  ? "На этаже нет помещений — добавьте помещение, чтобы привязать к нему оборудование."
+                  : "Кликните по плану в месте установки. Оборудование сохраняется в проекте с привязкой к системе и помещению и выводится в DXF."}
+              </p>
+            </>
           )}
 
           <div className="plan-viewport" ref={wrapRef} style={{ height: VIEW_H }}>
@@ -709,6 +939,18 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
                   </g>
                 )}
               </g>
+              {floorEquipment.map((item) => {
+                const room = floorRooms.find((r) => r.id === item.roomId);
+                return (
+                  <EquipmentMarker
+                    key={item.id}
+                    item={item}
+                    x={view.panX + item.x * scale}
+                    y={view.panY + item.y * scale}
+                    roomNumber={room?.number}
+                  />
+                );
+              })}
             </svg>
           </div>
 
@@ -775,6 +1017,43 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
                 </tbody>
               </table>
             </div>
+          )}
+
+          {floorEquipment.length > 0 && (
+            <>
+              <h4>Оборудование на плане этажа ({floorEquipment.length})</h4>
+              <div className="table-wrap plan-room-table">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Тип</th>
+                      <th>Система</th>
+                      <th>Помещение</th>
+                      <th>Марка / подпись</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {floorEquipment.map((item) => {
+                      const room = floorRooms.find((r) => r.id === item.roomId);
+                      return (
+                        <tr key={item.id}>
+                          <td>{planEquipmentKindLabel(item.kind)}</td>
+                          <td>{item.systemCode}</td>
+                          <td>{room ? `${room.number} · ${room.name}` : "—"}</td>
+                          <td>{item.label ?? "—"}</td>
+                          <td className="actions">
+                            <button type="button" disabled={busy} onClick={() => void removeEquipment(item.id)}>
+                              Удалить
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </>
       )}

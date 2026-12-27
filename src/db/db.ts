@@ -63,6 +63,24 @@ export interface RoomPlanPlacement {
   points: PlanPoint[];
 }
 
+/** Вид оборудования, размещаемого на плане этажа. */
+export type PlanEquipmentKind = "grille" | "diffuser" | "valve" | "equipment";
+
+/** Размещённое на плане оборудование с привязкой к системе и помещению. */
+export interface PlanEquipmentItem {
+  id: string;
+  kind: PlanEquipmentKind;
+  /** Код системы (например, П1, В1). */
+  systemCode: string;
+  /** Помещение, к которому относится позиция. */
+  roomId?: string;
+  /** Марка, модель или подпись позиции. */
+  label?: string;
+  /** Координаты в пикселях исходного изображения плана. */
+  x: number;
+  y: number;
+}
+
 export interface FloorRow {
   id: string;
   buildingId: string;
@@ -75,6 +93,8 @@ export interface FloorRow {
   planHeightPx?: number;
   /** Масштаб подложки: пикселей изображения на 1 м. */
   planPxPerM?: number;
+  /** Оборудование, размещённое на плане этажа. */
+  planEquipment?: PlanEquipmentItem[];
 }
 
 export type RoomPurpose =
@@ -319,6 +339,44 @@ export class OvDatabase extends Dexie {
               points.length >= minPoints &&
               points.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
             if (!validKind || !validPoints) delete room.planPlacement;
+          });
+      });
+    // Версия 5: оборудование на плане этажа (floor.planEquipment) с привязкой
+    // к системе и помещению; миграция очищает некорректные записи.
+    this.version(5)
+      .stores({
+        projects: "id, name, updatedAt",
+        buildings: "id, projectId",
+        floors: "id, buildingId, number",
+        rooms: "id, floorId, purpose",
+        systems: "id, buildingId, kind",
+        networks: "id, projectId, systemCode",
+        catalogs: "id, kind",
+        selections: "id, projectId, kind",
+        calculations: "id, projectId, kind, createdAt",
+        revisions: "id, projectId, number",
+        settings: "key",
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table("floors")
+          .toCollection()
+          .modify((floor: FloorRow) => {
+            if (!floor.planEquipment) return;
+            const items = Array.isArray(floor.planEquipment) ? floor.planEquipment : [];
+            const kinds = new Set<PlanEquipmentKind>(["grille", "diffuser", "valve", "equipment"]);
+            const valid = items.filter(
+              (item) =>
+                item &&
+                kinds.has(item.kind) &&
+                typeof item.id === "string" &&
+                item.id !== "" &&
+                typeof item.systemCode === "string" &&
+                Number.isFinite(item.x) &&
+                Number.isFinite(item.y),
+            );
+            if (valid.length > 0) floor.planEquipment = valid;
+            else delete floor.planEquipment;
           });
       });
   }

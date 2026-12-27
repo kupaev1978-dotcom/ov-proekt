@@ -4,6 +4,7 @@ import { formatRu } from "../core/units";
 import { buildDocx } from "../io/docx";
 import { writeXlsx } from "../io/xlsxWrite";
 import { exportSpacesIfc } from "../io/ifc";
+import { buildProjectDxf, dxfFileName, encodeDxfCp1251 } from "../io/dxf";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
 import { resolveDocForm, VOR_ACCESS_LEVELS, type ProjectDocForm, type VorAccessLevel } from "../domain/docForm";
 import { buildProjectJournal } from "../domain/projectJournal";
@@ -214,6 +215,23 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
     }
   };
 
+  const saveDxf = () => {
+    setError(null);
+    setMessage(null);
+    try {
+      const dxf = buildProjectDxf(data);
+      const fileName = dxfFileName(data.project.name);
+      downloadBytes(fileName, encodeDxfCp1251(dxf), "application/dxf");
+      const netCount = data.networks.filter((n) => n.sections.length > 0).length;
+      const equipCount = data.floors.reduce((sum, f) => sum + (f.planEquipment?.length ?? 0), 0);
+      setMessage(
+        `DXF сформирован: ${fileName} (этажей: ${data.floors.length}, сетей: ${netCount}, оборудования на планах: ${equipCount}; ASCII R12, единицы — мм).`,
+      );
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   return (
     <section className="card">
       <h2>Экспорт отчёта</h2>
@@ -243,6 +261,7 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
         >
           Скачать IFC (помещения)
         </button>
+        <button onClick={saveDxf}>Скачать DXF (план и сети)</button>
       </div>
       {message && <p className="ok">{message}</p>}
       {error && <p className="warn">{error}</p>}

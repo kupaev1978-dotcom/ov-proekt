@@ -72,11 +72,11 @@ interface NormativeValue<T> {
 
 ## Данные
 
-IndexedDB через Dexie, схема v4:
+IndexedDB через Dexie, схема v5:
 
 `projects`, `buildings`, `floors`, `rooms`, `systems`, `networks`, `catalogs`, `selections`, `calculations`, `revisions`, `settings`.
 
-Миграции — через версионирование Dexie. Обновление приложения не должно молча менять сохранённые проекты: схема версионируется, а расчёты хранят `engineVersion` и хеш входа. Версия 4 добавила подложку плана этажа (`floors.planImage`, `planWidthPx`, `planHeightPx`, `planPxPerM`) и разметку помещений (`rooms.planPlacement`); миграция сохраняет старые данные и очищает некорректную разметку.
+Миграции — через версионирование Dexie. Обновление приложения не должно молча менять сохранённые проекты: схема версионируется, а расчёты хранят `engineVersion` и хеш входа. Версия 4 добавила подложку плана этажа (`floors.planImage`, `planWidthPx`, `planHeightPx`, `planPxPerM`) и разметку помещений (`rooms.planPlacement`), версия 5 — оборудование на плане (`floors.planEquipment`, привязка к системе и помещению); миграции сохраняют старые данные и очищают некорректные записи.
 
 ## Детерминизм и версии
 

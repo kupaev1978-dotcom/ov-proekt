@@ -4,6 +4,7 @@ import type { ReportRow } from "../domain/report";
 import { buildReportDocument, type ReportBlock } from "../domain/reportModel";
 import { buildReportPdf, buildReportPdfA, reportPdfFileName } from "../report/reportPdf";
 import { PDF_A2B_LIMITATIONS, type PdfA2bValidationResult } from "../io/pdfA";
+import { buildProjectDxf, dxfFileName, encodeDxfCp1251 } from "../io/dxf";
 
 function Table({ rows }: { rows: ReportRow[] }) {
   return (
@@ -21,8 +22,8 @@ function Table({ rows }: { rows: ReportRow[] }) {
   );
 }
 
-function downloadPdf(bytes: Uint8Array, fileName: string): void {
-  const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
+function downloadBytes(bytes: Uint8Array, fileName: string, mime: string): void {
+  const blob = new Blob([bytes as unknown as BlobPart], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -31,6 +32,10 @@ function downloadPdf(bytes: Uint8Array, fileName: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function downloadPdf(bytes: Uint8Array, fileName: string): void {
+  downloadBytes(bytes, fileName, "application/pdf");
 }
 
 function renderBlock(block: ReportBlock, key: number) {
@@ -87,6 +92,8 @@ export default function ReportView({
   const [pdfaMessage, setPdfaMessage] = useState<string | null>(null);
   const [pdfaError, setPdfaError] = useState(false);
   const [pdfaValidation, setPdfaValidation] = useState<PdfA2bValidationResult | null>(null);
+  const [dxfMessage, setDxfMessage] = useState<string | null>(null);
+  const [dxfError, setDxfError] = useState(false);
 
   const savePdf = async () => {
     setPdfBusy(true);
@@ -126,6 +133,20 @@ export default function ReportView({
     }
   };
 
+  const saveDxf = () => {
+    setDxfMessage(null);
+    setDxfError(false);
+    try {
+      const fileName = dxfFileName(data.project.name);
+      const bytes = encodeDxfCp1251(buildProjectDxf(data));
+      downloadBytes(bytes, fileName, "application/dxf");
+      setDxfMessage(`DXF сформирован: ${fileName} (${Math.max(1, Math.round(bytes.byteLength / 1024))} КБ).`);
+    } catch (e) {
+      setDxfError(true);
+      setDxfMessage(`Не удалось сформировать DXF: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   return (
     <section className="card report">
       <div className="report-actions no-print">
@@ -138,6 +159,7 @@ export default function ReportView({
         <button className="primary" disabled={pdfaBusy} onClick={() => void savePdfA()}>
           {pdfaBusy ? "Формирование PDF/A…" : "PDF/A для экспертизы"}
         </button>
+        <button onClick={saveDxf}>Скачать DXF (план и сети)</button>
         {onOpenJournal && (
           <button onClick={onOpenJournal}>
             Журнал проверок: ошибок {model.journalSummary.errorCount}, предупреждений {model.journalSummary.warnCount}
@@ -155,6 +177,7 @@ export default function ReportView({
       </div>
       {pdfMessage && <p className={pdfError ? "warn" : "ok"}>{pdfMessage}</p>}
       {pdfaMessage && <p className={pdfaError ? "warn" : "ok"}>{pdfaMessage}</p>}
+      {dxfMessage && <p className={dxfError ? "warn" : "ok"}>{dxfMessage}</p>}
       {pdfaValidation && (
         <details className="no-print" open={!pdfaValidation.conforms}>
           <summary>
