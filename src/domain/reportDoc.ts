@@ -15,6 +15,7 @@ import {
   buildAirTreatmentReport,
   buildAutomationReport,
   buildElectricalReport,
+  buildEnergyReport,
   buildEquipmentReport,
   buildHvacReport,
   buildHydraulicsReport,
@@ -60,6 +61,7 @@ export function buildProjectDocBlocks(
   const hydraulicsReport = buildHydraulicsReport(data.hydraulicsCalcs);
   const electricalReport = buildElectricalReport(data);
   const automationReport = buildAutomationReport(data);
+  const energyReport = buildEnergyReport(data);
   const journal = buildProjectJournal(data);
 
   blocks.push({
@@ -191,6 +193,16 @@ export function buildProjectDocBlocks(
   if (automationReport.deviceRows.length > 1) blocks.push(rowTable(automationReport.deviceRows));
   if (automationReport.signalRows.length > 1) blocks.push(rowTable(automationReport.signalRows));
   if (automationReport.interlockRows.length > 1) blocks.push(rowTable(automationReport.interlockRows));
+  blocks.push({ type: "heading", text: energyReport.title, level: 2 });
+  pushLines(blocks, energyReport.intro);
+  blocks.push(rowTable(energyReport.summaryRows));
+  if (energyReport.systemRows.length > 1) blocks.push(rowTable(energyReport.systemRows));
+  if (energyReport.monthlyRows.length > 1) {
+    blocks.push({ type: "heading", text: "Потребление электроэнергии по месяцам", level: 2 });
+    blocks.push(rowTable(energyReport.monthlyRows));
+  }
+  blocks.push({ type: "heading", text: "Проверка целевых показателей энергоэффективности", level: 2 });
+  blocks.push(rowTable(energyReport.checksRows));
 
   blocks.push({ type: "heading", text: "11. Акустический расчёт систем вентиляции" });
   if (acousticsReport.entries.length === 0) {
@@ -308,6 +320,7 @@ export function buildProjectDocBlocks(
     ...hydraulicsReport.assumptions,
     ...electricalReport.assumptions,
     ...automationReport.assumptions,
+    ...energyReport.assumptions,
   ]);
   blocks.push({ type: "heading", text: "15. Принятые допущения и предупреждения" });
   for (const a of assumptions) blocks.push({ type: "paragraph", text: `— ${a}`, small: true });
@@ -326,6 +339,7 @@ export function buildProjectDocBlocks(
     ...hydraulicsReport.normatives,
     ...electricalReport.normatives,
     ...automationReport.normatives,
+    ...energyReport.normatives,
   ]);
   blocks.push({ type: "heading", text: "16. Нормативная база" });
   for (const n of normatives) blocks.push({ type: "paragraph", text: `— ${n}`, small: true });

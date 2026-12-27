@@ -30,6 +30,7 @@ export type ProjectScreenId =
   | "natural"
   | "hydraulics"
   | "engineering"
+  | "energy"
   | "report"
   | "journal"
   | "acts"
@@ -135,6 +136,7 @@ export const STAGES: StageDef[] = [
     hint: "Категории помещений, электроснабжение, КИП и автоматика, гидравлика.",
     screens: [
       { id: "engineering", title: "Категории, электрика, КИП" },
+      { id: "energy", title: "Энергоэффективность" },
       { id: "hydraulics", title: "Гидравлика" },
     ],
   },

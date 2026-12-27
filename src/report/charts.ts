@@ -188,6 +188,67 @@ export function idChartSvg(points: IDChartPoint[], pressurePa = 101325): string 
   return parts.join("");
 }
 
+export interface EnergyMonthlyChartPoint {
+  label: string;
+  totalKwh: number;
+}
+
+/** Линейный график потребления электроэнергии по месяцам, кВт·ч. */
+export function energyMonthlyChartSvg(monthly: EnergyMonthlyChartPoint[]): string {
+  const W = 640;
+  const H = 260;
+  const padL = 56;
+  const padR = 16;
+  const padT = 26;
+  const padB = 40;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const values = monthly.map((m) => (Number.isFinite(m.totalKwh) ? Math.max(0, m.totalKwh) : 0));
+  const rawMax = Math.max(1, ...values);
+  const stepBase = Math.pow(10, Math.floor(Math.log10(rawMax)));
+  const step = stepBase >= 10 ? stepBase / 2 : 1;
+  const max = Math.ceil((rawMax * 1.15) / step) * step;
+  const x = (i: number) => padL + (monthly.length <= 1 ? plotW / 2 : (i / (monthly.length - 1)) * plotW);
+  const y = (v: number) => padT + plotH - (v / max) * plotH;
+  const parts: string[] = [];
+  parts.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="system-ui,Arial,sans-serif" font-size="10">`,
+  );
+  parts.push(`<rect width="${W}" height="${H}" fill="#ffffff"/>`);
+  parts.push(
+    `<text x="${padL}" y="16" font-size="12" font-weight="700" fill="#0f172a">Потребление электроэнергии по месяцам, кВт·ч</text>`,
+  );
+  const ticks = 5;
+  for (let i = 0; i <= ticks; i++) {
+    const v = (max * i) / ticks;
+    const yy = y(v);
+    parts.push(`<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" stroke="#e2e8f0" stroke-width="1"/>`);
+    parts.push(`<text x="${padL - 6}" y="${(yy + 3).toFixed(1)}" text-anchor="end" fill="#64748b">${formatRu(v, 0)}</text>`);
+  }
+  parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1"/>`);
+  parts.push(`<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1"/>`);
+  if (monthly.length > 0) {
+    const pts = monthly.map((_m, i) => `${x(i).toFixed(1)},${y(values[i] ?? 0).toFixed(1)}`).join(" ");
+    parts.push(`<polyline points="${pts}" fill="none" stroke="#0f766e" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`);
+    monthly.forEach((m, i) => {
+      const cx = x(i);
+      const cy = y(values[i] ?? 0);
+      parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.2" fill="#0f766e"/>`);
+      parts.push(
+        `<text x="${cx.toFixed(1)}" y="${H - 20}" text-anchor="middle" fill="#334155">${esc(String(m.label).slice(0, 3))}</text>`,
+      );
+      if (values[i]! > 0) {
+        parts.push(
+          `<text x="${cx.toFixed(1)}" y="${(cy - 8).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="8">${formatRu(values[i]!, 0)}</text>`,
+        );
+      }
+    });
+  }
+  parts.push(`<text x="${W / 2}" y="${H - 4}" text-anchor="middle" fill="#64748b" font-size="9">Месяц · суммарное потребление вентиляторов, нагрева и охлаждения</text>`);
+  parts.push("</svg>");
+  return parts.join("");
+}
+
 /** Схематический план этажа: помещения в виде плиток с номером, названием и площадью (условная раскладка). */
 export function floorPlanSvg(floor: FloorRow, rooms: RoomRow[]): string {
   const cols = Math.max(1, Math.ceil(Math.sqrt(rooms.length)));

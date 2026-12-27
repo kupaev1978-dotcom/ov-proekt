@@ -19,6 +19,7 @@ import {
   buildAirTreatmentReport,
   buildAutomationReport,
   buildElectricalReport,
+  buildEnergyReport,
   buildEquipmentReport,
   buildHvacReport,
   buildHydraulicsReport,
@@ -29,7 +30,7 @@ import {
   buildSmokeReport,
   type ReportRow,
 } from "./report";
-import { acousticSpectrumSvg, floorPlanSvg, floorPlanUnderlaySvg, idChartSvg, type IDChartPoint } from "../report/charts";
+import { acousticSpectrumSvg, energyMonthlyChartSvg, floorPlanSvg, floorPlanUnderlaySvg, idChartSvg, type IDChartPoint } from "../report/charts";
 import { verificationReportLines } from "../norms/verification";
 
 export type ReportBlock =
@@ -133,6 +134,7 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
   const hydraulicsReport = buildHydraulicsReport(data.hydraulicsCalcs);
   const electricalReport = buildElectricalReport(data);
   const automationReport = buildAutomationReport(data);
+  const energyReport = buildEnergyReport(data);
   const journal = buildProjectJournal(data);
 
   const assumptions = unique([
@@ -149,6 +151,7 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
     ...hydraulicsReport.assumptions,
     ...electricalReport.assumptions,
     ...automationReport.assumptions,
+    ...energyReport.assumptions,
   ]);
   const normatives = unique([
     ...air.normatives,
@@ -164,6 +167,7 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
     ...hydraulicsReport.normatives,
     ...electricalReport.normatives,
     ...automationReport.normatives,
+    ...energyReport.normatives,
   ]);
 
   const journalStatusLabel = (status: "ok" | "warn" | "error"): string =>
@@ -310,6 +314,21 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
   if (automationReport.deviceRows.length > 1) blocks.push({ kind: "table", rows: automationReport.deviceRows });
   if (automationReport.signalRows.length > 1) blocks.push({ kind: "table", rows: automationReport.signalRows });
   if (automationReport.interlockRows.length > 1) blocks.push({ kind: "table", rows: automationReport.interlockRows });
+  blocks.push({ kind: "heading", text: energyReport.title, level: 2 });
+  blocks.push({ kind: "list", items: energyReport.intro });
+  blocks.push({ kind: "table", rows: energyReport.summaryRows });
+  if (energyReport.systemRows.length > 1) blocks.push({ kind: "table", rows: energyReport.systemRows });
+  if (energyReport.monthlyRows.length > 1) {
+    blocks.push({ kind: "heading", text: "Потребление электроэнергии по месяцам", level: 2 });
+    blocks.push({ kind: "table", rows: energyReport.monthlyRows });
+    blocks.push({
+      kind: "figure",
+      svg: energyMonthlyChartSvg(energyReport.monthly),
+      caption: "Потребление электроэнергии системами вентиляции и кондиционирования по месяцам, кВт·ч",
+    });
+  }
+  blocks.push({ kind: "heading", text: "Проверка целевых показателей энергоэффективности", level: 2 });
+  blocks.push({ kind: "table", rows: energyReport.checksRows });
 
   // 11. Акустический расчёт систем вентиляции
   blocks.push({ kind: "heading", text: sectionHeading(11), level: 1 });

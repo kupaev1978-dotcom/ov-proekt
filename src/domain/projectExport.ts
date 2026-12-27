@@ -14,6 +14,8 @@ import { calcNetwork } from "./ductNetwork";
 import { parseAcousticsCalc } from "./acousticsData";
 import { resolveDocForm } from "./docForm";
 import { buildElectricalSchedule } from "./electricalSchedule";
+import { buildEnergyEfficiency } from "./energyEfficiency";
+import type { ProjectEnergySettings } from "./energySettings";
 import { buildKipSchedule, kipDeviceKindLabel, kipSignalLabel } from "./kip";
 import { parseHydraulicsCalc } from "./hydraulicsData";
 import { parseNaturalCalc } from "./naturalData";
@@ -55,6 +57,115 @@ export function buildSpecSheets(spec: ProjectSpecification): XlsxSheet[] {
     { name: "Спецификация", rows: specRows },
     { name: "ВОР", rows: vorRows },
   ];
+}
+
+/** Лист Excel «Энергоэффективность»: сводка, системы, помесячное потребление и проверки. */
+export function buildEnergyEfficiencySheet(
+  data: ProjectData,
+  settingsOverride?: ProjectEnergySettings,
+): XlsxSheet {
+  const assessment = buildEnergyEfficiency(data, settingsOverride);
+  const checkText = (ok: boolean | null): string =>
+    ok === null ? "нет данных" : ok ? "в пределах цели (требует сверки)" : "не выполняется (требует сверки)";
+  const rows: Cell[][] = [
+    ["Энергоэффективность и годовое энергопотребление", ""],
+    ["Проект", data.project.name],
+    ["Город", assessment.climateCity],
+    ["Дата выгрузки", new Date().toLocaleDateString("ru-RU")],
+    ["Режим работы", `${num(assessment.settings.hoursPerDay, 1)} ч/сут, ${num(assessment.settings.daysPerWeek, 1)} дн/нед`],
+    [
+      "Коэффициенты",
+      `загрузка вентиляторов ${num(assessment.settings.fanLoadFactor, 2)}; COP нагрева ${num(assessment.settings.heatingCop, 2)}; COP охлаждения ${num(assessment.settings.coolingCop, 2)}; t внутреннего ${num(assessment.settings.indoorTempC, 1)} °C; t приточного ${num(assessment.settings.supplyTempC, 1)} °C`,
+    ],
+    [],
+    ["Показатель", "Значение", "Ед. изм.", "Цель / проверка"],
+  ];
+  for (const c of assessment.checks) {
+    rows.push([c.title, c.valueText, c.targetText.replace(/^[≤≥]\s*/, ""), `${checkText(c.ok)}; ${c.message}`]);
+  }
+  rows.push(
+    ["Годовое потребление электроэнергии", num(assessment.annualTotalKwh, 0), "кВт·ч/год", "сумма вентиляторов, нагрева и охлаждения"],
+    ["В том числе вентиляторы", num(assessment.annualFanKwh, 0), "кВт·ч/год", ""],
+    ["В том числе нагрев", num(assessment.annualHeatingKwh, 0), "кВт·ч/год", ""],
+    ["В том числе охлаждение", num(assessment.annualCoolingKwh, 0), "кВт·ч/год", ""],
+    ["Экономия от рекуперации теплоты", num(assessment.annualRecoverySavingKwh, 0), "кВт·ч/год", `КПД рекуперации ${formatRu(assessment.maxRecoveryEfficiency * 100, 0)} %`],
+    ["Потребление без рекуперации", num(assessment.annualTotalWithoutRecoveryKwh, 0), "кВт·ч/год", "для сравнения"],
+    [],
+    [
+      "Система",
+      "Тип",
+      "Расход, м³/ч",
+      "Напор, Па",
+      "Источник напора",
+      "КПД вентилятора, %",
+      "SFP, кВт/(м³/с)",
+      "Вентиляторы, кВт·ч/год",
+      "Нагрев, кВт·ч/год",
+      "Охлаждение, кВт·ч/год",
+      "Рекуперация, кВт·ч/год",
+      "Итого, кВт·ч/год",
+      "Проверка",
+    ],
+  );
+  for (const s of assessment.systems) {
+    rows.push([
+      s.code,
+      s.kind === "supply" ? "приточная" : "вытяжная",
+      num(s.flowM3h, 0),
+      num(s.pressurePa, 0),
+      s.pressureSource === "network" ? "сеть" : s.pressureSource === "selection" ? "подбор" : "условно",
+      num(s.fanEfficiency * 100, 0),
+      num(s.specificFanPowerKwPerM3s, 2),
+      num(s.annualFanKwh, 0),
+      num(s.annualHeatingKwh, 0),
+      num(s.annualCoolingKwh, 0),
+      num(s.annualRecoverySavingKwh, 0),
+      num(s.annualTotalKwh, 0),
+      s.checkMessage,
+    ]);
+  }
+  rows.push(
+    [],
+    [
+      "Месяц",
+      "Средняя t наружного воздуха, °C",
+      "Часов работы, ч",
+      "Вентиляторы, кВт·ч",
+      "Нагрев, кВт·ч",
+      "Охлаждение, кВт·ч",
+      "Экономия от рекуперации, кВт·ч",
+      "Итого, кВт·ч",
+    ],
+  );
+  for (const m of assessment.monthly) {
+    rows.push([
+      m.label,
+      num(m.avgOutdoorC, 1),
+      num(m.hours, 0),
+      num(m.fanKwh, 0),
+      num(m.heatingKwh, 0),
+      num(m.coolingKwh, 0),
+      num(m.recoverySavingKwh, 0),
+      num(m.totalKwh, 0),
+    ]);
+  }
+  rows.push(
+    [],
+    ["Проверка", "Значение", "Цель", "Результат", "Пояснение", "Источник"],
+  );
+  for (const c of assessment.checks) {
+    rows.push([
+      c.title,
+      c.valueText,
+      c.targetText,
+      checkText(c.ok),
+      c.message,
+      c.source,
+    ]);
+  }
+  rows.push([], ["Допущения и примечания", ""]);
+  for (const a of assessment.assumptions) rows.push([a, ""]);
+  return { name: "Энергоэффективность", rows };
 }
 
 /** Книга Excel по проекту: сводка, помещения, воздухообмен, нагрузки, сети, спецификация, ВОР. */
@@ -621,6 +732,9 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     }
     sheets.push({ name: "Автоматика", rows: automationRows });
   }
+
+  // 8д. Энергоэффективность
+  sheets.push(buildEnergyEfficiencySheet(data));
 
   // 9. Спецификация и ВОР
   const spec = buildSpecification(data);

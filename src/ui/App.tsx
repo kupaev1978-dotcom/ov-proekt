@@ -37,6 +37,7 @@ import ExchangeTab from "./ExchangeTab";
 import HvacTab from "./HvacTab";
 import HydraulicsTab from "./HydraulicsTab";
 import EngineeringTab from "./EngineeringTab";
+import EnergyTab from "./EnergyTab";
 import LoadsTab from "./LoadsTab";
 import NaturalVentTab from "./NaturalVentTab";
 import NormsTab from "./NormsTab";
@@ -413,6 +414,9 @@ function ProjectView({
         {screen === "natural" && <NaturalVentTab data={data} onChanged={afterChange} />}
         {screen === "hydraulics" && <HydraulicsTab data={data} onChanged={afterChange} />}
         {screen === "engineering" && <EngineeringTab data={data} onChanged={afterChange} />}
+        {screen === "energy" && (
+          <EnergyTab data={data} onChanged={afterChange} onOpenReport={() => setScreen("report")} />
+        )}
         {screen === "catalogs" && <CatalogsTab />}
         {screen === "import" && <ImportTab data={data} onImported={afterChange} />}
         {screen === "systems" && <SystemsTab data={data} />}

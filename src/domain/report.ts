@@ -25,7 +25,10 @@ import { parseNaturalCalc } from "./naturalData";
 import { parseHydraulicsCalc } from "./hydraulicsData";
 import { summarizeHvacSelections } from "./hvacData";
 import { buildElectricalSchedule, type ElectricalSource } from "./electricalSchedule";
+import { DEFAULT_PRESSURE_FALLBACK_PA } from "../core/energyEfficiency";
+import { buildEnergyEfficiency } from "./energyEfficiency";
 import { buildKipSchedule, kipDeviceKindLabel, type KipSource } from "./kip";
+import type { ProjectData } from "./projectService";
 import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
 
@@ -1878,5 +1881,191 @@ export function buildAutomationReport(data: KipSource): AutomationReport {
     interlockRows,
     assumptions,
     normatives,
+  };
+}
+
+export interface EnergyReport {
+  title: string;
+  intro: string[];
+  summaryRows: ReportRow[];
+  systemRows: ReportRow[];
+  monthlyRows: ReportRow[];
+  checksRows: ReportRow[];
+  monthly: { label: string; totalKwh: number }[];
+  assumptions: string[];
+  normatives: string[];
+}
+
+function energyCheckResultText(ok: boolean | null): string {
+  return ok === null ? "нет данных" : ok ? "в пределах цели (требует сверки)" : "выше/ниже цели (требует сверки)";
+}
+
+/** Раздел отчёта «Энергоэффективность и годовое энергопотребление». */
+export function buildEnergyReport(data: ProjectData): EnergyReport {
+  const assessment = buildEnergyEfficiency(data);
+  const checkByCode = new Map(assessment.checks.map((c) => [c.code, c]));
+  const sfpCheck = checkByCode.get("sfp");
+  const annualCheck = checkByCode.get("annualSpecific");
+  const recoveryCheck = checkByCode.get("recovery");
+
+  const intro = [
+    `Объект: ${data.project.name}; климат: ${assessment.climateCity}; систем с расходом воздуха: ${assessment.systems.length}`,
+    `Суммарный расчётный расход воздуха: ${formatRu(assessment.totalFlowM3h, 0)} м³/ч; установленная (расчётная) мощность вентиляторов: ${formatRu(assessment.designFanPowerKw, 2)} кВт`,
+    `Годовое потребление электроэнергии: ${formatRu(assessment.annualTotalKwh, 0)} кВт·ч/год (вентиляторы ${formatRu(assessment.annualFanKwh, 0)}, нагрев ${formatRu(assessment.annualHeatingKwh, 0)}, охлаждение ${formatRu(assessment.annualCoolingKwh, 0)}); экономия от рекуперации: ${formatRu(assessment.annualRecoverySavingKwh, 0)} кВт·ч/год`,
+    `Режим работы: ${formatRu(assessment.settings.hoursPerDay, 1)} ч/сут, ${formatRu(assessment.settings.daysPerWeek, 1)} дн/нед; коэффициент загрузки вентиляторов ${formatRu(assessment.settings.fanLoadFactor, 2)}; COP нагрева ${formatRu(assessment.settings.heatingCop, 2)}, охлаждения ${formatRu(assessment.settings.coolingCop, 2)}`,
+    "Целевые удельные показатели приняты как справочные ориентиры и требуют сверки с проектом и действующими редакциями нормативных документов.",
+  ];
+
+  const summaryRows: ReportRow[] = [
+    { cells: ["Показатель", "Значение", "Цель / проверка"], kind: "header" },
+    {
+      cells: [
+        "Удельная мощность вентиляторов (SFP)",
+        `${formatRu(assessment.specificFanPowerKwPerM3s, 2)} кВт/(м³/с)`,
+        sfpCheck ? `${energyCheckResultText(sfpCheck.ok)}; ${sfpCheck.message}` : "—",
+      ],
+      kind: "data",
+    },
+    {
+      cells: [
+        "Годовое потребление электроэнергии",
+        `${formatRu(assessment.annualTotalKwh, 0)} кВт·ч/год`,
+        `вентиляторы ${formatRu(assessment.annualFanKwh, 0)}; нагрев ${formatRu(assessment.annualHeatingKwh, 0)}; охлаждение ${formatRu(assessment.annualCoolingKwh, 0)} кВт·ч/год`,
+      ],
+      kind: "data",
+    },
+    {
+      cells: [
+        "Экономия от рекуперации теплоты",
+        `${formatRu(assessment.annualRecoverySavingKwh, 0)} кВт·ч/год`,
+        recoveryCheck ? `${energyCheckResultText(recoveryCheck.ok)}; ${recoveryCheck.message}` : "—",
+      ],
+      kind: "data",
+    },
+    {
+      cells: [
+        "Удельное годовое потребление электроэнергии",
+        assessment.specificAnnualKwhPerM2 !== null
+          ? `${formatRu(assessment.specificAnnualKwhPerM2, 1)} кВт·ч/(м²·год)`
+          : "нет данных",
+        annualCheck ? `${energyCheckResultText(annualCheck.ok)}; ${annualCheck.message}` : "—",
+      ],
+      kind: "data",
+    },
+    {
+      cells: [
+        "Потребление без рекуперации (для сравнения)",
+        `${formatRu(assessment.annualTotalWithoutRecoveryKwh, 0)} кВт·ч/год`,
+        `экономия ${formatRu(assessment.annualRecoverySavingKwh, 0)} кВт·ч/год`,
+      ],
+      kind: "data",
+    },
+  ];
+
+  const systemRows: ReportRow[] = [
+    {
+      cells: [
+        "Система",
+        "Тип",
+        "Расход, м³/ч",
+        "Напор, Па",
+        "Источник напора",
+        "КПД вентилятора, %",
+        "SFP, кВт/(м³/с)",
+        "Вентиляторы, кВт·ч/год",
+        "Нагрев, кВт·ч/год",
+        "Охлаждение, кВт·ч/год",
+        "Рекуперация, кВт·ч/год",
+        "Итого, кВт·ч/год",
+        "Проверка",
+      ],
+      kind: "header",
+    },
+  ];
+  for (const s of assessment.systems) {
+    const sourceLabel =
+      s.pressureSource === "network"
+        ? "сеть"
+        : s.pressureSource === "selection"
+          ? "подбор"
+          : `условно ${formatRu(DEFAULT_PRESSURE_FALLBACK_PA, 0)} Па`;
+    systemRows.push({
+      cells: [
+        s.code,
+        s.kind === "supply" ? "приточная" : "вытяжная",
+        formatRu(s.flowM3h, 0),
+        formatRu(s.pressurePa, 0),
+        sourceLabel,
+        formatRu(s.fanEfficiency * 100, 0),
+        formatRu(s.specificFanPowerKwPerM3s, 2),
+        formatRu(s.annualFanKwh, 0),
+        formatRu(s.annualHeatingKwh, 0),
+        formatRu(s.annualCoolingKwh, 0),
+        formatRu(s.annualRecoverySavingKwh, 0),
+        formatRu(s.annualTotalKwh, 0),
+        s.checkMessage,
+      ],
+      kind: "data",
+    });
+  }
+
+  const monthlyRows: ReportRow[] = [
+    {
+      cells: [
+        "Месяц",
+        "Средняя t наружного воздуха, °C",
+        "Часов работы, ч",
+        "Вентиляторы, кВт·ч",
+        "Нагрев, кВт·ч",
+        "Охлаждение, кВт·ч",
+        "Экономия от рекуперации, кВт·ч",
+        "Итого, кВт·ч",
+      ],
+      kind: "header",
+    },
+  ];
+  for (const m of assessment.monthly) {
+    monthlyRows.push({
+      cells: [
+        m.label,
+        formatRu(m.avgOutdoorC, 1),
+        formatRu(m.hours, 0),
+        formatRu(m.fanKwh, 0),
+        formatRu(m.heatingKwh, 0),
+        formatRu(m.coolingKwh, 0),
+        formatRu(m.recoverySavingKwh, 0),
+        formatRu(m.totalKwh, 0),
+      ],
+      kind: "data",
+    });
+  }
+
+  const checksRows: ReportRow[] = [
+    { cells: ["Показатель", "Значение", "Цель", "Результат", "Пояснение", "Источник"], kind: "header" },
+  ];
+  for (const c of assessment.checks) {
+    checksRows.push({
+      cells: [
+        c.title,
+        c.valueText,
+        c.targetText,
+        c.ok === null ? "нет данных" : c.ok ? "в пределах цели" : "не выполняется",
+        c.message,
+        c.source,
+      ],
+      kind: "data",
+    });
+  }
+
+  return {
+    title: "Энергоэффективность и годовое энергопотребление",
+    intro,
+    summaryRows,
+    systemRows,
+    monthlyRows,
+    checksRows,
+    monthly: assessment.monthly.map((m) => ({ label: m.label.slice(0, 3), totalKwh: m.totalKwh })),
+    assumptions: assessment.assumptions,
+    normatives: assessment.normatives,
   };
 }

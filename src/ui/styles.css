@@ -878,3 +878,11 @@ button.template-card { cursor: pointer; }
   color: var(--muted);
 }
 .wizard-step-chip.done { color: var(--accent); border-color: var(--accent); }
+
+/* Энергоэффективность и годовое энергопотребление */
+.energy-stats .stat-card { display: flex; flex-direction: column; gap: 2px; }
+.energy-stat-value { font-size: 20px; line-height: 1.2; }
+.energy-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.energy-chart svg { display: block; width: 100%; height: auto; max-width: 680px; }
+.energy-actions { flex-wrap: wrap; }
+.checks li.check-muted { color: var(--muted); }
