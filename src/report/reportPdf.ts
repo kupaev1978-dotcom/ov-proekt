@@ -95,6 +95,7 @@ class ReportPdfLayout {
   private readonly model: ReportDocumentModel;
   private readonly images: Map<string, PdfImageAsset>;
   private readonly stamp: ReportPdfStamp;
+  private readonly headerLeft: string;
   private readonly pages: PdfPage[] = [];
   private page!: PdfPage;
   private y = TOP_Y;
@@ -106,11 +107,13 @@ class ReportPdfLayout {
     model: ReportDocumentModel,
     images: Map<string, PdfImageAsset>,
     stamp: ReportPdfStamp,
+    headerLeft = "ОВ-Проект · Отчёт по проекту",
   ) {
     this.doc = doc;
     this.model = model;
     this.images = images;
     this.stamp = stamp;
+    this.headerLeft = headerLeft;
     const titlePage = doc.addPage();
     this.pages.push(titlePage);
     this.drawTitlePage(titlePage);
@@ -255,7 +258,7 @@ class ReportPdfLayout {
 
   private drawRunningHeaders(): void {
     const total = this.pages.length;
-    const headerLeft = "ОВ-Проект · Отчёт по проекту";
+    const headerLeft = this.headerLeft;
     const headerRightRaw = this.model.title.objectLine;
     const footerLeftRaw = this.model.title.organization;
     for (let i = 1; i < total; i++) {
@@ -616,16 +619,18 @@ function buildReportStamp(data: ProjectData): ReportPdfStamp {
   };
 }
 
-async function buildReportPdfInternal(
-  data: ProjectData,
-  opts: ReportPdfOptions,
-  pdfa: boolean,
-): Promise<{ bytes: Uint8Array; fontBytes: Uint8Array; iccProfileBytes?: Uint8Array; model: ReportDocumentModel }> {
-  const model = buildReportDocument(data);
-  const fontBytes = opts.fontBytes ?? (await loadPdfFontBytes());
-  const iccProfileBytes = pdfa ? (opts.iccProfileBytes ?? (await loadPdfIccProfileBytes())) : opts.iccProfileBytes;
-  if (pdfa && !iccProfileBytes) throw new Error("Для PDF/A-2b не загружен ICC-профиль sRGB.");
-  const loadImage = opts.loadImage ?? imageDataUrlToJpeg;
+export interface ReportModelPdfOptions extends ReportPdfOptions {
+  /** Текст левого колонтитула (по умолчанию — отчёт по проекту). */
+  headerLeft?: string;
+  /** Штамп титульного листа; если не задан — берётся из заголовка модели. */
+  stamp?: ReportPdfStamp;
+}
+
+async function collectReportImages(
+  model: ReportDocumentModel,
+  loadImageOption?: ReportPdfOptions["loadImage"],
+): Promise<Map<string, PdfImageAsset>> {
+  const loadImage = loadImageOption ?? imageDataUrlToJpeg;
   const images = new Map<string, PdfImageAsset>();
   const addImage = async (dataUrl: string): Promise<void> => {
     if (!dataUrl || images.has(dataUrl)) return;
@@ -639,6 +644,51 @@ async function buildReportPdfInternal(
       for (const url of svgImageDataUrls(block.svg)) await addImage(url);
     }
   }
+  return images;
+}
+
+/** Построить PDF A4 по готовой модели отчёта (используется отчётом и сравнением ревизий). */
+export async function buildReportModelPdf(
+  model: ReportDocumentModel,
+  opts: ReportModelPdfOptions = {},
+): Promise<Uint8Array> {
+  const fontBytes = opts.fontBytes ?? (await loadPdfFontBytes());
+  const images = await collectReportImages(model, opts.loadImage);
+  const doc = new PdfDocument(fontBytes, {
+    title: `${model.title.heading} — ${model.title.objectLine}`,
+    author: model.title.organization,
+    subject: model.title.objectLine,
+    creator: "ОВ-Проект",
+  });
+  const stamp = opts.stamp ?? {
+    organization: model.title.organization || "ОВ-Проект",
+    objectName: model.title.objectLine,
+    docCode: "—",
+    stage: "—",
+    sheet: "—",
+    totalSheets: "—",
+  };
+  const layout = new ReportPdfLayout(
+    doc,
+    model,
+    images,
+    stamp,
+    opts.headerLeft ?? "ОВ-Проект · Отчёт по проекту",
+  );
+  layout.render();
+  return doc.build();
+}
+
+async function buildReportPdfInternal(
+  data: ProjectData,
+  opts: ReportPdfOptions,
+  pdfa: boolean,
+): Promise<{ bytes: Uint8Array; fontBytes: Uint8Array; iccProfileBytes?: Uint8Array; model: ReportDocumentModel }> {
+  const model = buildReportDocument(data);
+  const fontBytes = opts.fontBytes ?? (await loadPdfFontBytes());
+  const iccProfileBytes = pdfa ? (opts.iccProfileBytes ?? (await loadPdfIccProfileBytes())) : opts.iccProfileBytes;
+  if (pdfa && !iccProfileBytes) throw new Error("Для PDF/A-2b не загружен ICC-профиль sRGB.");
+  const images = await collectReportImages(model, opts.loadImage);
   const doc = new PdfDocument(
     fontBytes,
     {

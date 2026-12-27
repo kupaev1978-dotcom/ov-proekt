@@ -31,6 +31,8 @@ import { loadVorSchemaBundle, resolveVorSchemaVersion } from "../io/vorXsd";
 import { md5Hex } from "../io/md5";
 import { parseAcousticsCalc } from "../domain/acousticsData";
 import { acousticSpectrumSvg, floorPlanSvg, floorPlanUnderlaySvg } from "../report/charts";
+import { buildRevisionComparePdf, revisionComparePdfFileName } from "../report/revisionComparePdf";
+import type { RevisionCompareSide } from "../domain/revisionCompare";
 import { svgToPng } from "../report/svgToPng";
 import {
   buildSnapshot,
@@ -65,6 +67,7 @@ import {
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const ZIP_MIME = "application/zip";
+const PDF_MIME = "application/pdf";
 
 function fileSlug(name: string): string {
   const base = name
@@ -1303,6 +1306,9 @@ function RevisionsPanel({ data }: { data: ProjectData }) {
   const [compareB, setCompareB] = useState("current");
   const [diff, setDiff] = useState<SnapshotDiff | null>(null);
   const [compareNote, setCompareNote] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfMessage, setPdfMessage] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const projectId = data.project.id;
   const refresh = useCallback(async () => {
@@ -1352,22 +1358,89 @@ function RevisionsPanel({ data }: { data: ProjectData }) {
     return row ? parseRevisionContent(row) : null;
   };
 
-  const compare = () => {
-    setError(null);
-    setDiff(null);
-    setCompareNote(null);
-    if (compareA === compareB) {
-      setError("Выберите два разных состояния для сравнения.");
-      return;
+  const describeSide = (value: string): RevisionCompareSide | null => {
+    if (value === "current") {
+      return {
+        label: "Текущее состояние",
+        date: new Date().toLocaleString("ru-RU"),
+        comment: "Текущее состояние проекта",
+      };
     }
+    const row = revisions.find((r) => r.id === value);
+    if (!row) return null;
+    return {
+      label: `Ревизия №${row.number}`,
+      date: new Date(row.createdAt).toLocaleString("ru-RU"),
+      comment: row.comment,
+      hash: row.inputHash,
+    };
+  };
+
+  const prepareComparison = (): { diff: SnapshotDiff; note: string } | { error: string } => {
+    if (compareA === compareB) return { error: "Выберите два разных состояния для сравнения." };
     const a = resolveSide(compareA);
     const b = resolveSide(compareB);
-    if (!a || !b) {
-      setError("Не удалось прочитать выбранную ревизию.");
+    if (!a || !b) return { error: "Не удалось прочитать выбранную ревизию." };
+    return {
+      diff: diffSnapshots(a.snapshot, b.snapshot, a.metrics, b.metrics),
+      note: `Сравнение: A — ${sideLabel(compareA)}; B — ${sideLabel(compareB)}.`,
+    };
+  };
+
+  const compare = () => {
+    setError(null);
+    setPdfMessage(null);
+    setPdfError(null);
+    const res = prepareComparison();
+    if ("error" in res) {
+      setDiff(null);
+      setCompareNote(null);
+      setError(res.error);
       return;
     }
-    setDiff(diffSnapshots(a.snapshot, b.snapshot, a.metrics, b.metrics));
-    setCompareNote(`Сравнение: A — ${sideLabel(compareA)}; B — ${sideLabel(compareB)}.`);
+    setDiff(res.diff);
+    setCompareNote(res.note);
+  };
+
+  const saveComparePdf = async () => {
+    setPdfMessage(null);
+    setPdfError(null);
+    const res = prepareComparison();
+    if ("error" in res) {
+      setPdfError(res.error);
+      return;
+    }
+    setDiff(res.diff);
+    setCompareNote(res.note);
+    const sideA = describeSide(compareA);
+    const sideB = describeSide(compareB);
+    if (!sideA || !sideB) {
+      setPdfError("Не удалось определить параметры выбранных ревизий.");
+      return;
+    }
+    setPdfBusy(true);
+    try {
+      const form = resolveDocForm(data.project);
+      const bytes = await buildRevisionComparePdf({
+        projectName: data.project.name,
+        objectName: form.objectName || data.project.name,
+        organization: form.organization || "ОВ-Проект",
+        docCode: form.docCode,
+        stage: form.stage,
+        sheet: form.sheet,
+        totalSheets: form.totalSheets,
+        sideA,
+        sideB,
+        diff: res.diff,
+      });
+      const fileName = revisionComparePdfFileName(data.project.name);
+      downloadBytes(fileName, bytes, PDF_MIME);
+      setPdfMessage(`Сравнение PDF сформировано: ${fileName} (${Math.max(1, Math.round(bytes.byteLength / 1024))} КБ).`);
+    } catch (e) {
+      setPdfError(`Не удалось сформировать сравнение PDF: ${errorText(e)}`);
+    } finally {
+      setPdfBusy(false);
+    }
   };
 
   const options = (value: string) => (
@@ -1470,7 +1543,16 @@ function RevisionsPanel({ data }: { data: ProjectData }) {
           <button className="primary" onClick={compare}>
             Сравнить
           </button>
+          <button className="primary" disabled={pdfBusy} onClick={() => void saveComparePdf()}>
+            {pdfBusy ? "Формирование PDF…" : "Скачать сравнение PDF"}
+          </button>
         </div>
+        <p className="muted small">
+          PDF сравнения выбранных состояний A и B оформляется в стиле отчёта (A4, шрифт, колонтитулы и номера
+          страниц) с датой и подписями ревизий; при отсутствии различий в документе явно указывается, что изменений нет.
+        </p>
+        {pdfMessage && <p className="ok">{pdfMessage}</p>}
+        {pdfError && <p className="warn">{pdfError}</p>}
         {compareNote && <p className="muted small">{compareNote}</p>}
         {diff && <DiffView diff={diff} />}
       </section>
