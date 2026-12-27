@@ -695,7 +695,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
         const fitRepresentation = addAxisPointRepresentation();
         const fitRef = addFlowElement(
           entity.type,
-          ifcFittingGuid(network.id, section.id, fitting.id, index),
+          `fit:${network.id}:${section.id}:${fitting.id}:${index}`,
           label,
           undefined,
           `DuctFitting:${fitting.id}`,
@@ -755,7 +755,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
       }
       const elementRef = addFlowElement(
         entityType,
-        ifcPlanEquipmentGuid(floor.id, item.id),
+        `planEquip:${floor.id}:${item.id}`,
         name,
         undefined,
         `PlanEquipment:${kind}`,
