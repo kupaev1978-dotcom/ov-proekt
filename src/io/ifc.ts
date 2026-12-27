@@ -38,6 +38,42 @@ function stepGuid(seed: string): string {
   return out;
 }
 
+/** GUID проекта IFC (совпадает с IFCPROJECT в собственном экспорте). */
+export function ifcProjectGuid(projectName: string): string {
+  return stepGuid(`project:${projectName}`);
+}
+
+/** GUID этажа IFC (IFCBUILDINGSTOREY). */
+export function ifcFloorGuid(floor: Pick<FloorRow, "id" | "number" | "name">): string {
+  const floorName = floor.name?.trim() || `Этаж ${floor.number}`;
+  return stepGuid(`storey:${floor.id}:${floorName}`);
+}
+
+/** GUID помещения IFC (IFCSPACE). */
+export function ifcRoomGuid(room: Pick<RoomRow, "id" | "number">): string {
+  return stepGuid(`space:${room.id}:${room.number}`);
+}
+
+/** GUID системы IFC (IFCDISTRIBUTIONSYSTEM). */
+export function ifcSystemGuid(code: string): string {
+  return stepGuid(`system:${code.trim() || "П1"}`);
+}
+
+/** GUID участка сети IFC (IFCDUCTSEGMENT). */
+export function ifcDuctSegmentGuid(networkId: string, sectionId: string): string {
+  return stepGuid(`duct:${networkId}:${sectionId}`);
+}
+
+/** GUID фасонной части/клапана/решётки сети IFC (IFCDUCTFITTING / IFCAIRTERMINAL / IFCVALVE). */
+export function ifcFittingGuid(networkId: string, sectionId: string, fittingId: string, index: number): string {
+  return stepGuid(`fit:${networkId}:${sectionId}:${fittingId}:${index}`);
+}
+
+/** GUID элемента на плане этажа IFC (IFCAIRTERMINAL / IFCVALVE / IFCBUILDINGELEMENTPROXY). */
+export function ifcPlanEquipmentGuid(floorId: string, itemId: string): string {
+  return stepGuid(`planEquip:${floorId}:${itemId}`);
+}
+
 function stepReal(value: number): string {
   if (!Number.isFinite(value) || Math.abs(value) < 1e-9) return "0.";
   const fixed = value.toFixed(6);
@@ -463,7 +499,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
   ctxId = add(`IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#${worldPlacement},$)`);
 
   const projectId = add(
-    `IFCPROJECT(${stepString(stepGuid(`project:${projectName}`))},$,${stepString(projectName)},$,$,$,$,(#${ctxId}),#${unitAssignment})`,
+    `IFCPROJECT(${stepString(ifcProjectGuid(projectName))},$,${stepString(projectName)},$,$,$,$,(#${ctxId}),#${unitAssignment})`,
   );
   const siteId = add(
     `IFCSITE(${stepString(stepGuid(`site:${projectName}`))},$,${stepString("Площадка")},$,$,$,$,$,.ELEMENT.,$,$,$,$,$)`,
@@ -489,7 +525,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
   for (const floor of floorList) {
     const placement = addPlacement({ x: 0, y: 0, z: 0 });
     const storeyId = add(
-      `IFCBUILDINGSTOREY(${stepString(stepGuid(`storey:${floor.id}:${floorNameOf(floor)}`))},$,${stepString(floorNameOf(floor))},$,$,#${placement},$,${stepString(String(floor.number))},.ELEMENT.,$)`,
+      `IFCBUILDINGSTOREY(${stepString(ifcFloorGuid(floor))},$,${stepString(floorNameOf(floor))},$,$,#${placement},$,${stepString(String(floor.number))},.ELEMENT.,$)`,
     );
     storeyRefs.set(floor.id, storeyId);
   }
@@ -501,7 +537,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
     const floorName = floorNameOf(floor);
     const objectType = `AREA=${room.areaM2};H=${room.heightM};PURPOSE=${room.purpose};ROOM_ID=${room.id};FLOOR_ID=${floor.id}`;
     const spaceId = add(
-      `IFCSPACE(${stepString(stepGuid(`space:${room.id}:${room.number}`))},$,${stepString(room.name || `Помещение ${room.number}`)},${stepString(floorName)},${stepString(objectType)},$,$,${stepString(room.number)},.ELEMENT.,$,$)`,
+      `IFCSPACE(${stepString(ifcRoomGuid(room))},$,${stepString(room.name || `Помещение ${room.number}`)},${stepString(floorName)},${stepString(objectType)},$,$,${stepString(room.number)},.ELEMENT.,$,$)`,
     );
     addPset(spaceId, "Pset_OVProekt", [
       ["OV_TYPE", "space"],
@@ -549,7 +585,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
   for (const info of systemMap.values()) {
     const predefined = info.kind === "exhaust" ? ".EXHAUST." : ".VENTILATION.";
     const systemId = add(
-      `IFCDISTRIBUTIONSYSTEM(${stepString(stepGuid(`system:${info.code}`))},$,${stepString(info.code)},$,$,$,${predefined})`,
+      `IFCDISTRIBUTIONSYSTEM(${stepString(ifcSystemGuid(info.code))},$,${stepString(info.code)},$,$,$,${predefined})`,
     );
     systemRefs.set(info.code, systemId);
     if (info.network) {
@@ -607,7 +643,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
       const placement = addPlacement(axis.start);
       const representation = addAxisLineRepresentation(axis.start, axis.end);
       const sectionRef = add(
-        `IFCDUCTSEGMENT(${stepString(stepGuid(`duct:${network.id}:${section.id}`))},$,${stepString(section.name || "Участок")},${section.notes ? stepString(section.notes) : "$"},${stepString("DuctSection")},#${placement},#${representation},${stepString(section.id)},.RIGIDSEGMENT.)`,
+        `IFCDUCTSEGMENT(${stepString(ifcDuctSegmentGuid(network.id, section.id))},$,${stepString(section.name || "Участок")},${section.notes ? stepString(section.notes) : "$"},${stepString("DuctSection")},#${placement},#${representation},${stepString(section.id)},.RIGIDSEGMENT.)`,
       );
       const room = section.roomId ? roomById.get(section.roomId) : undefined;
       addPset(sectionRef, "Pset_OVProekt", [
@@ -659,7 +695,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
         const fitRepresentation = addAxisPointRepresentation();
         const fitRef = addFlowElement(
           entity.type,
-          `fit:${network.id}:${section.id}:${fitting.id}:${index}`,
+          ifcFittingGuid(network.id, section.id, fitting.id, index),
           label,
           undefined,
           `DuctFitting:${fitting.id}`,
@@ -719,7 +755,7 @@ export function exportProjectIfc(input: IfcExportInput): string {
       }
       const elementRef = addFlowElement(
         entityType,
-        `planEquip:${floor.id}:${item.id}`,
+        ifcPlanEquipmentGuid(floor.id, item.id),
         name,
         undefined,
         `PlanEquipment:${kind}`,

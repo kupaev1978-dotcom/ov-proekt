@@ -8,6 +8,7 @@ import type { ProjectDocForm } from "../domain/docForm";
 import type { SavedAct } from "../domain/acts";
 import type { ProjectElectricalSettings } from "../domain/electricalSettings";
 import type { ProjectEnergySettings } from "../domain/energySettings";
+import type { ProjectBcfSettings } from "../domain/bcfSettings";
 
 /**
  * Схема данных v1. Пока только структуры и индексы;
@@ -45,6 +46,8 @@ export interface ProjectRow {
   electrical?: ProjectElectricalSettings;
   /** Настройки расчёта энергоэффективности и годового энергопотребления. */
   energy?: ProjectEnergySettings;
+  /** Автор и сохранённые пользователем комментарии для экспорта замечаний BCF. */
+  bcf?: ProjectBcfSettings;
   createdAt: string;
   updatedAt: string;
   formatVersion: number;

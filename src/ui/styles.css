@@ -886,3 +886,18 @@ button.template-card { cursor: pointer; }
 .energy-chart svg { display: block; width: 100%; height: auto; max-width: 680px; }
 .energy-actions { flex-wrap: wrap; }
 .checks li.check-muted { color: var(--muted); }
+
+/* BCF: комментарии к замечаниям */
+.bcf-comment-list { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.bcf-comment-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.bcf-comment-item textarea { margin-top: 4px; }
+.bcf-new-comment { margin: 8px 0; }
+.bcf-saved-comments li { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }

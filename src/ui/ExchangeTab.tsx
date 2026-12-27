@@ -10,6 +10,14 @@ import { resolveDocForm, VOR_ACCESS_LEVELS, type ProjectDocForm, type VorAccessL
 import { buildProjectJournal } from "../domain/projectJournal";
 import { updateProject } from "../domain/projectService";
 import {
+  BCF_DEFAULT_AUTHOR,
+  journalTopicKey,
+  readBcfSettings,
+  type ProjectBcfComment,
+  type ProjectBcfSettings,
+} from "../domain/bcfSettings";
+import { BCF_LIMITATIONS, exportProjectBcf } from "../io/bcf";
+import {
   VOR_XML_SCHEMA_INFO,
   defaultVorXmlInput,
   formatVorSummary,
@@ -137,6 +145,27 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
   const [form, setForm] = useState<ProjectDocForm>(() => ({ ...resolveDocForm(data.project) }));
   const [savedForm, setSavedForm] = useState<string | null>(null);
   const journal = useMemo(() => buildProjectJournal(data), [data]);
+  const journalIssues = useMemo(
+    () => journal.items.filter((item) => item.status === "error" || item.status === "warn"),
+    [journal],
+  );
+  const [bcfMessage, setBcfMessage] = useState<string | null>(null);
+  const [bcfError, setBcfError] = useState<string | null>(null);
+  const [bcfAuthor, setBcfAuthor] = useState(() => readBcfSettings(data.project).author);
+  const [bcfSettings, setBcfSettings] = useState<ProjectBcfSettings>(() => {
+    const loaded = readBcfSettings(data.project);
+    return { author: loaded.author, comments: loaded.comments };
+  });
+  const [bcfCommentDrafts, setBcfCommentDrafts] = useState<Record<string, string>>(() => {
+    const drafts: Record<string, string> = {};
+    for (const comment of readBcfSettings(data.project).comments) {
+      if (comment.journalKey) drafts[comment.journalKey] = comment.text;
+    }
+    return drafts;
+  });
+  const [newBcfTitle, setNewBcfTitle] = useState("");
+  const [newBcfText, setNewBcfText] = useState("");
+  const standaloneBcfComments = (bcfSettings.comments ?? []).filter((c) => !c.journalKey);
 
   useEffect(() => {
     setForm({ ...resolveDocForm(data.project) });
@@ -162,6 +191,96 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
     } catch (e) {
       setError(errorText(e));
     }
+  };
+
+  const compileBcfSettings = (): ProjectBcfSettings => {
+    const now = new Date().toISOString();
+    const authorName = bcfAuthor.trim() || data.project.executor?.trim() || BCF_DEFAULT_AUTHOR;
+    const existing = bcfSettings.comments ?? [];
+    const existingByKey = new Map<string, ProjectBcfComment>();
+    for (const comment of existing) {
+      if (comment.journalKey) existingByKey.set(comment.journalKey, comment);
+    }
+    const issueKeys = new Set(journalIssues.map((item) => journalTopicKey(item)));
+    const preserved = existing.filter((c) => !c.journalKey || !issueKeys.has(c.journalKey));
+    const updated: ProjectBcfComment[] = [];
+    for (const item of journalIssues) {
+      const key = journalTopicKey(item);
+      const text = (bcfCommentDrafts[key] ?? "").trim();
+      if (text === "") continue;
+      const prev = existingByKey.get(key);
+      updated.push({
+        id: prev?.id ?? crypto.randomUUID(),
+        journalKey: key,
+        text,
+        author: authorName,
+        createdAt: prev?.createdAt ?? now,
+        updatedAt: now,
+      });
+    }
+    return { author: authorName, comments: [...preserved, ...updated] };
+  };
+
+  const saveBcfSettings = async () => {
+    setBcfError(null);
+    setBcfMessage(null);
+    try {
+      const settings = compileBcfSettings();
+      await updateProject(data.project.id, { bcf: settings });
+      setBcfSettings(settings);
+      setBcfMessage("Автор и комментарии BCF сохранены в проекте.");
+      await onChanged();
+    } catch (e) {
+      setBcfError(errorText(e));
+    }
+  };
+
+  const downloadBcf = async () => {
+    setBcfError(null);
+    setBcfMessage(null);
+    try {
+      const settings = compileBcfSettings();
+      await updateProject(data.project.id, { bcf: settings });
+      setBcfSettings(settings);
+      const result = exportProjectBcf(data, { settings, now: new Date().toISOString() });
+      downloadBytes(result.fileName, result.bytes, ZIP_MIME);
+      setBcfMessage(
+        result.topicCount === 0
+          ? `Пакет BCF 2.1 сформирован: ${result.fileName}, но тем нет — в журнале нет ошибок и предупреждений, сохранённых комментариев тоже нет.`
+          : `Пакет BCF 2.1 сформирован: ${result.fileName} (тем: ${result.topicCount}, комментариев: ${result.commentCount}, точек обзора: ${result.viewpointCount}).`,
+      );
+      if (onChanged) await onChanged();
+    } catch (e) {
+      setBcfError(errorText(e));
+    }
+  };
+
+  const addStandaloneBcfComment = () => {
+    const text = newBcfText.trim();
+    if (text === "") {
+      setBcfError("Введите текст своего замечания.");
+      return;
+    }
+    const now = new Date().toISOString();
+    const comment: ProjectBcfComment = {
+      id: crypto.randomUUID(),
+      title: newBcfTitle.trim() || "Замечание пользователя",
+      text,
+      author: bcfAuthor.trim() || data.project.executor?.trim() || BCF_DEFAULT_AUTHOR,
+      createdAt: now,
+    };
+    setBcfSettings((prev) => ({ ...prev, comments: [...(prev.comments ?? []), comment] }));
+    setNewBcfTitle("");
+    setNewBcfText("");
+    setBcfError(null);
+    setBcfMessage("Замечание добавлено. Сохраните комментарии или скачайте BCF.");
+  };
+
+  const removeStandaloneBcfComment = (commentId: string) => {
+    setBcfSettings((prev) => ({
+      ...prev,
+      comments: (prev.comments ?? []).filter((c) => c.id !== commentId),
+    }));
   };
 
   const saveWord = async () => {
@@ -276,6 +395,117 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
       </div>
       {message && <p className="ok">{message}</p>}
       {error && <p className="warn">{error}</p>}
+
+      <h3>Замечания BCF 2.1</h3>
+      <p className="muted small">
+        Выгрузка замечаний в открытый формат BCF 2.1 (ZIP). Темы формируются из ошибок и предупреждений журнала проверок и
+        сохранённых пользователем комментариев; точки обзора привязываются к GUID помещений, систем и элементов
+        собственного IFC-экспорта. Если в проекте есть план этажа и координаты оборудования (при заданном масштабе),
+        камера точки обзора устанавливается по этим координатам.
+      </p>
+      <div className="form-row">
+        <label>
+          Автор замечаний
+          <input
+            value={bcfAuthor}
+            onChange={(e) => setBcfAuthor(e.target.value)}
+            placeholder={BCF_DEFAULT_AUTHOR}
+          />
+        </label>
+        <button onClick={() => void saveBcfSettings()}>Сохранить комментарии</button>
+        <button className="primary" onClick={() => void downloadBcf()}>
+          Скачать BCF (.bcf)
+        </button>
+      </div>
+      {bcfMessage && <p className="ok">{bcfMessage}</p>}
+      {bcfError && <p className="warn">{bcfError}</p>}
+      <p className="muted small">
+        Тем из журнала: {journalIssues.length} (ошибок: {journalIssues.filter((i) => i.status === "error").length},
+        предупреждений: {journalIssues.filter((i) => i.status === "warn").length}); своих замечаний:{" "}
+        {standaloneBcfComments.length}. Ошибки выгружаются с приоритетом High и статусом Open, предупреждения — с
+        приоритетом Medium и статусом Open; автор и дата прикладываются к темам и комментариям.
+      </p>
+
+      <details className="bcf-journal-comments" open={journalIssues.length > 0 && journalIssues.length <= 10}>
+        <summary>Комментарии к замечаниям журнала ({journalIssues.length})</summary>
+        {journalIssues.length === 0 ? (
+          <p className="muted small">
+            В журнале нет ошибок и предупреждений — темы BCF будут сформированы только из сохранённых пользователем
+            комментариев.
+          </p>
+        ) : (
+          <div className="bcf-comment-list">
+            {journalIssues.map((item) => {
+              const key = journalTopicKey(item);
+              return (
+                <label key={key} className="bcf-comment-item">
+                  <span>
+                    <strong>{item.groupTitle}</strong> — {item.title}{" "}
+                    <span className={item.status === "error" ? "badge-check" : "badge-demo"}>
+                      {item.status === "error" ? "ошибка" : "предупреждение"}
+                    </span>
+                  </span>
+                  <span className="muted small">{item.message}</span>
+                  <textarea
+                    rows={2}
+                    value={bcfCommentDrafts[key] ?? ""}
+                    onChange={(e) => setBcfCommentDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+                    placeholder="Ваш комментарий к замечанию (необязательно)"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </details>
+
+      <h4>Свои замечания</h4>
+      <div className="form-col bcf-new-comment">
+        <label>
+          Заголовок
+          <input
+            value={newBcfTitle}
+            onChange={(e) => setNewBcfTitle(e.target.value)}
+            placeholder="например, Проверить расстановку решёток"
+          />
+        </label>
+        <label>
+          Текст замечания
+          <textarea
+            rows={2}
+            value={newBcfText}
+            onChange={(e) => setNewBcfText(e.target.value)}
+            placeholder="Опишите замечание; можно указать номер помещения, систему или марку оборудования для привязки точки обзора"
+          />
+        </label>
+        <div className="form-row">
+          <button onClick={addStandaloneBcfComment}>Добавить замечание</button>
+        </div>
+      </div>
+      {standaloneBcfComments.length > 0 && (
+        <ul className="project-list bcf-saved-comments">
+          {standaloneBcfComments.map((comment) => (
+            <li key={comment.id}>
+              <strong>{comment.title || "Замечание пользователя"}</strong>{" "}
+              <span className="muted small">
+                {comment.author ?? bcfAuthor} · {new Date(comment.createdAt).toLocaleString("ru-RU")}
+              </span>
+              <div>{comment.text}</div>
+              <button className="link" onClick={() => removeStandaloneBcfComment(comment.id)}>
+                Удалить
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <details className="muted small">
+        <summary>Ограничения обмена с Revit/ARCHICAD</summary>
+        <ul className="issues">
+          {BCF_LIMITATIONS.map((limitation, i) => (
+            <li key={i}>{limitation}</li>
+          ))}
+        </ul>
+      </details>
 
       <h3>Комплектность выпуска</h3>
       <p className="muted small">
