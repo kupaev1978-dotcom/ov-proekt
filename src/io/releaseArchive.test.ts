@@ -5,6 +5,7 @@ import { generateNetworkFromSystem } from "../domain/ductNetwork";
 import { buildProjectJournal } from "../domain/projectJournal";
 import type { ProjectData } from "../domain/projectService";
 import { sha256Bytes } from "../domain/projectSnapshot";
+import type { ReportSectionId } from "../domain/reportSections";
 import { makeArrayBuffer, makeTestProjectData } from "../domain/testFixture";
 import { loadTestFontBytes } from "./testFont";
 import { loadTestIccProfileBytes } from "./testIcc";
@@ -286,5 +287,39 @@ describe("единый архив выпуска проекта", () => {
     expect(projectJson.format).toBe("ov-proekt-project");
     expect(projectJson.snapshot.project.name).toBe(data.project.name);
     expect(projectJson.snapshot.project.acts).toHaveLength(1);
+  });
+
+  it("учитывает выбранный состав разделов отчёта в Word и Excel архива", async () => {
+    const base = makeReleaseData();
+    const sections: ReportSectionId[] = ["smoke"];
+    const data: ProjectData = {
+      ...base,
+      project: { ...base.project, reportSections: sections },
+    };
+    const result = await buildReleaseArchive(data, {
+      now: NOW,
+      version: "3.01",
+      vorSchema: loadTestVorSchemaBundle("3.01"),
+      pdf: pdfOptions(),
+      ...svgOptions(),
+    });
+    const entries = await readZipFiles(makeArrayBuffer(result.bytes));
+
+    const docxEntries = await readZipFiles(
+      makeArrayBuffer(entries.get(RELEASE_ARCHIVE_PATHS.reportDocx)!),
+    );
+    const documentXml = decoder.decode(docxEntries.get("word/document.xml"));
+    expect(documentXml).toContain("4. Дымоудаление");
+    expect(documentXml).not.toContain("Тепловлажностные нагрузки");
+    expect(documentXml).not.toContain("16. Нормативная база");
+
+    const xlsxEntries = await readZipFiles(
+      makeArrayBuffer(entries.get(RELEASE_ARCHIVE_PATHS.reportXlsx)!),
+    );
+    const workbookXml = decoder.decode(xlsxEntries.get("xl/workbook.xml"));
+    expect(workbookXml).toContain("Сводка");
+    expect(workbookXml).toContain("Спецификация");
+    expect(workbookXml).not.toContain("Нагрузки");
+    expect(workbookXml).not.toContain("Энергоэффективность");
   });
 });
