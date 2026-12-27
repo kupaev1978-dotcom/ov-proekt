@@ -227,10 +227,11 @@ describe("выбор разделов отчёта", () => {
 
   it("PDF/A строится по выбранному составу: закладок столько же, сколько разделов", async () => {
     const base = makeTestProjectData();
+    const smokeData = withSections(base, ["smoke"]);
     const data: ProjectData = {
-      ...withSections(base, ["smoke"]),
+      ...smokeData,
       project: {
-        ...base.project,
+        ...smokeData.project,
         executor: "ООО «Проектировщик»",
         docForm: {
           organization: "ООО «Проектировщик»",
