@@ -1,0 +1,111 @@
+name: DXF verify
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  dxf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Generate demo DXF
+        run: |
+          cat > dxf-demo-check.ts <<'EOF'
+          import { writeFileSync } from "node:fs";
+          import type { DuctNetworkRow } from "./src/db/db";
+          import type { ProjectData } from "./src/domain/projectService";
+          import { makeTestProjectData } from "./src/domain/testFixture";
+          import { buildProjectDxf, encodeDxfCp1251 } from "./src/io/dxf";
+
+          const base = makeTestProjectData();
+          const rooms = [
+            {
+              ...base.rooms[0]!,
+              planPlacement: { kind: "rect" as const, points: [{ x: 40, y: 40 }, { x: 240, y: 240 }] },
+            },
+            {
+              ...base.rooms[1]!,
+              planPlacement: {
+                kind: "polygon" as const,
+                points: [{ x: 300, y: 40 }, { x: 420, y: 40 }, { x: 360, y: 160 }],
+              },
+            },
+          ];
+          const floors = [
+            {
+              ...base.floors[0]!,
+              planWidthPx: 600,
+              planHeightPx: 400,
+              planPxPerM: 20,
+              planEquipment: [
+                { id: "e1", kind: "grille" as const, systemCode: "П1", roomId: "r1", label: "АМН 500x300", x: 100, y: 120 },
+                { id: "e2", kind: "diffuser" as const, systemCode: "В1", roomId: "r1", label: "ДПУ-1", x: 180, y: 120 },
+                { id: "e3", kind: "valve" as const, systemCode: "П1", roomId: "r2", label: "КП-1", x: 340, y: 90 },
+                { id: "e4", kind: "equipment" as const, systemCode: "П1", roomId: "r1", label: "Вент-1", x: 80, y: 200 },
+              ],
+            },
+          ];
+          const networks: DuctNetworkRow[] = [
+            {
+              id: "n1",
+              projectId: "p1",
+              systemCode: "П1",
+              systemKind: "supply",
+              updatedAt: new Date().toISOString(),
+              sections: [
+                { id: "s1", name: "Магистраль П1", parentId: null, flowM3h: 1000, lengthM: 12, kind: "main", shape: "round", sizing: "auto", fittings: [{ id: "elbow90round", count: 2 }] },
+                { id: "s2", name: "Ветвь 101 · Офис", parentId: "s1", flowM3h: 600, lengthM: 6, kind: "branch", shape: "round", sizing: "auto", fittings: [{ id: "supplyGrille", count: 1 }], roomId: "r1" },
+                { id: "s3", name: "Ветвь 102 · Санузел", parentId: "s1", flowM3h: 400, lengthM: 5, kind: "branch", shape: "round", sizing: "auto", fittings: [{ id: "supplyGrille", count: 1 }], roomId: "r2" },
+              ],
+            },
+          ];
+          const data: ProjectData = { ...base, floors, rooms, networks };
+          writeFileSync("/tmp/ov-proekt-demo.dxf", encodeDxfCp1251(buildProjectDxf(data)));
+          console.log("DXF written");
+          EOF
+          npx --yes tsx dxf-demo-check.ts
+      - name: Validate DXF with ezdxf
+        run: |
+          python3 -m pip install --quiet ezdxf
+          python3 - <<'PY'
+          import ezdxf
+
+          doc = ezdxf.readfile("/tmp/ov-proekt-demo.dxf")
+          auditor = doc.audit()
+          print("dxfversion", doc.dxfversion)
+          print("encoding", doc.encoding)
+          print("layers", sorted(layer.dxf.name for layer in doc.layers))
+          msp = doc.modelspace()
+          types = {}
+          texts = []
+          for e in msp:
+              t = e.dxftype()
+              types[t] = types.get(t, 0) + 1
+              if t == "TEXT":
+                  texts.append(e.dxf.text)
+          print("entities", len(msp))
+          print("types", types)
+          print("sample texts", texts[:20])
+          print("audit errors", len(auditor.errors))
+          print("audit fixes", len(auditor.fixes))
+          for err in auditor.errors[:20]:
+              print("ERR", err)
+          for fix in auditor.fixes[:20]:
+              print("FIX", fix)
+          assert doc.dxfversion == "AC1009"
+          assert len(auditor.errors) == 0
+          assert types.get("POLYLINE", 0) >= 4
+          assert types.get("CIRCLE", 0) >= 1
+          assert types.get("TEXT", 0) >= 8
+          assert any("101" in t for t in texts)
+          assert any("Решётка" in t for t in texts)
+          assert any("Схема сети П1" in t for t in texts)
+          assert any("Помещение 101" in t for t in texts)
+          print("DXF OK")
+          PY
