@@ -22,6 +22,7 @@ import {
   buildLoadsReport,
   buildNaturalVentReport,
   buildNetworkReport,
+  buildPlanEquipmentReport,
   buildPressurizationReport,
   buildSmokeReport,
   type ReportRow,
@@ -62,6 +63,7 @@ export function buildProjectDocBlocks(
   const electricalReport = buildElectricalReport(data);
   const automationReport = buildAutomationReport(data);
   const energyReport = buildEnergyReport(data);
+  const planEquipmentRows = buildPlanEquipmentReport(data);
   const journal = buildProjectJournal(data);
 
   blocks.push({
@@ -104,6 +106,10 @@ export function buildProjectDocBlocks(
 
   blocks.push({ type: "heading", text: "2. Расчётные расходы по помещениям" });
   blocks.push(rowTable(air.table));
+  if (planEquipmentRows.length > 1) {
+    blocks.push({ type: "heading", text: "Оборудование на планах этажей", level: 2 });
+    blocks.push(rowTable(planEquipmentRows));
+  }
 
   blocks.push({ type: "heading", text: "3. Сводка по системам" });
   blocks.push(rowTable(air.systemTable));

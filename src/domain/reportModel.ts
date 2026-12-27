@@ -26,12 +26,14 @@ import {
   buildLoadsReport,
   buildNaturalVentReport,
   buildNetworkReport,
+  buildPlanEquipmentReport,
   buildPressurizationReport,
   buildSmokeReport,
   type ReportRow,
 } from "./report";
 import { acousticSpectrumSvg, energyMonthlyChartSvg, floorPlanSvg, floorPlanUnderlaySvg, idChartSvg, type IDChartPoint } from "../report/charts";
 import { verificationReportLines } from "../norms/verification";
+import { isValidPlanEquipment } from "./planEquipment";
 
 export type ReportBlock =
   | { kind: "heading"; text: string; level: 1 | 2 }
@@ -135,6 +137,7 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
   const electricalReport = buildElectricalReport(data);
   const automationReport = buildAutomationReport(data);
   const energyReport = buildEnergyReport(data);
+  const planEquipmentRows = buildPlanEquipmentReport(data);
   const journal = buildProjectJournal(data);
 
   const assumptions = unique([
@@ -204,13 +207,18 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
       if (!f.planImage) continue;
       const floorRooms = data.rooms.filter((r) => r.floorId === f.id);
       const placedCount = floorRooms.filter((r) => r.planPlacement).length;
+      const equipmentCount = (f.planEquipment ?? []).filter(isValidPlanEquipment).length;
       blocks.push({
         kind: "figure",
         svg: floorPlanUnderlaySvg(f, floorRooms),
         imageDataUrl: f.planImage,
-        caption: `План этажа ${f.number} ${f.name ?? ""}${placedCount > 0 ? ` — помещения на подложке (${placedCount})` : ""}`.trim(),
+        caption: `План этажа ${f.number} ${f.name ?? ""}${placedCount > 0 ? ` — помещения на подложке (${placedCount})` : ""}${equipmentCount > 0 ? ` · оборудование (${equipmentCount})` : ""}`.trim(),
       });
     }
+  }
+  if (planEquipmentRows.length > 1) {
+    blocks.push({ kind: "heading", text: "Оборудование на планах этажей", level: 2 });
+    blocks.push({ kind: "table", rows: planEquipmentRows });
   }
 
   // 3. Сводка по системам

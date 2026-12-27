@@ -81,6 +81,44 @@ export function planPointDistance(a: PlanPoint, b: PlanPoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+/** Принадлежность точки многоугольнику (алгоритм трассировки луча). */
+export function pointInPolygon(point: PlanPoint, polygon: PlanPoint[]): boolean {
+  if (polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i]!;
+    const b = polygon[j]!;
+    const crosses = a.y > point.y !== b.y > point.y;
+    if (crosses && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** Расстояние от точки до отрезка, px. */
+export function distancePointToSegment(point: PlanPoint, a: PlanPoint, b: PlanPoint): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq <= 1e-12) return planPointDistance(point, a);
+  const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq));
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}
+
+/** Минимальное расстояние от точки до рёбер контура (отступ от стен), px. */
+export function distanceToPolygonEdges(point: PlanPoint, polygon: PlanPoint[]): number {
+  if (polygon.length < 2) return Infinity;
+  let min = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    const dist = distancePointToSegment(point, a, b);
+    if (dist < min) min = dist;
+  }
+  return min;
+}
+
 export interface PlanAreaCheck {
   planAreaM2: number;
   tableAreaM2: number;

@@ -127,6 +127,49 @@ export async function deleteFloorEquipment(floorId: string, equipmentId: string)
   await db.floors.put(next);
 }
 
+/** Переместить оборудование на плане этажа. */
+export async function moveFloorEquipment(
+  floorId: string,
+  equipmentId: string,
+  x: number,
+  y: number,
+): Promise<PlanEquipmentItem | null> {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const floor = await db.floors.get(floorId);
+  if (!floor?.planEquipment) return null;
+  let updated: PlanEquipmentItem | null = null;
+  const list = floor.planEquipment.map((item) => {
+    if (item.id !== equipmentId) return item;
+    updated = { ...item, x, y };
+    return updated;
+  });
+  if (!updated) return null;
+  await db.floors.put({ ...floor, planEquipment: list });
+  return updated;
+}
+
+/** Заменить решётки и диффузоры в указанных помещениях результатами автоматической расстановки. */
+export async function replaceFloorAirDevices(
+  floorId: string,
+  replaceRoomIds: string[],
+  items: Omit<PlanEquipmentItem, "id">[],
+): Promise<PlanEquipmentItem[]> {
+  const floor = await db.floors.get(floorId);
+  if (!floor) throw new Error("Этаж не найден.");
+  const replaceSet = new Set(replaceRoomIds);
+  const kept = (floor.planEquipment ?? []).filter((item) => {
+    if (!item.roomId || !replaceSet.has(item.roomId)) return true;
+    return item.kind !== "grille" && item.kind !== "diffuser";
+  });
+  const added: PlanEquipmentItem[] = items.map((item) => ({ ...item, id: crypto.randomUUID() }));
+  const list = [...kept, ...added];
+  const next: FloorRow = { ...floor };
+  if (list.length > 0) next.planEquipment = list;
+  else delete next.planEquipment;
+  await db.floors.put(next);
+  return added;
+}
+
 export async function updateBuilding(id: string, patch: Partial<BuildingRow>): Promise<void> {
   await db.buildings.update(id, patch);
 }

@@ -28,6 +28,7 @@ import { buildElectricalSchedule, type ElectricalSource } from "./electricalSche
 import { DEFAULT_PRESSURE_FALLBACK_PA } from "../core/energyEfficiency";
 import { buildEnergyEfficiency } from "./energyEfficiency";
 import { buildKipSchedule, kipDeviceKindLabel, type KipSource } from "./kip";
+import { isValidPlanEquipment, planEquipmentKindLabel } from "./planEquipment";
 import type { ProjectData } from "./projectService";
 import { SMOKE_SCENARIO_LABELS } from "../norms/smoke";
 import { PRESSURE_OBJECT_LABELS } from "../norms/pressurization";
@@ -1882,6 +1883,36 @@ export function buildAutomationReport(data: KipSource): AutomationReport {
     assumptions,
     normatives,
   };
+}
+
+/** Таблица размещённого на планах этажей оборудования для отчёта. */
+export function buildPlanEquipmentReport(data: ProjectData): ReportRow[] {
+  const rows: ReportRow[] = [
+    {
+      cells: ["Этаж", "Помещение", "Тип", "Система", "Марка / подпись", "X, px", "Y, px"],
+      kind: "header",
+    },
+  ];
+  for (const floor of data.floors) {
+    const floorRooms = data.rooms.filter((room) => room.floorId === floor.id);
+    for (const item of floor.planEquipment ?? []) {
+      if (!isValidPlanEquipment(item)) continue;
+      const room = item.roomId ? floorRooms.find((r) => r.id === item.roomId) : undefined;
+      rows.push({
+        cells: [
+          `${floor.number}${floor.name ? ` · ${floor.name}` : ""}`,
+          room ? `${room.number} · ${room.name}` : "—",
+          planEquipmentKindLabel(item.kind),
+          item.systemCode,
+          item.label?.trim() || "—",
+          formatRu(item.x, 1),
+          formatRu(item.y, 1),
+        ],
+        kind: "data",
+      });
+    }
+  }
+  return rows;
 }
 
 export interface EnergyReport {

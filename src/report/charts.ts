@@ -8,6 +8,7 @@ import type { FloorRow, RoomRow } from "../db/db";
 import { formatRu } from "../core/units";
 import { enthalpyKJkg, humidityRatioFromRH, temperatureFromEnthalpy, type AirPoint } from "../core/id";
 import { checkRoomPlanArea, placementCentroid, placementVertices } from "../domain/floorPlan";
+import { isValidPlanEquipment } from "../domain/planEquipment";
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -313,6 +314,42 @@ export function floorPlanUnderlaySvg(floor: FloorRow, rooms: RoomRow[]): string 
     );
     parts.push(
       `<text x="${centroid.x.toFixed(1)}" y="${(centroid.y + fontSize * 0.35).toFixed(1)}" font-size="${fontSize.toFixed(1)}" font-weight="700" text-anchor="middle" fill="#0f172a">${esc(shown)}</text>`,
+    );
+  }
+  const equipment = (floor.planEquipment ?? []).filter(isValidPlanEquipment);
+  const eqSize = Math.max(3, Math.min(12, Math.min(W, H) * 0.008));
+  const eqStroke = Math.max(1, eqSize * 0.16);
+  const eqFont = Math.max(7, Math.min(fontSize * 0.7, eqSize * 1.15));
+  for (const item of equipment) {
+    const x = Math.min(W, Math.max(0, item.x));
+    const y = Math.min(H, Math.max(0, item.y));
+    const color = item.kind === "valve" ? "#b45309" : item.kind === "equipment" ? "#6d28d9" : "#0f766e";
+    if (item.kind === "grille") {
+      const w = eqSize * 1.8;
+      const h = eqSize * 1.1;
+      parts.push(`<rect x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="#ffffff" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+      parts.push(`<line x1="${(x - w / 6).toFixed(1)}" y1="${(y - h / 2).toFixed(1)}" x2="${(x - w / 6).toFixed(1)}" y2="${(y + h / 2).toFixed(1)}" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+      parts.push(`<line x1="${(x + w / 6).toFixed(1)}" y1="${(y - h / 2).toFixed(1)}" x2="${(x + w / 6).toFixed(1)}" y2="${(y + h / 2).toFixed(1)}" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+    } else if (item.kind === "diffuser") {
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${eqSize.toFixed(1)}" fill="#ffffff" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+      parts.push(`<line x1="${(x - eqSize).toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x + eqSize).toFixed(1)}" y2="${y.toFixed(1)}" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+      parts.push(`<line x1="${x.toFixed(1)}" y1="${(y - eqSize).toFixed(1)}" x2="${x.toFixed(1)}" y2="${(y + eqSize).toFixed(1)}" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+    } else if (item.kind === "valve") {
+      const w = eqSize * 1.2;
+      const h = eqSize * 0.8;
+      parts.push(`<polygon points="${(x - w).toFixed(1)},${(y - h).toFixed(1)} ${(x - w).toFixed(1)},${(y + h).toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}" fill="#ffffff" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+      parts.push(`<polygon points="${(x + w).toFixed(1)},${(y - h).toFixed(1)} ${(x + w).toFixed(1)},${(y + h).toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}" fill="#ffffff" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+    } else {
+      const w = eqSize * 1.3;
+      const h = eqSize * 0.9;
+      parts.push(`<rect x="${(x - w).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${(w * 2).toFixed(1)}" height="${(h * 2).toFixed(1)}" fill="#ffffff" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+      parts.push(`<line x1="${(x - w).toFixed(1)}" y1="${(y - h).toFixed(1)}" x2="${(x + w).toFixed(1)}" y2="${(y + h).toFixed(1)}" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+      parts.push(`<line x1="${(x - w).toFixed(1)}" y1="${(y + h).toFixed(1)}" x2="${(x + w).toFixed(1)}" y2="${(y - h).toFixed(1)}" stroke="${color}" stroke-width="${eqStroke.toFixed(1)}"/>`);
+    }
+    const label = `${item.systemCode}${item.label ? ` · ${item.label}` : ""}`;
+    const shown = Array.from(label).length > 28 ? `${Array.from(label).slice(0, 27).join("")}…` : label;
+    parts.push(
+      `<text x="${(x + eqSize * 1.2).toFixed(1)}" y="${(y - eqSize * 0.8).toFixed(1)}" font-size="${eqFont.toFixed(1)}" font-weight="600" fill="#0f172a" stroke="#ffffff" stroke-width="${Math.max(1, eqFont * 0.25).toFixed(1)}">${esc(shown)}</text>`,
     );
   }
   parts.push("</svg>");

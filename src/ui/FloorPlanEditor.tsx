@@ -2,15 +2,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { PlanEquipmentItem, PlanEquipmentKind, PlanPoint, RoomPlanPlacement, RoomRow } from "../db/db";
 import type { ProjectData } from "../domain/projectService";
+import type { CatalogRecord } from "../catalog/schema";
 import {
   addFloorEquipment,
   deleteFloorEquipment,
+  moveFloorEquipment,
+  replaceFloorAirDevices,
   saveFloorPlanImage,
   updateFloor,
   updateRoomPlacement,
 } from "../domain/projectService";
 import { checkRoomPlanArea, placementCentroid, placementVertices, planPointDistance } from "../domain/floorPlan";
 import { PLAN_EQUIPMENT_KINDS, planEquipmentKindLabel } from "../domain/planEquipment";
+import {
+  autoPlaceAirDistributors,
+  type AutoPlaceAirDistributorsResult,
+  type AutoPlaceSide,
+} from "../domain/planEquipmentAuto";
+import { grilleCandidatesFromCatalogs } from "../domain/equipment";
+import { loadCatalogs } from "../domain/catalogService";
 import { formatRu } from "../core/units";
 import { PLAN_IMAGE_MAX_BYTES, isSupportedPlanImage, readPlanImageFile } from "./planImageFile";
 
@@ -38,6 +48,17 @@ interface PanDrag {
   startSvgY: number;
   panX: number;
   panY: number;
+}
+
+interface EquipmentDragState {
+  id: string;
+  pointerId: number;
+  offsetX: number;
+  offsetY: number;
+  x: number;
+  y: number;
+  startX: number;
+  startY: number;
 }
 
 function errorMessage(error: unknown): string {
@@ -166,6 +187,13 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
   const [equipmentSystem, setEquipmentSystem] = useState("");
   const [equipmentRoomId, setEquipmentRoomId] = useState<string>(() => floorRooms[0]?.id ?? "");
   const [equipmentLabel, setEquipmentLabel] = useState("");
+  const [equipmentDrag, setEquipmentDrag] = useState<EquipmentDragState | null>(null);
+  const [catalogs, setCatalogs] = useState<CatalogRecord[] | null>(null);
+  const [autoSide, setAutoSide] = useState<AutoPlaceSide>("both");
+  const [autoMaxVelocity, setAutoMaxVelocity] = useState("");
+  const [autoWallOffset, setAutoWallOffset] = useState("0,5");
+  const [autoCandidateId, setAutoCandidateId] = useState("");
+  const [autoReport, setAutoReport] = useState<AutoPlaceAirDistributorsResult | null>(null);
 
   const systemCodes = useMemo(() => {
     const codes = new Set<string>();
@@ -178,6 +206,25 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
     }
     return [...codes];
   }, [data.summary.systems, floorRooms]);
+
+  const grilleCandidates = useMemo(
+    () => (catalogs ? grilleCandidatesFromCatalogs(catalogs) : []),
+    [catalogs],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    loadCatalogs()
+      .then((list) => {
+        if (alive) setCatalogs(list);
+      })
+      .catch(() => {
+        if (alive) setCatalogs([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const [naturalDims, setNaturalDims] = useState<{ w: number; h: number } | null>(null);
   const imgW = floor.planWidthPx && floor.planWidthPx > 0 ? floor.planWidthPx : naturalDims?.w ?? 1000;
@@ -205,6 +252,8 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
     setEquipmentLabel("");
     setMessage(null);
     setError(null);
+    setAutoReport(null);
+    setEquipmentDrag(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [floor.id]);
 
@@ -586,6 +635,125 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
     }
   };
 
+  const runAutoPlacement = async () => {
+    const offsetM = parseDecimal(autoWallOffset);
+    if (offsetM === null || offsetM < 0) {
+      setError("Укажите отступ от стен в метрах — неотрицательное число.");
+      return;
+    }
+    let maxVelocityMs: number | undefined;
+    if (autoMaxVelocity.trim() !== "") {
+      const parsed = parseDecimal(autoMaxVelocity);
+      if (parsed === null || parsed <= 0) {
+        setError("Допустимая скорость должна быть положительным числом, м/с.");
+        return;
+      }
+      maxVelocityMs = parsed;
+    }
+    if (catalogs === null) {
+      setError("Каталоги ещё загружаются — повторите через несколько секунд.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = autoPlaceAirDistributors(data, {
+        floorId: floor.id,
+        side: autoSide,
+        fallbackCandidates: grilleCandidates,
+        preferredCandidateId: autoCandidateId || undefined,
+        maxVelocityMs,
+        wallOffsetM: offsetM,
+      });
+      setAutoReport(result);
+      if (result.items.length === 0) {
+        setError(result.issues[0] ?? "Автоматическая расстановка не выполнена.");
+        return;
+      }
+      await replaceFloorAirDevices(floor.id, result.processedRoomIds, result.items);
+      setMessage(
+        `Автоматически размещено решёток/диффузоров: ${result.items.length} в помещениях: ${result.processedRoomIds.length}. Позиции можно перетаскивать и удалять.`,
+      );
+      await onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEquipmentDrag = (e: ReactPointerEvent<SVGGElement>, item: PlanEquipmentItem) => {
+    if (busy) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.stopPropagation();
+    const pt = toImagePoint(e.clientX, e.clientY);
+    if (!pt) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* захват указателя не критичен */
+    }
+    setEquipmentDrag({
+      id: item.id,
+      pointerId: e.pointerId,
+      offsetX: item.x - pt.x,
+      offsetY: item.y - pt.y,
+      x: item.x,
+      y: item.y,
+      startX: item.x,
+      startY: item.y,
+    });
+  };
+
+  const moveEquipmentDrag = (e: ReactPointerEvent<SVGGElement>) => {
+    if (!equipmentDrag || e.pointerId !== equipmentDrag.pointerId) return;
+    e.stopPropagation();
+    const pt = toImagePoint(e.clientX, e.clientY);
+    if (!pt) return;
+    const nx = Math.min(imgW, Math.max(0, pt.x + equipmentDrag.offsetX));
+    const ny = Math.min(imgH, Math.max(0, pt.y + equipmentDrag.offsetY));
+    setEquipmentDrag((prev) =>
+      prev && prev.id === equipmentDrag.id && prev.pointerId === equipmentDrag.pointerId
+        ? { ...prev, x: nx, y: ny }
+        : prev,
+    );
+  };
+
+  const finishEquipmentDrag = (e: ReactPointerEvent<SVGGElement>) => {
+    if (!equipmentDrag || e.pointerId !== equipmentDrag.pointerId) return;
+    e.stopPropagation();
+    const drag = equipmentDrag;
+    setEquipmentDrag(null);
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* освобождение захвата не критично */
+    }
+    if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 0.5) return;
+    void (async () => {
+      setBusy(true);
+      setError(null);
+      setMessage(null);
+      try {
+        const moved = await moveFloorEquipment(
+          floor.id,
+          drag.id,
+          Math.round(drag.x * 10) / 10,
+          Math.round(drag.y * 10) / 10,
+        );
+        if (moved) {
+          setMessage("Положение оборудования на плане обновлено.");
+          await onChanged();
+        }
+      } catch (err) {
+        setError(errorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  };
+
   const selectedCheck = selectedRoom ? checkRoomPlanArea(selectedRoom, floor) : null;
   const mismatchCount = floorRooms.filter((r) => checkRoomPlanArea(r, floor)?.mismatch).length;
   const placedRooms = floorRooms.filter((r) => r.planPlacement);
@@ -683,7 +851,7 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
             {tool === "scale" &&
               "Кликните две точки с известным расстоянием (например, по размерной линии) и укажите длину в метрах."}
             {tool === "equipment" &&
-              "Выберите тип, систему и помещение, затем кликните по плану, чтобы разместить оборудование."}
+              "Выберите тип, систему и помещение, затем кликните по плану, чтобы разместить оборудование. Размещённые маркеры можно перетаскивать."}
           </p>
           {floorRooms.length > 0 ? (
             <div className="form-row">
@@ -728,6 +896,123 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
             </div>
           ) : (
             <p className="muted small">На этом этаже пока нет помещений — добавьте их в таблице выше.</p>
+          )}
+
+          {floorRooms.length > 0 && (
+            <div className="form-section plan-auto-placement">
+              <h4>Автоматическая расстановка решёток и диффузоров</h4>
+              <p className="muted small">
+                Расстановка выполняется для помещений с разметкой на плане: по требуемому расходу притока или вытяжки,
+                подобранному типоразмеру и допустимой скорости рассчитываются количество и точки установки внутри
+                контура помещения с отступом от стен. Сохранённые позиции можно перетаскивать и удалять.
+              </p>
+              {placedRooms.length === 0 && (
+                <p className="warn small">
+                  На этаже нет помещений с разметкой плана — разметьте помещения прямоугольником или контуром, чтобы
+                  выполнить автоматическую расстановку.
+                </p>
+              )}
+              {!hasScale && (
+                <p className="warn small">
+                  Масштаб плана не задан: отступ от стен будет принят условно (8 % от меньшего размера помещения).
+                  Откалибруйте масштаб для точного отступа в метрах.
+                </p>
+              )}
+              <div className="form-row">
+                <label>
+                  Поток
+                  <select value={autoSide} onChange={(e) => setAutoSide(e.target.value as AutoPlaceSide)}>
+                    <option value="both">Приток и вытяжка</option>
+                    <option value="supply">Только приток</option>
+                    <option value="exhaust">Только вытяжка</option>
+                  </select>
+                </label>
+                <label>
+                  Допустимая скорость, м/с
+                  <input
+                    value={autoMaxVelocity}
+                    onChange={(e) => setAutoMaxVelocity(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="по паспорту типоразмера"
+                  />
+                </label>
+                <label>
+                  Отступ от стен, м
+                  <input
+                    value={autoWallOffset}
+                    onChange={(e) => setAutoWallOffset(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="0,5"
+                  />
+                </label>
+                <label>
+                  Типоразмер (если нет подбора)
+                  <select
+                    value={autoCandidateId}
+                    onChange={(e) => setAutoCandidateId(e.target.value)}
+                    disabled={grilleCandidates.length === 0}
+                  >
+                    <option value="">Автоподбор по каталогу</option>
+                    {grilleCandidates.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.brand && c.brand !== "—" ? `${c.brand} ` : ""}
+                        {c.model} · {c.widthMm}×{c.heightMm} мм · A_жив = {formatRu(c.freeAreaM2, 3)} м² · v ≤{" "}
+                        {formatRu(c.maxVelocityMs, 1)} м/с
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || catalogs === null || placedRooms.length === 0}
+                  onClick={() => void runAutoPlacement()}
+                >
+                  Автоматически расставить
+                </button>
+              </div>
+              <p className="muted small">
+                Помещений с разметкой: {placedRooms.length} из {floorRooms.length}. Для помещений с сохранённым подбором
+                решётки/диффузора используется подобранный типоразмер; для остальных — выбранный типоразмер или
+                автоподбор по каталогу. При отсутствии разметки или расхода выводится пояснение.
+              </p>
+              {autoReport && (
+                <div className="plan-auto-report">
+                  <p className="muted small">
+                    Размещено автоматически: {autoReport.items.length} поз. в помещениях:{" "}
+                    {autoReport.processedRoomIds.length}. Прежние решётки и диффузоры в этих помещениях заменены.
+                  </p>
+                  {autoReport.issues.length > 0 && (
+                    <ul className="issues">
+                      {autoReport.issues.map((issue, i) => (
+                        <li key={i}>{issue}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {autoReport.rooms.some((r) => r.ok) && (
+                    <ul className="checks">
+                      {autoReport.rooms
+                        .filter((r) => r.ok)
+                        .map((r) => (
+                          <li key={`${r.roomId}:${r.side}`} className="check-ok">
+                            <span>✓</span> Помещение {r.roomNumber} ({r.side === "supply" ? "приток" : "вытяжка"}):{" "}
+                            {r.placed} шт. {r.model ?? ""}
+                            {r.velocityMs !== undefined ? `, v = ${formatRu(r.velocityMs, 2)} м/с` : ""}
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                  <details className="muted small">
+                    <summary>Допущения автоматической расстановки</summary>
+                    <ul className="issues">
+                      {autoReport.assumptions.map((a, i) => (
+                        <li key={i}>{a}</li>
+                      ))}
+                    </ul>
+                  </details>
+                </div>
+              )}
+            </div>
           )}
 
           {tool === "polygon" && (
@@ -941,14 +1226,26 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
               </g>
               {floorEquipment.map((item) => {
                 const room = floorRooms.find((r) => r.id === item.roomId);
+                const dragging = equipmentDrag?.id === item.id;
+                const px = view.panX + (dragging && equipmentDrag ? equipmentDrag.x : item.x) * scale;
+                const py = view.panY + (dragging && equipmentDrag ? equipmentDrag.y : item.y) * scale;
                 return (
-                  <EquipmentMarker
+                  <g
                     key={item.id}
-                    item={item}
-                    x={view.panX + item.x * scale}
-                    y={view.panY + item.y * scale}
-                    roomNumber={room?.number}
-                  />
+                    style={{ cursor: dragging ? "grabbing" : "grab" }}
+                    onPointerDown={(e) => startEquipmentDrag(e, item)}
+                    onPointerMove={moveEquipmentDrag}
+                    onPointerUp={finishEquipmentDrag}
+                    onPointerCancel={finishEquipmentDrag}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <EquipmentMarker
+                      item={item}
+                      x={px}
+                      y={py}
+                      roomNumber={room?.number}
+                    />
+                  </g>
                 );
               })}
             </svg>
@@ -1022,6 +1319,10 @@ function FloorPlanEditorInner({ data, onChanged }: { data: ProjectData; onChange
           {floorEquipment.length > 0 && (
             <>
               <h4>Оборудование на плане этажа ({floorEquipment.length})</h4>
+              <p className="muted small">
+                Позиции оборудования можно перетаскивать на плане мышью или пальцем; для удаления используйте кнопку
+                «Удалить».
+              </p>
               <div className="table-wrap plan-room-table">
                 <table className="table">
                   <thead>
