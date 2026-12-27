@@ -8,6 +8,8 @@ import {
   type StageStatus,
 } from "../domain/dashboard";
 import type { ProjectData } from "../domain/projectService";
+import { PROJECT_TEMPLATES, templateRoomCount, type ProjectTemplateId } from "../domain/projectTemplates";
+import { buildProjectWizardSteps } from "../domain/projectWizard";
 
 function stageBadgeClass(status: StageStatus): string {
   if (status === "done") return "badge-ok";
@@ -18,11 +20,17 @@ function stageBadgeClass(status: StageStatus): string {
 export default function Dashboard({
   data,
   onNavigate,
+  onOpenWizard,
+  onCreateFromTemplate,
 }: {
   data: ProjectData;
   onNavigate: (screen: ProjectScreenId) => void;
+  onOpenWizard: () => void;
+  onCreateFromTemplate: (templateId?: ProjectTemplateId) => void;
 }) {
   const model = useMemo(() => buildDashboard(data), [data]);
+  const wizardSteps = useMemo(() => buildProjectWizardSteps(data), [data]);
+  const wizardDone = wizardSteps.filter((s) => s.done).length;
   const { stats, stages, journal, nextStep } = model;
   const stagesDone = stages.filter((s) => s.status === "done").length;
   const errors = journal.items.filter((item) => item.status === "error");
@@ -46,6 +54,41 @@ export default function Dashboard({
           <button className="primary" onClick={() => onNavigate(nextStep.screen)}>
             Перейти
           </button>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Мастер первого проекта</h2>
+        <p className="muted small">
+          Пять шагов первого проекта: объект → город → этажи и помещения → системы → первый расчёт. Пройдено шагов:{" "}
+          {wizardDone} из {wizardSteps.length}.
+        </p>
+        <div className="wizard-step-list">
+          {wizardSteps.map((s, i) => (
+            <span key={s.id} className={`wizard-step-chip${s.done ? " done" : ""}`}>
+              {s.done ? "✓" : i + 1} {s.title}
+            </span>
+          ))}
+        </div>
+        {data.project.templateNotice && <p className="template-notice">{data.project.templateNotice}</p>}
+        <div className="form-row">
+          <button className={wizardDone < wizardSteps.length ? "primary" : ""} onClick={onOpenWizard}>
+            {wizardDone < wizardSteps.length ? "Продолжить в мастере первого проекта" : "Открыть мастер первого проекта"}
+          </button>
+        </div>
+        <div className="form-section">
+          <h4>Создать новый проект из шаблона</h4>
+          <p className="muted small">
+            Откроется пошаговый мастер с выбранным шаблоном. Данные шаблонов демонстрационные и требуют проверки.
+          </p>
+          <div className="template-quick-grid">
+            {PROJECT_TEMPLATES.map((template) => (
+              <button key={template.id} onClick={() => onCreateFromTemplate(template.id)}>
+                {template.title}
+                <span className="muted small"> · {templateRoomCount(template)} пом.</span>
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 

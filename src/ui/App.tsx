@@ -3,7 +3,6 @@ import type { DuctNetworkRow, PlanEquipmentItem, ProjectRow, RoomRow } from "../
 import {
   addImportedRooms,
   createFloor,
-  createProject,
   createRoom,
   deleteRoom,
   duplicateRoom,
@@ -20,7 +19,12 @@ import { importProjectIfc } from "../io/ifc";
 import { purposeLabel } from "../norms/purposes";
 import { formatRu } from "../core/units";
 import { ENGINE_VERSION } from "../core/result";
-import { DEMO_ROOMS } from "../demo/demoProject";
+import {
+  PROJECT_TEMPLATES,
+  templateRoomCount,
+  templateSystems,
+  type ProjectTemplateId,
+} from "../domain/projectTemplates";
 import { createFullDemoProject } from "../demo/fullDemo";
 import AirTreatmentTab from "./AirTreatmentTab";
 import ActsTab from "./ActsTab";
@@ -45,6 +49,7 @@ import { PURPOSES } from "./purposes";
 import { computeVirtualWindow } from "./virtual";
 import { PLAN_IMAGE_MAX_BYTES, isSupportedPlanImage, readPlanImageFile } from "./planImageFile";
 import FloorPlanEditor from "./FloorPlanEditor";
+import ProjectWizard from "./ProjectWizard";
 import {
   STAGES,
   stageOfScreen,
@@ -63,6 +68,7 @@ export default function App() {
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [newWizard, setNewWizard] = useState<{ templateId?: ProjectTemplateId } | null>(null);
 
   const refreshProjects = useCallback(async () => {
     setProjects(await listProjects());
@@ -93,19 +99,14 @@ export default function App() {
     setInstallPrompt(null);
   };
 
-  const handleCreate = async (name: string, city: string) => {
-    const id = await createProject(name.trim() || `Проект ${projects.length + 1}`, city);
-    const data = await getProjectData(id);
-    if (data) {
-      const firstFloor = data.floors[0];
-      if (firstFloor) {
-        await addImportedRooms(firstFloor.id, DEMO_ROOMS.floor1.map((r) => ({ ...r })));
-        const second = await createFloor(data.building.id);
-        await addImportedRooms(second, DEMO_ROOMS.floor2);
-      }
-    }
+  const handleCreateFromTemplate = (templateId?: ProjectTemplateId) => {
+    setNewWizard(templateId ? { templateId } : {});
+  };
+
+  const handleWizardDone = async (projectId: string) => {
+    setNewWizard(null);
     await refreshProjects();
-    setActiveId(id);
+    setActiveId(projectId);
     setView("project");
   };
 
@@ -141,7 +142,7 @@ export default function App() {
           <Home
             projects={projects}
             onOpen={handleOpen}
-            onCreate={handleCreate}
+            onOpenWizard={handleCreateFromTemplate}
             onCreateDemo={async () => {
               const id = await createFullDemoProject();
               await refreshProjects();
@@ -155,9 +156,18 @@ export default function App() {
             onBack={() => setView("home")}
             onChanged={refreshProjects}
             onOpenProject={handleOpen}
+            onCreateFromTemplate={handleCreateFromTemplate}
           />
         ) : null}
       </main>
+      {newWizard && (
+        <ProjectWizard
+          mode="new"
+          initialTemplateId={newWizard.templateId}
+          onClose={() => setNewWizard(null)}
+          onDone={(projectId) => void handleWizardDone(projectId)}
+        />
+      )}
     </div>
   );
 }
@@ -165,16 +175,14 @@ export default function App() {
 function Home({
   projects,
   onOpen,
-  onCreate,
+  onOpenWizard,
   onCreateDemo,
 }: {
   projects: ProjectRow[];
   onOpen: (id: string) => void;
-  onCreate: (name: string, city: string) => void;
+  onOpenWizard: (templateId?: ProjectTemplateId) => void;
   onCreateDemo: () => Promise<void>;
 }) {
-  const [name, setName] = useState("");
-  const [city, setCity] = useState("");
   const [demoBusy, setDemoBusy] = useState(false);
   const lastProject = projects[0];
 
@@ -200,35 +208,44 @@ function Home({
         <p className="muted small">
           {lastProject
             ? "Проект открывается на дашборде: готовность этапов, проверки, кнопка «Следующий шаг» и быстрые переходы к нужным экранам."
-            : "Начните с нового проекта ниже или создайте полный демо-проект — в нём заполнены все разделы, удобно изучить работу."}
+            : "Начните с шаблона ниже, откройте пошаговый мастер или создайте полный демо-проект — в нём заполнены все разделы, удобно изучить работу."}
         </p>
       </section>
 
       <section className="card">
-        <h2>Новый проект</h2>
-        <p className="muted">
-          Проект создаётся с демонстрационными помещениями на двух этажах — можно сразу посмотреть расчёт воздухообмена
-          и отчёт, а затем заменить данные своими.
+        <h2>Шаблоны проектов</h2>
+        <p className="muted small">
+          Создайте проект из шаблона: этажи, помещения, типовые нагрузки и системы уже заполнены и доступны для
+          редактирования. Данные шаблонов демонстрационные и требуют проверки.
         </p>
-        <div className="form-row">
-          <label>
-            Название
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ЖК «Северный», корпус 2" />
-          </label>
-          <label>
-            Город
-            <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Москва" />
-          </label>
+        <div className="template-grid">
+          {PROJECT_TEMPLATES.map((template) => {
+            const systems = templateSystems(template);
+            return (
+              <div className="template-card" key={template.id}>
+                <strong>{template.title}</strong>
+                <span className="muted small">{template.description}</span>
+                <span className="muted small">
+                  Этажей: {template.floors.length} · помещений: {templateRoomCount(template)}
+                </span>
+                <span className="muted small">
+                  Типовые системы: {systems.map((s) => `${s.code} (${s.kind === "supply" ? "приток" : "вытяжка"})`).join(", ")}
+                </span>
+                <span className="template-demo-badge">демо-данные · требуют проверки</span>
+                <button className="primary" onClick={() => onOpenWizard(template.id)}>
+                  Создать из шаблона
+                </button>
+              </div>
+            );
+          })}
         </div>
         <div className="form-row">
-          <button className="primary" onClick={() => onCreate(name, city)}>
-            Создать проект
-          </button>
+          <button onClick={() => onOpenWizard()}>Открыть пошаговый мастер</button>
         </div>
         <p className="muted small">
-          Название и город можно изменить позже. Полный демо-проект заполняется помещениями с нагрузками, сетями
-          П1/П2/В1/В2, подборами вентилятора и сплит-системы, расчётами дымоудаления, подпора, акустики с
-          шумоглушителем и проверкой естественной вентиляции.
+          Мастер проведёт по шагам: объект → город → этажи и помещения → системы → первый расчёт. Название, город,
+          помещения и системы можно изменить на любом шаге; после создания доступны разделы «Помещения», «Нагрузки» и
+          «Системы и баланс».
         </p>
       </section>
 
@@ -254,7 +271,7 @@ function Home({
       <section className="card">
         <h2>Мои проекты</h2>
         {projects.length === 0 ? (
-          <p className="muted">Пока нет проектов. Создайте первый — он заполнится демо-данными.</p>
+          <p className="muted">Пока нет проектов. Выберите шаблон или откройте пошаговый мастер.</p>
         ) : (
           <ul className="project-list">
             {projects.map((p) => (
@@ -278,14 +295,17 @@ function ProjectView({
   onBack,
   onChanged,
   onOpenProject,
+  onCreateFromTemplate,
 }: {
   projectId: string;
   onBack: () => void;
   onChanged: () => void;
   onOpenProject: (id: string) => void;
+  onCreateFromTemplate: (templateId?: ProjectTemplateId) => void;
 }) {
   const [data, setData] = useState<ProjectData | null>(null);
   const [screen, setScreen] = useState<ProjectScreenId>("dashboard");
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   const reload = useCallback(async () => {
     setData(await getProjectData(projectId));
@@ -350,6 +370,7 @@ function ProjectView({
             {formatRu(summary.totalGainTotalW / 1000, 2)} кВт · Влага: {formatRu(summary.totalMoistureKgS * 3600, 1)} кг/ч ·
             Климат: {data.climate.city}
           </p>
+          {project.templateNotice && <p className="template-notice">{project.templateNotice}</p>}
         </section>
 
         {currentStage && (
@@ -372,7 +393,14 @@ function ProjectView({
           </div>
         )}
 
-        {screen === "dashboard" && <Dashboard data={data} onNavigate={(next) => setScreen(next)} />}
+        {screen === "dashboard" && (
+          <Dashboard
+            data={data}
+            onNavigate={(next) => setScreen(next)}
+            onOpenWizard={() => setWizardOpen(true)}
+            onCreateFromTemplate={onCreateFromTemplate}
+          />
+        )}
         {screen === "rooms" && <RoomsTab data={data} onChanged={afterChange} />}
         {screen === "loads" && <LoadsTab data={data} onChanged={afterChange} />}
         {screen === "air" && <AirTreatmentTab data={data} onChanged={afterChange} />}
@@ -414,6 +442,17 @@ function ProjectView({
           </button>
         ))}
       </nav>
+      {wizardOpen && (
+        <ProjectWizard
+          mode="project"
+          data={data}
+          onClose={() => setWizardOpen(false)}
+          onDone={() => {
+            setWizardOpen(false);
+            void afterChange().then(() => setScreen("dashboard"));
+          }}
+        />
+      )}
     </div>
   );
 }

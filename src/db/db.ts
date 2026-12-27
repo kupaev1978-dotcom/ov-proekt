@@ -36,6 +36,10 @@ export interface ProjectRow {
   docForm?: ProjectDocForm;
   /** Сохранённые акты сдачи инженерных сетей. */
   acts?: SavedAct[];
+  /** Шаблон, по которому создан проект (для пометки о демонстрационных данных). */
+  templateId?: string;
+  /** Пометка о демонстрационном характере данных шаблона. */
+  templateNotice?: string;
   /** Настройки расчёта электрических нагрузок (коэффициент одновременности и др.). */
   electrical?: ProjectElectricalSettings;
   createdAt: string;
