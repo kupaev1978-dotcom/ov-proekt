@@ -8,6 +8,7 @@ import { buildProjectDxf, dxfFileName, encodeDxfCp1251 } from "../io/dxf";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
 import { resolveDocForm, VOR_ACCESS_LEVELS, type ProjectDocForm, type VorAccessLevel } from "../domain/docForm";
 import { buildProjectJournal } from "../domain/projectJournal";
+import { buildReleaseArchive, buildReleaseArchivePlan } from "../io/releaseArchive";
 import { updateProject } from "../domain/projectService";
 import {
   BCF_DEFAULT_AUTHOR,
@@ -145,6 +146,10 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
   const [form, setForm] = useState<ProjectDocForm>(() => ({ ...resolveDocForm(data.project) }));
   const [savedForm, setSavedForm] = useState<string | null>(null);
   const journal = useMemo(() => buildProjectJournal(data), [data]);
+  const archivePlan = useMemo(() => buildReleaseArchivePlan(data, { journal }), [data, journal]);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveMessage, setArchiveMessage] = useState<string | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const journalIssues = useMemo(
     () => journal.items.filter((item) => item.status === "error" || item.status === "warn"),
     [journal],
@@ -351,9 +356,105 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
     }
   };
 
+  const downloadArchive = async () => {
+    setArchiveBusy(true);
+    setArchiveError(null);
+    setArchiveMessage(null);
+    try {
+      const result = await buildReleaseArchive(data);
+      downloadBytes(result.fileName, result.bytes, ZIP_MIME);
+      const sizeKb = Math.max(1, Math.round(result.totalBytes / 1024));
+      setArchiveMessage(
+        `Архив выпуска сформирован: ${result.fileName} (файлов: ${result.fileCount}, ${sizeKb} КБ; размеры и SHA-256 записаны в manifest.json).${
+          result.warnings.length > 0 ? ` Замечания: ${result.warnings.join(" ")}` : ""
+        }`,
+      );
+    } catch (e) {
+      setArchiveError(errorText(e));
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
   return (
-    <section className="card">
-      <h2>Экспорт отчёта</h2>
+    <>
+      <section className="card">
+        <h2>Архив выпуска проекта</h2>
+        <p className="muted small">
+          Один ZIP-архив с текущими результатами выпуска: отчёт PDF и PDF/A-2b, отчёт Word и Excel, спецификация и ВОР
+          (XLSX и XML), сохранённые акты (Word и Excel), модель IFC, чертёж DXF, резервная копия проекта JSON и
+          manifest.json со списком файлов, размерами и контрольными суммами SHA-256. Все файлы формируются заново
+          офлайн из текущего состояния проекта.
+        </p>
+        <p className={journal.ready ? "ok small" : "warn small"}>
+          Комплектность по журналу проекта: {journal.releaseMessage} Пройдено проверок {journal.okCount}, предупреждений{" "}
+          {journal.warnCount}, ошибок {journal.errorCount}.
+          {!journal.ready && " Архив можно сформировать, но в manifest.json будет зафиксировано, что выпуск не готов."}
+        </p>
+        {journal.errorCount > 0 && (
+          <details>
+            <summary>Что осталось исправить ({journal.errorCount})</summary>
+            <ul className="checks">
+              {journal.items
+                .filter((it) => it.status === "error")
+                .map((it) => (
+                  <li key={it.id} className="check-bad">
+                    <span>✗</span> <strong>{it.groupTitle}</strong> — {it.title}: {it.message}
+                  </li>
+                ))}
+            </ul>
+          </details>
+        )}
+        {archivePlan.vorXml.formErrors.length > 0 && archivePlan.blockers.length === 0 && (
+          <div>
+            <p className="warn small">
+              ВОР XML (схема {archivePlan.vorXml.version}) будет сформирован с замечаниями к реквизитам:{" "}
+              {archivePlan.vorXml.formErrors.join(" ")}
+            </p>
+            <p className="muted small">
+              Реквизиты ВОР заполняются на вкладке «Спецификация и ВОР» и сохраняются в проекте.
+            </p>
+          </div>
+        )}
+        {archivePlan.blockers.length > 0 && (
+          <div>
+            <p className="warn small">Сборка архива недоступна — устраните замечания:</p>
+            <ul className="checks">
+              {archivePlan.blockers.map((blocker, i) => (
+                <li key={i} className="check-bad">
+                  <span>✗</span> {blocker}
+                </li>
+              ))}
+            </ul>
+            <p className="muted small">
+              Реквизиты ВОР заполняются на вкладке «Спецификация и ВОР» и сохраняются в проекте.
+            </p>
+          </div>
+        )}
+        <div className="form-row">
+          <button className="primary" disabled={archiveBusy || !archivePlan.canBuild} onClick={() => void downloadArchive()}>
+            {archiveBusy ? "Формирование архива…" : "Скачать архив выпуска"}
+          </button>
+        </div>
+        {archiveMessage && <p className="ok">{archiveMessage}</p>}
+        {archiveError && <p className="warn">{archiveError}</p>}
+        <h3>Состав архива</h3>
+        <ul className="checks">
+          {archivePlan.items.map((item) => (
+            <li
+              key={item.id}
+              className={item.status === "ready" ? "check-ok" : item.status === "warning" ? "check-warn" : "check-bad"}
+            >
+              <span>{item.status === "ready" ? "✓" : item.status === "warning" ? "!" : "✗"}</span>{" "}
+              <strong>{item.groupTitle}:</strong> {item.title} — <code>{item.path}</code>
+              {item.note && <div className="muted small">{item.note}</div>}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2>Экспорт отчёта</h2>
       <p className="muted small">
         Word содержит полный отчёт по разделам (воздухообмен, нагрузки, обработка воздуха, сети, дымоудаление, подпор,
         кондиционирование, подбор оборудования, допущения, нормативы). Excel — книгу с листами по разделам, включая
@@ -619,7 +720,8 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
         содержит титул, содержание с номерами страниц, таблицы, векторные графики, изображения планов, колонтитулы и
         номера страниц (шрифт DejaVu Sans встроен в файл). Дополнительно доступна печать браузера «Печать / PDF (A4)».
       </p>
-    </section>
+      </section>
+    </>
   );
 }
 
