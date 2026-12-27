@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { CalculationRow } from "../db/db";
 import { calcSmoke } from "../core/smoke";
 import { buildProjectJournal, JOURNAL_GROUPS, type JournalGroupId } from "./projectJournal";
+import { journalTopicKey } from "./bcfSettings";
 import { defaultSmokeInput } from "./smokeData";
 import { summarizeBuilding } from "./roomCalc";
 import { stageOfScreen } from "./dashboard";
@@ -131,5 +132,62 @@ describe("единый журнал проверок проекта", () => {
     expect(completeness.every((i) => i.source.length > 0)).toBe(true);
     expect(completeness.some((i) => i.title.toLowerCase().includes("норматив"))).toBe(true);
     expect(completeness.some((i) => i.title.includes("Спецификация"))).toBe(true);
+  });
+
+  it("закрытые замечания не мешают готовности, но остаются в истории", () => {
+    const base = makeTestProjectData();
+    const empty = { ...base, rooms: [], summary: summarizeBuilding([], base.floors, base.climate) };
+    const before = buildProjectJournal(empty);
+    expect(before.ready).toBe(false);
+    const errorItems = before.items.filter((i) => i.status === "error");
+    expect(errorItems.length).toBeGreaterThan(0);
+    const now = "2026-02-01T10:00:00.000Z";
+
+    const inProgress = buildProjectJournal({
+      ...empty,
+      project: {
+        ...base.project,
+        journal: {
+          remarks: errorItems.map((item) => ({
+            journalKey: journalTopicKey(item),
+            status: "in_progress" as const,
+            assignee: "Иванов И.И.",
+            dueDate: "2026-02-15",
+            createdAt: now,
+            updatedAt: now,
+          })),
+        },
+      },
+    });
+    expect(inProgress.ready).toBe(false);
+    expect(inProgress.closedCount).toBe(0);
+    expect(inProgress.openErrorCount).toBe(before.errorCount);
+
+    const tracked = buildProjectJournal({
+      ...empty,
+      project: {
+        ...base.project,
+        journal: {
+          remarks: errorItems.map((item, index) => ({
+            journalKey: journalTopicKey(item),
+            status: index % 2 === 0 ? ("fixed" as const) : ("accepted" as const),
+            assignee: "Иванов И.И.",
+            dueDate: "2026-02-15",
+            createdAt: now,
+            updatedAt: now,
+          })),
+        },
+      },
+    });
+    expect(tracked.ready).toBe(true);
+    expect(tracked.openErrorCount).toBe(0);
+    expect(tracked.errorCount).toBe(before.errorCount);
+    expect(tracked.closedCount).toBeGreaterThanOrEqual(errorItems.length);
+    expect(tracked.items).toHaveLength(before.items.length);
+    expect(tracked.items.some((i) => i.status === "error" && i.remark?.assignee === "Иванов И.И.")).toBe(true);
+    expect(tracked.releaseMessage).toContain("закрытых замечаний");
+    const errorGroup = tracked.groups.find((g) => g.id === "exchange");
+    expect(errorGroup).toBeDefined();
+    expect(errorGroup!.openError).toBeLessThanOrEqual(errorGroup!.error);
   });
 });

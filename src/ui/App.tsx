@@ -423,7 +423,9 @@ function ProjectView({
         {screen === "report" && (
           <ReportView data={data} onOpenJournal={() => setScreen("journal")} onChanged={afterChange} />
         )}
-        {screen === "journal" && <JournalView data={data} onNavigate={(next) => setScreen(next)} />}
+        {screen === "journal" && (
+          <JournalView data={data} onNavigate={(next) => setScreen(next)} onChanged={afterChange} />
+        )}
         {screen === "acts" && <ActsTab data={data} onChanged={afterChange} />}
         {screen === "exchange" && <ExchangeTab data={data} onImported={onOpenProject} onChanged={afterChange} />}
         {screen === "norms" && <NormsTab />}

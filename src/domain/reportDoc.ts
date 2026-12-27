@@ -13,7 +13,8 @@ import {
   hasMaterialStatementData,
   materialStatementDocTables,
 } from "./materials";
-import { buildProjectJournal } from "./projectJournal";
+import { buildProjectJournal, isJournalItemClosed } from "./projectJournal";
+import { journalRemarkStatusLabel } from "./journalTracking";
 import type { ProjectData } from "./projectService";
 import {
   buildReportSectionLayout,
@@ -332,11 +333,13 @@ export function buildProjectDocBlocks(
     blocks.push({ type: "paragraph", text: journal.releaseMessage });
     blocks.push({
       type: "paragraph",
-      text: `Пройдено проверок: ${journal.okCount}, предупреждений: ${journal.warnCount}, ошибок: ${journal.errorCount}.`,
+      text: `Пройдено проверок: ${journal.okCount}, предупреждений: ${journal.warnCount}, ошибок: ${journal.errorCount}${
+        journal.closedCount > 0 ? `, закрыто замечаний: ${journal.closedCount}` : ""
+      }.`,
     });
-    if (journal.errorCount > 0) {
+    if (journal.openErrorCount > 0) {
       blocks.push({ type: "heading", text: "Что осталось исправить", level: 2 });
-      for (const item of journal.items.filter((it) => it.status === "error")) {
+      for (const item of journal.items.filter((it) => it.status === "error" && !isJournalItemClosed(it))) {
         blocks.push({
           type: "paragraph",
           text: `— ${item.groupTitle} — ${item.title}: ${item.message} (${item.source})`,
@@ -344,8 +347,31 @@ export function buildProjectDocBlocks(
         });
       }
     }
+    if (journal.closedCount > 0) {
+      blocks.push({ type: "heading", text: "Закрытые замечания", level: 2 });
+      for (const item of journal.items.filter((it) => isJournalItemClosed(it) && it.status !== "ok")) {
+        const r = item.remark!;
+        blocks.push({
+          type: "paragraph",
+          text: `— ${item.groupTitle} — ${item.title}: ${journalRemarkStatusLabel(r.status)}${r.assignee ? `, ответственный: ${r.assignee}` : ""}${r.dueDate ? `, срок: ${r.dueDate}` : ""}`,
+          small: true,
+        });
+      }
+    }
     const journalRows: ReportRow[] = [
-      { cells: ["Статус", "Модуль", "Проверка", "Пояснение", "Нормативный источник"], kind: "header" },
+      {
+        cells: [
+          "Статус",
+          "Модуль",
+          "Проверка",
+          "Пояснение",
+          "Нормативный источник",
+          "Отметка",
+          "Ответственный",
+          "Срок",
+        ],
+        kind: "header",
+      },
       ...journal.items.map((item) => ({
         cells: [
           item.status === "ok" ? "пройдено" : item.status === "warn" ? "предупреждение" : "ошибка",
@@ -353,6 +379,9 @@ export function buildProjectDocBlocks(
           item.title,
           item.message,
           item.source,
+          item.remark ? journalRemarkStatusLabel(item.remark.status) : "—",
+          item.remark?.assignee ?? "—",
+          item.remark?.dueDate ?? "—",
         ],
         kind: "data" as const,
       })),

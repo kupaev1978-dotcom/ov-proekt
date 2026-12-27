@@ -9,6 +9,7 @@ import type { SavedAct } from "../domain/acts";
 import type { ProjectElectricalSettings } from "../domain/electricalSettings";
 import type { ProjectEnergySettings } from "../domain/energySettings";
 import type { ProjectBcfSettings } from "../domain/bcfSettings";
+import type { ProjectJournalTracking } from "../domain/journalTracking";
 import type { ReportSectionId } from "../domain/reportSections";
 
 /**
@@ -49,6 +50,8 @@ export interface ProjectRow {
   energy?: ProjectEnergySettings;
   /** Автор и сохранённые пользователем комментарии для экспорта замечаний BCF. */
   bcf?: ProjectBcfSettings;
+  /** Статусы, ответственные и сроки замечаний журнала проверок. */
+  journal?: ProjectJournalTracking;
   /** Выбранные разделы отчёта; отсутствие поля означает все разделы. */
   reportSections?: ReportSectionId[];
   createdAt: string;

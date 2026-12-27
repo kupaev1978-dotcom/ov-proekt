@@ -105,6 +105,9 @@ export interface ReleaseArchiveCompleteness {
   okCount: number;
   warnCount: number;
   errorCount: number;
+  openWarnCount: number;
+  openErrorCount: number;
+  closedCount: number;
   releaseMessage: string;
   errors: string[];
   warnings: string[];
@@ -155,6 +158,9 @@ export interface ReleaseArchiveManifest {
     okCount: number;
     warnCount: number;
     errorCount: number;
+    openWarnCount: number;
+    openErrorCount: number;
+    closedCount: number;
     releaseMessage: string;
   };
   vorXml: {
@@ -275,6 +281,9 @@ export function buildReleaseArchivePlan(
     okCount: journal.okCount,
     warnCount: journal.warnCount,
     errorCount: journal.errorCount,
+    openWarnCount: journal.openWarnCount,
+    openErrorCount: journal.openErrorCount,
+    closedCount: journal.closedCount,
     releaseMessage: journal.releaseMessage,
     errors,
     warnings,
@@ -561,6 +570,9 @@ export async function buildReleaseArchive(
       okCount: plan.completeness.okCount,
       warnCount: plan.completeness.warnCount,
       errorCount: plan.completeness.errorCount,
+      openWarnCount: plan.completeness.openWarnCount,
+      openErrorCount: plan.completeness.openErrorCount,
+      closedCount: plan.completeness.closedCount,
       releaseMessage: plan.completeness.releaseMessage,
     },
     vorXml: {

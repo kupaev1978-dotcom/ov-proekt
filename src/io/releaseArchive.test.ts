@@ -3,6 +3,7 @@ import type { CalculationRow, DuctNetworkRow, SelectionRow } from "../db/db";
 import { buildActValues, type SavedAct } from "../domain/acts";
 import { generateNetworkFromSystem } from "../domain/ductNetwork";
 import { buildProjectJournal } from "../domain/projectJournal";
+import { journalTopicKey } from "../domain/bcfSettings";
 import type { ProjectData } from "../domain/projectService";
 import { sha256Bytes } from "../domain/projectSnapshot";
 import type { ReportSectionId } from "../domain/reportSections";
@@ -174,6 +175,35 @@ describe("единый архив выпуска проекта", () => {
     expect(actsItem?.status).toBe("warning");
     expect(actsItem?.note).toContain("Сохранённых актов нет");
     expect(plan.canBuild).toBe(true);
+  });
+
+  it("закрытые замечания не мешают готовности архива и фиксируются в его комплектности", () => {
+    const data = makeReleaseData();
+    const journal = buildProjectJournal(data);
+    const issues = journal.items.filter((item) => item.status === "error" || item.status === "warn");
+    expect(issues.length).toBeGreaterThan(0);
+    const remarks = issues.map((item) => ({
+      journalKey: journalTopicKey(item),
+      status: "accepted" as const,
+      assignee: "Петров П.П.",
+      dueDate: "2026-02-01",
+      createdAt: "2026-01-10T00:00:00.000Z",
+      updatedAt: "2026-01-11T00:00:00.000Z",
+    }));
+    const tracked: ProjectData = {
+      ...data,
+      project: { ...data.project, journal: { remarks } },
+    };
+    const trackedJournal = buildProjectJournal(tracked);
+    expect(trackedJournal.ready).toBe(true);
+    expect(trackedJournal.openErrorCount).toBe(0);
+    const plan = buildReleaseArchivePlan(tracked, { now: NOW, version: "3.01" });
+    expect(plan.completeness.ready).toBe(true);
+    expect(plan.completeness.openErrorCount).toBe(0);
+    expect(plan.completeness.openWarnCount).toBe(0);
+    expect(plan.completeness.closedCount).toBeGreaterThanOrEqual(issues.length);
+    expect(plan.completeness.errorCount).toBe(trackedJournal.errorCount);
+    expect(plan.completeness.releaseMessage).toContain("закрытых замечаний");
   });
 
   it("пустая ВОР блокирует сборку с понятной причиной", async () => {

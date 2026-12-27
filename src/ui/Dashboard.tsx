@@ -8,6 +8,7 @@ import {
   type StageStatus,
 } from "../domain/dashboard";
 import type { ProjectData } from "../domain/projectService";
+import { isJournalItemClosed } from "../domain/projectJournal";
 import { PROJECT_TEMPLATES, templateRoomCount, type ProjectTemplateId } from "../domain/projectTemplates";
 import { buildProjectWizardSteps } from "../domain/projectWizard";
 
@@ -33,10 +34,14 @@ export default function Dashboard({
   const wizardDone = wizardSteps.filter((s) => s.done).length;
   const { stats, stages, journal, nextStep } = model;
   const stagesDone = stages.filter((s) => s.status === "done").length;
-  const errors = journal.items.filter((item) => item.status === "error");
+  const errors = journal.items.filter((item) => item.status === "error" && !isJournalItemClosed(item));
 
-  const releaseLabel = journal.errorCount > 0 ? "Выпуск не готов" : journal.warnCount > 0 ? "Выпуск с замечаниями" : "Выпуск готов";
-  const releaseClass = journal.errorCount > 0 ? "badge-warn" : journal.warnCount > 0 ? "badge-progress" : "badge-ok";
+  const releaseLabel = !journal.ready
+    ? "Выпуск не готов"
+    : journal.openWarnCount > 0
+      ? "Выпуск с замечаниями"
+      : "Выпуск готов";
+  const releaseClass = !journal.ready ? "badge-warn" : journal.openWarnCount > 0 ? "badge-progress" : "badge-ok";
 
   return (
     <>
@@ -156,16 +161,16 @@ export default function Dashboard({
             <div className="muted small">Пройдено проверок</div>
           </div>
           <div className="stat-card">
-            <div className={`stat-value${journal.warnCount > 0 ? " progress-text" : ""}`}>
+            <div className={`stat-value${journal.openWarnCount > 0 ? " progress-text" : ""}`}>
               {formatRu(journal.warnCount, 0)}
             </div>
-            <div className="muted small">Предупреждений</div>
+            <div className="muted small">Предупреждений (незакрытых {formatRu(journal.openWarnCount, 0)})</div>
           </div>
           <div className="stat-card">
-            <div className={`stat-value${journal.errorCount > 0 ? " bad-text" : ""}`}>
+            <div className={`stat-value${journal.openErrorCount > 0 ? " bad-text" : ""}`}>
               {formatRu(journal.errorCount, 0)}
             </div>
-            <div className="muted small">Ошибок</div>
+            <div className="muted small">Ошибок (незакрытых {formatRu(journal.openErrorCount, 0)})</div>
           </div>
         </div>
         {errors.length > 0 ? (
@@ -186,12 +191,16 @@ export default function Dashboard({
             )}
           </>
         ) : (
-          <p className="ok small">Ошибок нет — выпуск готов{journal.warnCount > 0 ? " с замечаниями" : ""}.</p>
+          <p className="ok small">
+            Незакрытых ошибок нет — выпуск готов{journal.openWarnCount > 0 ? " с замечаниями" : ""}
+            {journal.closedCount > 0 ? `; закрыто замечаний: ${journal.closedCount}` : ""}.
+          </p>
         )}
         <div className="release-line">
           <span className={releaseClass}>{releaseLabel}</span>
           <span className="muted small">
-            Журнал: пройдено {journal.okCount}, предупреждений {journal.warnCount}, ошибок {journal.errorCount}.
+            Журнал: пройдено {journal.okCount}, предупреждений {journal.warnCount}, ошибок {journal.errorCount}
+            {journal.closedCount > 0 ? `, закрыто замечаний ${journal.closedCount}` : ""}.
           </span>
           <button className="link" onClick={() => onNavigate("journal")}>
             Открыть журнал проверок

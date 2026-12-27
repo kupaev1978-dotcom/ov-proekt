@@ -924,3 +924,50 @@ button.template-card { cursor: pointer; }
 .bcf-comment-item textarea { margin-top: 4px; }
 .bcf-new-comment { margin: 8px 0; }
 .bcf-saved-comments li { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+
+/* Отметки и фильтры замечаний журнала */
+.journal-remark-editor,
+.journal-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.journal-remark-editor label,
+.journal-filter-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+  flex: 1 1 150px;
+}
+.journal-remark-editor input,
+.journal-remark-editor select,
+.journal-filter-row input,
+.journal-filter-row select {
+  padding: 5px 6px;
+  font-size: 13px;
+}
+.journal-remark-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.journal-remark-badge {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.journal-remark-badge.closed { color: var(--accent); border-color: var(--accent); }
+.journal-remark-badge.overdue { color: var(--danger); border-color: var(--danger); }
+.journal-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}

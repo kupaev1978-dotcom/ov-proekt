@@ -7,7 +7,21 @@ import { exportProjectIfc } from "../io/ifc";
 import { buildProjectDxf, dxfFileName, encodeDxfCp1251 } from "../io/dxf";
 import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
 import { resolveDocForm, VOR_ACCESS_LEVELS, type ProjectDocForm, type VorAccessLevel } from "../domain/docForm";
-import { buildProjectJournal } from "../domain/projectJournal";
+import { buildProjectJournal, isJournalItemClosed } from "../domain/projectJournal";
+import {
+  applyJournalRemarkChanges,
+  collectJournalAssignees,
+  DEFAULT_JOURNAL_REMARK_FILTERS,
+  isClosedJournalRemarkStatus,
+  isJournalRemarkOverdue,
+  journalLocalTodayIso,
+  journalRemarkMatchesFilters,
+  journalRemarkStatusLabel,
+  readJournalTracking,
+  type JournalRemarkEntry,
+  type JournalRemarkFilters,
+} from "../domain/journalTracking";
+import { draftToFilterRemark, JournalFilterControls, JournalRemarkEditor, journalRemarkDraftsFromEntries, remarkDraftOf, type JournalRemarkDraft } from "./JournalRemarkControls";
 import { excludedReportSections, resolveReportSections } from "../domain/reportSections";
 import { buildReleaseArchive, buildReleaseArchivePlan } from "../io/releaseArchive";
 import { updateProject } from "../domain/projectService";
@@ -185,10 +199,52 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
   const [newBcfTitle, setNewBcfTitle] = useState("");
   const [newBcfText, setNewBcfText] = useState("");
   const standaloneBcfComments = (bcfSettings.comments ?? []).filter((c) => !c.journalKey);
+  const [journalTracking, setJournalTracking] = useState<JournalRemarkEntry[]>(
+    () => readJournalTracking(data.project).remarks,
+  );
+  const [journalRemarkDrafts, setJournalRemarkDrafts] = useState<Record<string, JournalRemarkDraft>>(() =>
+    journalRemarkDraftsFromEntries(readJournalTracking(data.project).remarks),
+  );
+  const [journalFilters, setJournalFilters] = useState<JournalRemarkFilters>({ ...DEFAULT_JOURNAL_REMARK_FILTERS });
+  const journalRemarkByKey = useMemo(
+    () => new Map(journalTracking.map((r) => [r.journalKey, r])),
+    [journalTracking],
+  );
+  const todayIso = journalLocalTodayIso();
 
   useEffect(() => {
     setForm({ ...resolveDocForm(data.project) });
   }, [data.project]);
+
+  useEffect(() => {
+    const loaded = readJournalTracking(data.project).remarks;
+    setJournalTracking(loaded);
+    setJournalRemarkDrafts(journalRemarkDraftsFromEntries(loaded));
+  }, [data.project.id, data.project.journal]);
+
+  const effectiveJournalDraft = (key: string, fallback?: JournalRemarkEntry): JournalRemarkDraft => {
+    const draft = journalRemarkDrafts[key];
+    if (draft) return draft;
+    return remarkDraftOf(fallback ?? journalRemarkByKey.get(key));
+  };
+
+  const effectiveJournalFilterRemark = (key: string, fallback?: JournalRemarkEntry) => {
+    const draft = journalRemarkDrafts[key];
+    if (draft) return draftToFilterRemark(draft);
+    return fallback ?? journalRemarkByKey.get(key);
+  };
+
+  const journalAssignees = collectJournalAssignees([
+    ...journalTracking,
+    ...Object.values(journalRemarkDrafts).map((d) => ({ assignee: d.assignee })),
+  ]);
+  const filteredJournalIssues = journalIssues.filter((item) =>
+    journalRemarkMatchesFilters(
+      effectiveJournalFilterRemark(journalTopicKey(item), item.remark),
+      journalFilters,
+      todayIso,
+    ),
+  );
 
   const saveForm = async () => {
     setError(null);
@@ -240,14 +296,33 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
     return { author: authorName, comments: [...preserved, ...updated] };
   };
 
+  const compileJournalTracking = (): JournalRemarkEntry[] => {
+    const now = new Date().toISOString();
+    const changes = journalIssues.map((item) => {
+      const key = journalTopicKey(item);
+      const draft =
+        journalRemarkDrafts[key] ?? remarkDraftOf(journalRemarkByKey.get(key) ?? item.remark);
+      return {
+        journalKey: key,
+        status: draft.status,
+        assignee: draft.assignee,
+        dueDate: draft.dueDate,
+      };
+    });
+    return applyJournalRemarkChanges(journalTracking, changes, now);
+  };
+
   const saveBcfSettings = async () => {
     setBcfError(null);
     setBcfMessage(null);
     try {
       const settings = compileBcfSettings();
-      await updateProject(data.project.id, { bcf: settings });
+      const tracking = compileJournalTracking();
+      await updateProject(data.project.id, { bcf: settings, journal: { remarks: tracking } });
       setBcfSettings(settings);
-      setBcfMessage("Автор и комментарии BCF сохранены в проекте.");
+      setJournalTracking(tracking);
+      setJournalRemarkDrafts(journalRemarkDraftsFromEntries(tracking));
+      setBcfMessage("Автор, комментарии и отметки журнала BCF сохранены в проекте.");
       await onChanged();
     } catch (e) {
       setBcfError(errorText(e));
@@ -259,9 +334,16 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
     setBcfMessage(null);
     try {
       const settings = compileBcfSettings();
-      await updateProject(data.project.id, { bcf: settings });
+      const tracking = compileJournalTracking();
+      await updateProject(data.project.id, { bcf: settings, journal: { remarks: tracking } });
       setBcfSettings(settings);
-      const result = exportProjectBcf(data, { settings, now: new Date().toISOString() });
+      setJournalTracking(tracking);
+      setJournalRemarkDrafts(journalRemarkDraftsFromEntries(tracking));
+      const exportData: ProjectData = {
+        ...data,
+        project: { ...data.project, bcf: settings, journal: { remarks: tracking } },
+      };
+      const result = exportProjectBcf(exportData, { settings, now: new Date().toISOString() });
       downloadBytes(result.fileName, result.bytes, ZIP_MIME);
       setBcfMessage(
         result.topicCount === 0
@@ -408,15 +490,16 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
         )}
         <p className={journal.ready ? "ok small" : "warn small"}>
           Комплектность по журналу проекта: {journal.releaseMessage} Пройдено проверок {journal.okCount}, предупреждений{" "}
-          {journal.warnCount}, ошибок {journal.errorCount}.
+          {journal.warnCount} (незакрытых {journal.openWarnCount}), ошибок {journal.errorCount} (незакрытых{" "}
+          {journal.openErrorCount}), закрыто замечаний {journal.closedCount}.
           {!journal.ready && " Архив можно сформировать, но в manifest.json будет зафиксировано, что выпуск не готов."}
         </p>
-        {journal.errorCount > 0 && (
+        {journal.openErrorCount > 0 && (
           <details>
-            <summary>Что осталось исправить ({journal.errorCount})</summary>
+            <summary>Что осталось исправить ({journal.openErrorCount})</summary>
             <ul className="checks">
               {journal.items
-                .filter((it) => it.status === "error")
+                .filter((it) => it.status === "error" && !isJournalItemClosed(it))
                 .map((it) => (
                   <li key={it.id} className="check-bad">
                     <span>✗</span> <strong>{it.groupTitle}</strong> — {it.title}: {it.message}
@@ -533,7 +616,7 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
             placeholder={BCF_DEFAULT_AUTHOR}
           />
         </label>
-        <button onClick={() => void saveBcfSettings()}>Сохранить комментарии</button>
+        <button onClick={() => void saveBcfSettings()}>Сохранить комментарии и отметки</button>
         <button className="primary" onClick={() => void downloadBcf()}>
           Скачать BCF (.bcf)
         </button>
@@ -542,41 +625,83 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
       {bcfError && <p className="warn">{bcfError}</p>}
       <p className="muted small">
         Тем из журнала: {journalIssues.length} (ошибок: {journalIssues.filter((i) => i.status === "error").length},
-        предупреждений: {journalIssues.filter((i) => i.status === "warn").length}); своих замечаний:{" "}
-        {standaloneBcfComments.length}. Ошибки выгружаются с приоритетом High и статусом Open, предупреждения — с
-        приоритетом Medium и статусом Open; автор и дата прикладываются к темам и комментариям.
+        предупреждений: {journalIssues.filter((i) => i.status === "warn").length}; закрыто замечаний:{" "}
+        {journal.closedCount}); своих замечаний: {standaloneBcfComments.length}. Статус темы BCF соответствует отметке
+        журнала (Open / Active / Closed), ответственный и срок выгружаются в тему, отметка — в комментарий с датой;
+        ошибки получают приоритет High, предупреждения — Medium; автор и дата прикладываются к темам и комментариям.
       </p>
 
       <details className="bcf-journal-comments" open={journalIssues.length > 0 && journalIssues.length <= 10}>
-        <summary>Комментарии к замечаниям журнала ({journalIssues.length})</summary>
+        <summary>
+          Замечания журнала, отметки и комментарии ({filteredJournalIssues.length} из {journalIssues.length})
+        </summary>
         {journalIssues.length === 0 ? (
           <p className="muted small">
             В журнале нет ошибок и предупреждений — темы BCF будут сформированы только из сохранённых пользователем
             комментариев.
           </p>
         ) : (
-          <div className="bcf-comment-list">
-            {journalIssues.map((item) => {
-              const key = journalTopicKey(item);
-              return (
-                <label key={key} className="bcf-comment-item">
-                  <span>
-                    <strong>{item.groupTitle}</strong> — {item.title}{" "}
-                    <span className={item.status === "error" ? "badge-check" : "badge-demo"}>
-                      {item.status === "error" ? "ошибка" : "предупреждение"}
-                    </span>
-                  </span>
-                  <span className="muted small">{item.message}</span>
-                  <textarea
-                    rows={2}
-                    value={bcfCommentDrafts[key] ?? ""}
-                    onChange={(e) => setBcfCommentDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
-                    placeholder="Ваш комментарий к замечанию (необязательно)"
-                  />
-                </label>
-              );
-            })}
-          </div>
+          <>
+            <JournalFilterControls
+              filters={journalFilters}
+              onChange={setJournalFilters}
+              assignees={journalAssignees}
+              shown={filteredJournalIssues.length}
+              total={journalIssues.length}
+            />
+            {filteredJournalIssues.length === 0 ? (
+              <p className="muted small">Нет замечаний по выбранным фильтрам.</p>
+            ) : (
+              <div className="bcf-comment-list">
+                {filteredJournalIssues.map((item) => {
+                  const key = journalTopicKey(item);
+                  const draft = effectiveJournalDraft(key, item.remark);
+                  const effectiveRemark = draftToFilterRemark(draft);
+                  const closed = isClosedJournalRemarkStatus(effectiveRemark?.status);
+                  const overdue = isJournalRemarkOverdue(effectiveRemark, todayIso);
+                  return (
+                    <div key={`${key}-${item.id}`} className="bcf-comment-item">
+                      <span>
+                        <strong>{item.groupTitle}</strong> — {item.title}{" "}
+                        <span className={item.status === "error" ? "badge-check" : "badge-demo"}>
+                          {item.status === "error" ? "ошибка" : "предупреждение"}
+                        </span>
+                      </span>
+                      <span className="muted small">{item.message}</span>
+                      {effectiveRemark && (
+                        <div className="journal-remark-badges">
+                          <span className={`journal-remark-badge${closed ? " closed" : ""}`}>
+                            Отметка: {journalRemarkStatusLabel(effectiveRemark.status)}
+                          </span>
+                          {effectiveRemark.assignee && (
+                            <span className="journal-remark-badge">Ответственный: {effectiveRemark.assignee}</span>
+                          )}
+                          {effectiveRemark.dueDate && (
+                            <span className={`journal-remark-badge${overdue ? " overdue" : ""}`}>
+                              Срок: {effectiveRemark.dueDate}
+                              {overdue ? " (просрочено)" : ""}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <JournalRemarkEditor
+                        draft={draft}
+                        onChange={(next) =>
+                          setJournalRemarkDrafts((prev) => ({ ...prev, [key]: next }))
+                        }
+                      />
+                      <textarea
+                        rows={2}
+                        value={bcfCommentDrafts[key] ?? ""}
+                        onChange={(e) => setBcfCommentDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
+                        placeholder="Ваш комментарий к замечанию (необязательно)"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </details>
 
@@ -632,18 +757,19 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
       <p className="muted small">
         Готовность к выпуску:{" "}
         {journal.ready
-          ? journal.warnCount > 0
+          ? journal.openWarnCount > 0
             ? "разделы заполнены, есть замечания"
             : "обязательные разделы заполнены"
           : "выпуск не готов — есть ошибки"}{" "}
-        · пройдено проверок {journal.okCount}, предупреждений {journal.warnCount}, ошибок {journal.errorCount}.
+        · пройдено проверок {journal.okCount}, предупреждений {journal.warnCount} (незакрытых {journal.openWarnCount}), ошибок{" "}
+        {journal.errorCount} (незакрытых {journal.openErrorCount}), закрыто замечаний {journal.closedCount}.
       </p>
-      {journal.errorCount > 0 ? (
+      {journal.openErrorCount > 0 ? (
         <>
           <p className="warn small">Что осталось исправить:</p>
           <ul className="checks">
             {journal.items
-              .filter((it) => it.status === "error")
+              .filter((it) => it.status === "error" && !isJournalItemClosed(it))
               .map((it) => (
                 <li key={it.id} className="check-bad">
                   <span>✗</span> <strong>{it.groupTitle}</strong> — {it.title}: {it.message}
@@ -653,7 +779,8 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
         </>
       ) : (
         <p className="ok small">
-          Ошибок нет — выпуск готов{journal.warnCount > 0 ? " с замечаниями" : ""}; полный список проверок — в
+          Незакрытых ошибок нет — выпуск готов{journal.openWarnCount > 0 ? " с замечаниями" : ""}
+          {journal.closedCount > 0 ? `; закрыто замечаний: ${journal.closedCount}` : ""}; полный список проверок — в
           «Журнале проверок».
         </p>
       )}

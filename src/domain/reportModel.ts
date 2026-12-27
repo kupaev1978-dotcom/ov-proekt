@@ -11,7 +11,8 @@ import { ENGINE_VERSION } from "../core/result";
 import { parseAcousticsCalc } from "./acousticsData";
 import { resolveAirHandling } from "./airTreatment";
 import { resolveDocForm } from "./docForm";
-import { buildProjectJournal } from "./projectJournal";
+import { buildProjectJournal, isJournalItemClosed } from "./projectJournal";
+import { journalRemarkStatusLabel } from "./journalTracking";
 import type { ProjectData } from "./projectService";
 import {
   buildAcousticsReport,
@@ -73,6 +74,9 @@ export interface ReportDocumentModel {
     okCount: number;
     warnCount: number;
     errorCount: number;
+    openWarnCount?: number;
+    openErrorCount?: number;
+    closedCount?: number;
     releaseMessage: string;
   };
 }
@@ -163,9 +167,30 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
   const journalStatusLabel = (status: "ok" | "warn" | "error"): string =>
     status === "ok" ? "пройдено" : status === "warn" ? "предупреждение" : "ошибка";
   const journalRows: ReportRow[] = [
-    { cells: ["Статус", "Модуль", "Проверка", "Пояснение", "Нормативный источник"], kind: "header" },
+    {
+      cells: [
+        "Статус",
+        "Модуль",
+        "Проверка",
+        "Пояснение",
+        "Нормативный источник",
+        "Отметка",
+        "Ответственный",
+        "Срок",
+      ],
+      kind: "header",
+    },
     ...journal.items.map((item) => ({
-      cells: [journalStatusLabel(item.status), item.groupTitle, item.title, item.message, item.source],
+      cells: [
+        journalStatusLabel(item.status),
+        item.groupTitle,
+        item.title,
+        item.message,
+        item.source,
+        item.remark ? journalRemarkStatusLabel(item.remark.status) : "—",
+        item.remark?.assignee ?? "—",
+        item.remark?.dueDate ?? "—",
+      ],
       kind: "data" as const,
     })),
   ];
@@ -438,15 +463,30 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
   withSection("journal", () => {
     blocks.push({
       kind: "paragraph",
-      text: `${journal.releaseMessage} Пройдено проверок: ${journal.okCount}, предупреждений: ${journal.warnCount}, ошибок: ${journal.errorCount}.`,
+      text: `${journal.releaseMessage} Пройдено проверок: ${journal.okCount}, предупреждений: ${journal.warnCount}, ошибок: ${journal.errorCount}${
+        journal.closedCount > 0 ? `, закрыто замечаний: ${journal.closedCount}` : ""
+      }.`,
     });
-    if (journal.errorCount > 0) {
+    if (journal.openErrorCount > 0) {
       blocks.push({ kind: "heading", text: "Что осталось исправить", level: 2 });
       blocks.push({
         kind: "list",
         items: journal.items
-          .filter((item) => item.status === "error")
+          .filter((item) => item.status === "error" && !isJournalItemClosed(item))
           .map((item) => `${item.groupTitle} — ${item.title}: ${item.message} (${item.source})`),
+      });
+    }
+    if (journal.closedCount > 0) {
+      blocks.push({ kind: "heading", text: "Закрытые замечания", level: 2 });
+      blocks.push({
+        kind: "list",
+        small: true,
+        items: journal.items
+          .filter((item) => isJournalItemClosed(item) && item.status !== "ok")
+          .map((item) => {
+            const r = item.remark!;
+            return `${item.groupTitle} — ${item.title}: ${journalRemarkStatusLabel(r.status)}${r.assignee ? `, ответственный: ${r.assignee}` : ""}${r.dueDate ? `, срок: ${r.dueDate}` : ""}`;
+          }),
       });
     }
     blocks.push({ kind: "heading", text: "Проверки по модулям", level: 2 });
@@ -487,6 +527,9 @@ export function buildReportDocument(data: ProjectData): ReportDocumentModel {
       okCount: journal.okCount,
       warnCount: journal.warnCount,
       errorCount: journal.errorCount,
+      openWarnCount: journal.openWarnCount,
+      openErrorCount: journal.openErrorCount,
+      closedCount: journal.closedCount,
       releaseMessage: journal.releaseMessage,
     },
   };

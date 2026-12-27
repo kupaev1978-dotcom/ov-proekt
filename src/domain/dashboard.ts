@@ -7,7 +7,7 @@ import type { RoomRow } from "../db/db";
 import { formatRu } from "../core/units";
 import { isHvacKind } from "./hvacData";
 import { buildKipSchedule } from "./kip";
-import { buildProjectJournal, type ProjectJournal } from "./projectJournal";
+import { buildProjectJournal, isJournalItemClosed, type ProjectJournal } from "./projectJournal";
 import type { ProjectData } from "./projectService";
 
 export const DASHBOARD_SCREEN = "dashboard" as const;
@@ -249,9 +249,13 @@ function hasLoadsData(room: RoomRow): boolean {
 export function buildDashboard(data: ProjectData): DashboardModel {
   const rooms = data.rooms;
   const journal = buildProjectJournal(data);
-  const groupCounts = (id: string): { ok: number; warn: number; error: number } => {
+  const groupCounts = (
+    id: string,
+  ): { ok: number; warn: number; error: number; openWarn: number; openError: number } => {
     const g = journal.groups.find((x) => x.id === id);
-    return g ? { ok: g.ok, warn: g.warn, error: g.error } : { ok: 0, warn: 0, error: 0 };
+    return g
+      ? { ok: g.ok, warn: g.warn, error: g.error, openWarn: g.openWarn, openError: g.openError }
+      : { ok: 0, warn: 0, error: 0, openWarn: 0, openError: 0 };
   };
 
   const roomsWithLoads = rooms.filter(hasLoadsData).length;
@@ -270,8 +274,8 @@ export function buildDashboard(data: ProjectData): DashboardModel {
 
   const networksWithSections = data.networks.filter((n) => n.sections.length > 0).length;
   const networkSectionCount = data.networks.reduce((sum, n) => sum + n.sections.length, 0);
-  const networkIssues = networksGroup.error + networksGroup.warn;
-  const fireErrors = smokeGroup.error + pressGroup.error;
+  const networkIssues = networksGroup.openError + networksGroup.openWarn;
+  const fireErrors = smokeGroup.openError + pressGroup.openError;
 
   const initialDone = rooms.length > 0;
   const loadsAll = rooms.length > 0 && roomsWithLoads === rooms.length;
@@ -279,16 +283,19 @@ export function buildDashboard(data: ProjectData): DashboardModel {
     rooms.length > 0 &&
     data.summary.errorCount === 0 &&
     (data.summary.totalSupplyM3h > 0 || data.summary.totalExhaustM3h > 0);
-  const airDone = supplyRooms > 0 && airGroup.error === 0;
+  const airDone = supplyRooms > 0 && airGroup.openError === 0;
   const networksDone =
-    data.networks.length > 0 && networksWithSections > 0 && networksGroup.error === 0 && networksGroup.warn === 0;
+    data.networks.length > 0 && networksWithSections > 0 && networksGroup.openError === 0 && networksGroup.openWarn === 0;
   const equipmentDone = data.selections.length > 0;
   const fireDone =
-    data.smokeCalcs.length > 0 && data.pressCalcs.length > 0 && smokeGroup.error === 0 && pressGroup.error === 0;
-  const engineeringDone = data.hydraulicsCalcs.length > 0 && hydraulicsGroup.error === 0;
+    data.smokeCalcs.length > 0 && data.pressCalcs.length > 0 && smokeGroup.openError === 0 && pressGroup.openError === 0;
+  const engineeringDone = data.hydraulicsCalcs.length > 0 && hydraulicsGroup.openError === 0;
   const specItem = journal.releaseCheck.items.find((i) => i.id === "spec");
-  const specOk = specItem?.status === "ok";
-  const releaseDone = rooms.length > 0 && journal.errorCount === 0 && specOk;
+  const specClosed = journal.items.some(
+    (i) => i.group === "completeness" && i.title === "Спецификация и ВОР" && isJournalItemClosed(i),
+  );
+  const specOk = specItem?.status === "ok" || specClosed;
+  const releaseDone = rooms.length > 0 && journal.ready && specOk;
 
   const stageState: Record<StageId, { status: StageStatus; summary: string }> = {
     initial: {
@@ -318,9 +325,9 @@ export function buildDashboard(data: ProjectData): DashboardModel {
       summary:
         supplyRooms === 0
           ? "Нет помещений с приточным расходом — обработка воздуха не рассчитывается."
-          : airGroup.error === 0
+          : airGroup.openError === 0
             ? "Проверки обработки воздуха пройдены."
-            : `Не пройдено проверок обработки воздуха: ${airGroup.error}.`,
+            : `Не пройдено проверок обработки воздуха: ${airGroup.openError}.`,
     },
     networks: {
       status: data.networks.length === 0 ? "empty" : networksDone ? "done" : "progress",
@@ -346,14 +353,14 @@ export function buildDashboard(data: ProjectData): DashboardModel {
     engineering: {
       status: engineeringDone ? "done" : kip.totals.total === 0 && data.hydraulicsCalcs.length === 0 ? "empty" : "progress",
       summary: `Гидравлика: ${data.hydraulicsCalcs.length} расч.${
-        hydraulicsGroup.error > 0 ? ` (ошибок: ${hydraulicsGroup.error})` : ""
+        hydraulicsGroup.openError > 0 ? ` (ошибок: ${hydraulicsGroup.openError})` : ""
       } · точек КИП в ведомости: ${kip.totals.total}.`,
     },
     release: {
       status: rooms.length === 0 ? "empty" : releaseDone ? "done" : "progress",
       summary: `Журнал проверок: пройдено ${journal.okCount}, предупреждений ${journal.warnCount}, ошибок ${journal.errorCount}${
-        specOk ? " · спецификация сформирована" : " · спецификация пуста"
-      }.`,
+        journal.closedCount > 0 ? `, закрыто замечаний ${journal.closedCount}` : ""
+      }${specOk ? " · спецификация сформирована" : " · спецификация пуста"}.`,
     },
   };
 
@@ -388,11 +395,13 @@ export function buildDashboard(data: ProjectData): DashboardModel {
       case "hydraulics":
         return String(data.hydraulicsCalcs.length);
       case "journal":
-        return journal.errorCount > 0
-          ? `ошибок: ${journal.errorCount}`
-          : journal.warnCount > 0
-            ? `замечаний: ${journal.warnCount}`
-            : "ок";
+        return journal.openErrorCount > 0
+          ? `ошибок: ${journal.openErrorCount}`
+          : journal.openWarnCount > 0
+            ? `замечаний: ${journal.openWarnCount}`
+            : journal.closedCount > 0
+              ? `закрыто: ${journal.closedCount}`
+              : "ок";
       case "acts":
         return data.project.acts && data.project.acts.length > 0 ? String(data.project.acts.length) : undefined;
       default:
@@ -443,7 +452,7 @@ export function buildDashboard(data: ProjectData): DashboardModel {
     if (stageId === "fire") return data.smokeCalcs.length === 0 ? "smoke" : "press";
     if (stageId === "engineering") return "hydraulics";
     if (stageId === "release") {
-      if (journal.errorCount > 0) return "journal";
+      if (!journal.ready) return "journal";
       return specOk ? "report" : "exchange";
     }
     return "rooms";

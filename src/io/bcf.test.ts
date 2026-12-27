@@ -185,4 +185,62 @@ describe("BCF 2.1: экспорт замечаний проекта", () => {
     expect(normalized.comments?.[0]?.journalKey).toBe(key);
     expect(normalized.comments?.[0]?.text).toBe("Текст");
   });
+
+  it("учитывает статус, ответственного, срок и дату отметки замечания журнала", async () => {
+    const data = makeBcfTestData();
+    const journal = buildProjectJournal(data);
+    const counts = new Map<string, number>();
+    for (const item of journal.items) {
+      const key = journalTopicKey(item);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const issue = journal.items.find(
+      (item) =>
+        (item.status === "error" || item.status === "warn") && counts.get(journalTopicKey(item)) === 1,
+    )!;
+    expect(issue).toBeDefined();
+    const key = journalTopicKey(issue);
+    const now = "2026-06-01T10:00:00.000Z";
+    const cases: { status: "in_progress" | "fixed" | "accepted"; expected: string; label: string }[] = [
+      { status: "in_progress", expected: "Active", label: "в работе" },
+      { status: "fixed", expected: "Closed", label: "исправлено" },
+      { status: "accepted", expected: "Closed", label: "принято" },
+    ];
+    for (const c of cases) {
+      const tracked = {
+        ...data,
+        project: {
+          ...data.project,
+          journal: {
+            remarks: [
+              {
+                journalKey: key,
+                status: c.status,
+                assignee: "Петров П.П.",
+                dueDate: "2026-06-15",
+                createdAt: "2026-05-20T08:00:00.000Z",
+                updatedAt: "2026-05-21T09:30:00.000Z",
+              },
+            ],
+          },
+        },
+      };
+      const result = exportProjectBcf(tracked, { now });
+      const topic = result.topics.find(
+        (t) => t.source === "journal" && t.title === `${issue.groupTitle}: ${issue.title}`,
+      )!;
+      expect(topic).toBeDefined();
+      expect(topic.topicStatus).toBe(c.expected);
+      const files = await readZipFiles(makeArrayBuffer(result.bytes));
+      const markup = textOf(files, `${topic.guid}/markup.bcf`);
+      expect(markup).toContain(`TopicStatus="${c.expected}"`);
+      expect(markup).toContain("<AssignedTo>Петров П.П.</AssignedTo>");
+      expect(markup).toContain("<DueDate>2026-06-15T00:00:00.000Z</DueDate>");
+      expect(markup).toContain("<ModifiedDate>2026-05-21T09:30:00.000Z</ModifiedDate>");
+      expect(markup).toContain(`Отметка журнала: статус: ${c.label}; ответственный: Петров П.П.; срок: 2026-06-15.`);
+      expect(markup).toContain("<Date>2026-05-21T09:30:00.000Z</Date>");
+      expect(markup).toContain(`<Author>Петров П.П.</Author>`);
+      expect(markup).toContain(`<Labels>Отметка: ${c.label}</Labels>`);
+    }
+  });
 });

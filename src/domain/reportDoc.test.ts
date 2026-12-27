@@ -5,6 +5,8 @@ import { buildSpecDocBlocks, buildSpecSheets, buildWorkbookSheets } from "./proj
 import { buildProjectDocBlocks } from "./reportDoc";
 import { buildReportDocument } from "./reportModel";
 import { buildSpecification } from "./specification";
+import { buildProjectJournal } from "./projectJournal";
+import { journalTopicKey } from "./bcfSettings";
 import { makeArrayBuffer, makeTestProjectData } from "./testFixture";
 
 describe("документы отчётности", () => {
@@ -94,5 +96,48 @@ describe("документы отчётности", () => {
     const sheetNames = buildWorkbookSheets(data).map((s) => s.name);
     expect(sheetNames).toContain("Электрика");
     expect(sheetNames).toContain("Автоматика");
+  });
+
+  it("Word-отчёт и модель отчёта показывают отметки, ответственного и срок замечания", () => {
+    const data = makeTestProjectData();
+    const journal = buildProjectJournal(data);
+    const issue = journal.items.find((item) => item.status === "error" || item.status === "warn")!;
+    expect(issue).toBeDefined();
+    const tracked = {
+      ...data,
+      project: {
+        ...data.project,
+        journal: {
+          remarks: [
+            {
+              journalKey: journalTopicKey(issue),
+              status: "in_progress" as const,
+              assignee: "Иванов И.И.",
+              dueDate: "2026-02-10",
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-02T00:00:00.000Z",
+            },
+          ],
+        },
+      },
+    };
+    const blocks = buildProjectDocBlocks(tracked);
+    const journalTable = blocks.find((b) => b.type === "table" && b.rows[0]?.includes("Отметка"));
+    expect(journalTable).toBeDefined();
+    if (journalTable?.type === "table") {
+      const text = journalTable.rows.flat().join("\n");
+      expect(text).toContain("в работе");
+      expect(text).toContain("Иванов И.И.");
+      expect(text).toContain("2026-02-10");
+    }
+    const model = buildReportDocument(tracked);
+    const modelTable = model.blocks.find((b) => b.kind === "table" && b.rows[0]?.cells.includes("Отметка"));
+    expect(modelTable).toBeDefined();
+    if (modelTable?.kind === "table") {
+      const cells = modelTable.rows.flatMap((r) => r.cells);
+      expect(cells).toContain("в работе");
+      expect(cells).toContain("Иванов И.И.");
+      expect(cells).toContain("2026-02-10");
+    }
   });
 });

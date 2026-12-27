@@ -24,6 +24,12 @@ import { isHvacKind, parseHvacSelection } from "./hvacData";
 import { buildElectricalSchedule } from "./electricalSchedule";
 import { buildKipSchedule } from "./kip";
 import { buildReleaseCheck, type ReleaseCheckResult } from "./releaseCheck";
+import { journalTopicKey } from "./bcfSettings";
+import {
+  isClosedJournalRemarkStatus,
+  readJournalTracking,
+  type JournalRemarkEntry,
+} from "./journalTracking";
 import type { ProjectData } from "./projectService";
 import type { ProjectScreenId } from "./dashboard";
 
@@ -146,6 +152,12 @@ export interface JournalItem {
   source: string;
   /** Экран проекта, где находится исходный расчёт. */
   screen: ProjectScreenId;
+  /** Отметка замечания: статус, ответственный и срок (если задана). */
+  remark?: JournalRemarkEntry;
+}
+
+export function isJournalItemClosed(item: Pick<JournalItem, "remark">): boolean {
+  return isClosedJournalRemarkStatus(item.remark?.status);
 }
 
 export interface JournalGroupSummary {
@@ -154,6 +166,10 @@ export interface JournalGroupSummary {
   ok: number;
   warn: number;
   error: number;
+  /** Незакрытые предупреждения (без «исправлено» и «принято»). */
+  openWarn: number;
+  /** Незакрытые ошибки (без «исправлено» и «принято»). */
+  openError: number;
 }
 
 export interface ProjectJournal {
@@ -162,6 +178,9 @@ export interface ProjectJournal {
   okCount: number;
   warnCount: number;
   errorCount: number;
+  openWarnCount: number;
+  openErrorCount: number;
+  closedCount: number;
   ready: boolean;
   releaseMessage: string;
   releaseCheck: ReleaseCheckResult;
@@ -721,6 +740,14 @@ export function buildProjectJournal(data: ProjectData): ProjectJournal {
     );
   }
 
+  // Отметки замечаний из проекта (статус, ответственный, срок).
+  const tracking = readJournalTracking(data.project);
+  const remarkByKey = new Map(tracking.remarks.map((r) => [r.journalKey, r]));
+  for (const item of items) {
+    const remark = remarkByKey.get(journalTopicKey(item));
+    if (remark) item.remark = remark;
+  }
+
   // Сортировка: модули в порядке этапов, внутри модуля — сначала ошибки, затем предупреждения и пройденные.
   const groupRank = new Map<JournalGroupId, number>(JOURNAL_GROUPS.map((g, i) => [g.id, i]));
   const statusRank: Record<JournalStatus, number> = { error: 0, warn: 1, ok: 2 };
@@ -736,24 +763,50 @@ export function buildProjectJournal(data: ProjectData): ProjectJournal {
     let ok = 0;
     let warn = 0;
     let error = 0;
+    let openWarn = 0;
+    let openError = 0;
     for (const item of items) {
       if (item.group !== def.id) continue;
+      const closed = isJournalItemClosed(item);
       if (item.status === "ok") ok++;
-      else if (item.status === "warn") warn++;
-      else error++;
+      else if (item.status === "warn") {
+        warn++;
+        if (!closed) openWarn++;
+      } else {
+        error++;
+        if (!closed) openError++;
+      }
     }
-    return { id: def.id, title: def.title, ok, warn, error };
+    return { id: def.id, title: def.title, ok, warn, error, openWarn, openError };
   });
 
   const okCount = items.filter((i) => i.status === "ok").length;
   const warnCount = items.filter((i) => i.status === "warn").length;
   const errorCount = items.filter((i) => i.status === "error").length;
-  const ready = errorCount === 0;
+  const openWarnCount = items.filter((i) => i.status === "warn" && !isJournalItemClosed(i)).length;
+  const openErrorCount = items.filter((i) => i.status === "error" && !isJournalItemClosed(i)).length;
+  const closedCount = items.filter((i) => isJournalItemClosed(i)).length;
+  const ready = openErrorCount === 0;
+  const closedNote = closedCount > 0 ? `; закрытых замечаний — ${closedCount}` : "";
   const releaseMessage = !ready
-    ? `Выпуск не готов: осталось исправить ошибок — ${errorCount}${warnCount > 0 ? `, замечаний — ${warnCount}` : ""}.`
-    : warnCount > 0
-      ? `Выпуск готов с замечаниями: предупреждений — ${warnCount}.`
-      : "Выпуск готов: все проверки пройдены.";
+    ? `Выпуск не готов: осталось исправить ошибок — ${openErrorCount}${openWarnCount > 0 ? `, замечаний — ${openWarnCount}` : ""}${closedNote}.`
+    : openWarnCount > 0
+      ? `Выпуск готов с замечаниями: предупреждений — ${openWarnCount}${closedNote}.`
+      : closedCount > 0
+        ? `Выпуск готов: незакрытых замечаний нет${closedNote}.`
+        : "Выпуск готов: все проверки пройдены.";
 
-  return { items, groups, okCount, warnCount, errorCount, ready, releaseMessage, releaseCheck };
+  return {
+    items,
+    groups,
+    okCount,
+    warnCount,
+    errorCount,
+    openWarnCount,
+    openErrorCount,
+    closedCount,
+    ready,
+    releaseMessage,
+    releaseCheck,
+  };
 }

@@ -243,7 +243,9 @@ export default function ReportView({
         <button onClick={saveDxf}>Скачать DXF (план и сети)</button>
         {onOpenJournal && (
           <button onClick={onOpenJournal}>
-            Журнал проверок: ошибок {model.journalSummary.errorCount}, предупреждений {model.journalSummary.warnCount}
+            Журнал проверок: ошибок {model.journalSummary.openErrorCount ?? model.journalSummary.errorCount}, предупреждений{" "}
+            {model.journalSummary.openWarnCount ?? model.journalSummary.warnCount}
+            {model.journalSummary.closedCount ? `, закрыто замечаний ${model.journalSummary.closedCount}` : ""}
           </button>
         )}
         <p className="muted">

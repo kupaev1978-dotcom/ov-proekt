@@ -17,6 +17,11 @@ import {
   type ProjectBcfSettings,
 } from "../domain/bcfSettings";
 import { placementCentroid } from "../domain/floorPlan";
+import {
+  journalRemarkStatusLabel,
+  journalRemarkSummary,
+  journalRemarkToBcfStatus,
+} from "../domain/journalTracking";
 import { isValidPlanEquipment } from "../domain/planEquipment";
 import { buildProjectJournal, type JournalItem } from "../domain/projectJournal";
 import type { ProjectData } from "../domain/projectService";
@@ -36,7 +41,7 @@ export const BCF_LIMITATIONS = [
   "BCF 2.1 без вложенных снимков (snapshot): передаются только viewpoint.bcfv с ортографической камерой сверху и компонентами.",
   "GUID компонентов соответствуют только собственному IFC-экспорту «ОВ-Проект»; после переэкспорта модели в Revit/ARCHICAD или при сопоставлении с другой моделью GUID могут не совпасть.",
   "Точки обзора используют координаты оборудования или центра помещения на плане этажа при заданном масштабе; без плана или масштаба камера устанавливается в условную точку (0; 0).",
-  "В BCF переносятся темы, описания, комментарии, статус (Open), приоритет (High для ошибок, Medium для предупреждений) и даты; обратный импорт ответов и смена статусов из Revit/ARCHICAD не поддерживаются.",
+  "В BCF переносятся темы, описания, комментарии, статус (Open / Active / Closed с учётом отметок журнала: «в работе», «исправлено», «принято»), ответственный, срок, приоритет (High для ошибок, Medium для предупреждений) и даты; обратный импорт ответов и смена статусов из Revit/ARCHICAD не поддерживаются.",
   "Файлы project.bcfp/extensions и вложения документов не формируются; нестандартные поля и расширения Revit/ARCHICAD могут игнорироваться.",
 ];
 
@@ -111,6 +116,10 @@ interface BcfTopicModel {
   labels: string[];
   creationDate: string;
   creationAuthor: string;
+  modifiedDate?: string;
+  modifiedAuthor?: string;
+  assignedTo?: string;
+  dueDate?: string;
   description: string;
   comments: BcfCommentModel[];
   viewpointGuid: string;
@@ -355,6 +364,10 @@ function markupXml(
   }
   parts.push(`    <CreationDate>${xmlEscape(topic.creationDate)}</CreationDate>`);
   parts.push(`    <CreationAuthor>${xmlEscape(topic.creationAuthor)}</CreationAuthor>`);
+  if (topic.modifiedDate) parts.push(`    <ModifiedDate>${xmlEscape(topic.modifiedDate)}</ModifiedDate>`);
+  if (topic.modifiedAuthor) parts.push(`    <ModifiedAuthor>${xmlEscape(topic.modifiedAuthor)}</ModifiedAuthor>`);
+  if (topic.dueDate) parts.push(`    <DueDate>${xmlEscape(topic.dueDate)}</DueDate>`);
+  if (topic.assignedTo) parts.push(`    <AssignedTo>${xmlEscape(topic.assignedTo)}</AssignedTo>`);
   if (topic.description.trim() !== "") {
     parts.push(`    <Description>${xmlEscape(topic.description)}</Description>`);
   }
@@ -440,11 +453,13 @@ export function exportProjectBcf(data: ProjectData, options: BcfExportOptions = 
     journalKeyOccurrences.set(baseKey, occurrence);
     const uniqueKey = occurrence === 1 ? baseKey : `${baseKey}#${occurrence}`;
     const saved = occurrence === 1 ? commentsByJournalKey.get(baseKey) ?? [] : [];
+    const remark = occurrence === 1 ? item.remark : undefined;
     const componentsText = [
       item.groupTitle,
       item.title,
       item.message,
       item.source,
+      ...(remark ? [journalRemarkSummary(remark)] : []),
       ...saved.map((c) => c.text),
     ].join("\n");
     const refs = collectReferences(componentsText, ctx);
@@ -455,17 +470,39 @@ export function exportProjectBcf(data: ProjectData, options: BcfExportOptions = 
       `Сообщение: ${item.message}`,
       `Источник: ${item.source}`,
       `Раздел: ${item.screen}`,
+      ...(remark ? [`Отметка журнала: ${journalRemarkSummary(remark)}.`, `Обновлено: ${remark.updatedAt}.`] : []),
     ].join("\n");
     const comments = saved.map((c) => commentModel(c, data.project.id, author, now));
+    if (remark) {
+      comments.push({
+        guid: stableUuid(`bcf:comment:journal-tracking:${data.project.id}:${uniqueKey}`),
+        date: xsDateTime(remark.updatedAt, now),
+        author: remark.assignee?.trim() || author,
+        text: `Отметка журнала: ${journalRemarkSummary(remark)}.`,
+      });
+    }
     const topic: BcfTopicModel = {
       guid: stableUuid(`bcf:topic:journal:${data.project.id}:${uniqueKey}`),
       title: `${item.groupTitle}: ${item.title}`,
       topicType: "Issue",
-      topicStatus: "Open",
+      topicStatus: journalRemarkToBcfStatus(remark?.status),
       priority: item.status === "error" ? "High" : "Medium",
-      labels: ["ОВ-Проект", item.groupTitle, item.status === "error" ? "Ошибка" : "Предупреждение"],
+      labels: [
+        "ОВ-Проект",
+        item.groupTitle,
+        item.status === "error" ? "Ошибка" : "Предупреждение",
+        ...(remark ? [`Отметка: ${journalRemarkStatusLabel(remark.status)}`] : []),
+      ],
       creationDate: now,
       creationAuthor: author,
+      ...(remark
+        ? {
+            modifiedDate: xsDateTime(remark.updatedAt, now),
+            modifiedAuthor: author,
+            ...(remark.dueDate ? { dueDate: xsDateTime(remark.dueDate, now) } : {}),
+            ...(remark.assignee ? { assignedTo: remark.assignee } : {}),
+          }
+        : {}),
       description,
       comments,
       viewpointGuid: stableUuid(`bcf:viewpoint:journal:${data.project.id}:${uniqueKey}`),
