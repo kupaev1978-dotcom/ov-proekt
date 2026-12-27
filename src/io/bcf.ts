@@ -432,10 +432,14 @@ export function exportProjectBcf(data: ProjectData, options: BcfExportOptions = 
   }
 
   const topics: BcfTopicModel[] = [];
+  const journalKeyOccurrences = new Map<string, number>();
 
   const addJournalTopic = (item: JournalItem): void => {
-    const key = journalTopicKey(item);
-    const saved = commentsByJournalKey.get(key) ?? [];
+    const baseKey = journalTopicKey(item);
+    const occurrence = (journalKeyOccurrences.get(baseKey) ?? 0) + 1;
+    journalKeyOccurrences.set(baseKey, occurrence);
+    const uniqueKey = occurrence === 1 ? baseKey : `${baseKey}#${occurrence}`;
+    const saved = occurrence === 1 ? commentsByJournalKey.get(baseKey) ?? [] : [];
     const componentsText = [
       item.groupTitle,
       item.title,
@@ -454,7 +458,7 @@ export function exportProjectBcf(data: ProjectData, options: BcfExportOptions = 
     ].join("\n");
     const comments = saved.map((c) => commentModel(c, data.project.id, author, now));
     const topic: BcfTopicModel = {
-      guid: stableUuid(`bcf:topic:journal:${data.project.id}:${key}`),
+      guid: stableUuid(`bcf:topic:journal:${data.project.id}:${uniqueKey}`),
       title: `${item.groupTitle}: ${item.title}`,
       topicType: "Issue",
       topicStatus: "Open",
@@ -464,7 +468,7 @@ export function exportProjectBcf(data: ProjectData, options: BcfExportOptions = 
       creationAuthor: author,
       description,
       comments,
-      viewpointGuid: stableUuid(`bcf:viewpoint:journal:${data.project.id}:${key}`),
+      viewpointGuid: stableUuid(`bcf:viewpoint:journal:${data.project.id}:${uniqueKey}`),
       components: refs.components,
       target: refs.target,
       ...(refs.floor ? { floorGuid: ifcFloorGuid(refs.floor) } : {}),
