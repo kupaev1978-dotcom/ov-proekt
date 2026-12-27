@@ -52,6 +52,15 @@ import type { ProjectData } from "../domain/projectService";
 import { buildProjectDocBlocks } from "../domain/reportDoc";
 import { runSensitivity, type SensitivityRow } from "../domain/sensitivity";
 import { buildSpecification, specToTable, vorToTable } from "../domain/specification";
+import {
+  buildMaterialStatement,
+  hasMaterialStatementData,
+  materialItemsTable,
+  materialStatementNotes,
+  materialSummaryTable,
+  materialSystemsTable,
+  materialThicknessTable,
+} from "../domain/materials";
 
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -733,10 +742,50 @@ function ExportPanel({ data, onChanged }: { data: ProjectData; onChanged: () => 
   );
 }
 
+function DataTable({ rows, basisColumns = [] }: { rows: (string | number)[][]; basisColumns?: number[] }) {
+  if (rows.length <= 1) return null;
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <thead>
+          <tr>
+            {(rows[0] ?? []).map((h, i) => (
+              <th key={i}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(1).map((row, ri) => (
+            <tr key={ri}>
+              {row.map((c, ci) => (
+                <td key={ci} className={basisColumns.includes(ci) ? "basis" : ""}>
+                  {c}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Promise<void> }) {
   const spec = useMemo(() => buildSpecification(data), [data]);
   const specTable = useMemo(() => specToTable(spec.items), [spec]);
   const vorTable = useMemo(() => vorToTable(spec.vor), [spec]);
+  const material = useMemo(() => {
+    const statement = buildMaterialStatement(data, spec);
+    return {
+      statement,
+      hasData: hasMaterialStatementData(statement),
+      summary: materialSummaryTable(statement),
+      thickness: materialThicknessTable(statement),
+      systems: materialSystemsTable(statement),
+      items: materialItemsTable(statement),
+      notes: materialStatementNotes(statement),
+    };
+  }, [data, spec]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const slug = fileSlug(data.project.name);
@@ -850,7 +899,7 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
     setError(null);
     setMessage(null);
     try {
-      const bytes = writeXlsx(buildSpecSheets(spec));
+      const bytes = writeXlsx(buildSpecSheets(spec, material.statement));
       const fileName = `ov-proekt-${slug}-spec.xlsx`;
       downloadBytes(fileName, bytes, XLSX_MIME);
       setMessage(`Книга Excel сформирована: ${fileName}`);
@@ -943,6 +992,35 @@ function SpecPanel({ data, onChanged }: { data: ProjectData; onChanged: () => Pr
               </tbody>
             </table>
           </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h3>Сводная ведомость материалов</h3>
+        <p className="muted small">
+          Формируется из текущей спецификации и рассчитанных сетей воздуховодов проекта. Оценочные массы помечены «оценка»,
+          позиции из демонстрационного каталога — «демо».
+        </p>
+        {!material.hasData ? (
+          <p className="muted">
+            Данных для ведомости материалов пока нет: выполните подборы оборудования и создайте сети воздуховодов.
+          </p>
+        ) : (
+          <>
+            <h4>Сводные показатели по категориям материалов</h4>
+            <DataTable rows={material.summary} basisColumns={[0]} />
+            <h4>Площадь и масса воздуховодов по толщине стали</h4>
+            <DataTable rows={material.thickness} basisColumns={[0]} />
+            <h4>Суммарные показатели по системам</h4>
+            <DataTable rows={material.systems} basisColumns={[0]} />
+            <h4>Детализация ведомости материалов по позициям</h4>
+            <DataTable rows={material.items} basisColumns={[2]} />
+            <ul className="issues">
+              {material.notes.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
 

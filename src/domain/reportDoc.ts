@@ -8,6 +8,11 @@ import type { DocBlock } from "../io/docx";
 import { verificationReportLines } from "../norms/verification";
 import { resolveDocForm } from "./docForm";
 import { resolveAirHandling } from "./airTreatment";
+import {
+  buildMaterialStatement,
+  hasMaterialStatementData,
+  materialStatementDocTables,
+} from "./materials";
 import { buildProjectJournal } from "./projectJournal";
 import type { ProjectData } from "./projectService";
 import {
@@ -120,6 +125,22 @@ export function buildProjectDocBlocks(
 
   withSection("systems", () => {
     blocks.push(rowTable(air.systemTable));
+    const materials = buildMaterialStatement(data);
+    blocks.push({ type: "heading", text: "Сводная ведомость материалов", level: 2 });
+    if (!hasMaterialStatementData(materials)) {
+      blocks.push({
+        type: "paragraph",
+        text: "Данные для сводной ведомости материалов отсутствуют: выполните подборы оборудования и создайте сети воздуховодов.",
+      });
+    } else {
+      for (const table of materialStatementDocTables(materials)) {
+        blocks.push({ type: "heading", text: table.title, level: 2 });
+        blocks.push({ type: "table", rows: table.rows, header: true });
+      }
+      for (const note of materials.notes) {
+        blocks.push({ type: "paragraph", text: `— ${note}`, small: true });
+      }
+    }
   });
 
   withSection("loads", () => {

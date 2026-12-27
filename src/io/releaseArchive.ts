@@ -20,6 +20,7 @@ import {
   type SavedAct,
 } from "../domain/acts";
 import { parseAcousticsCalc } from "../domain/acousticsData";
+import { buildMaterialStatement } from "../domain/materials";
 import type { ProjectData } from "../domain/projectService";
 import { buildSpecSheets, buildWorkbookSheets } from "../domain/projectExport";
 import { buildProjectDocBlocks } from "../domain/reportDoc";
@@ -316,9 +317,9 @@ export function buildReleaseArchivePlan(
 
   addItem("report-pdf", "report", "Отчёт PDF (A4)", RELEASE_ARCHIVE_PATHS.reportPdf, "ready", "Собственный офлайн-генератор, шрифт DejaVu Sans.");
   addItem("report-pdfa", "report", "Отчёт PDF/A-2b для экспертизы", RELEASE_ARCHIVE_PATHS.reportPdfa, "ready", "XMP, ICC-профиль sRGB, закладки, штамп и подписи.");
-  addItem("report-docx", "report", "Отчёт Word (.docx)", RELEASE_ARCHIVE_PATHS.reportDocx, "ready", "Полный отчёт по разделам с графическими материалами.");
-  addItem("report-xlsx", "report", "Книга Excel (.xlsx)", RELEASE_ARCHIVE_PATHS.reportXlsx, "ready", "Листы по разделам проекта, спецификация и ВОР.");
-  addItem("spec-xlsx", "specification", "Спецификация и ВОР (.xlsx)", RELEASE_ARCHIVE_PATHS.specXlsx, "ready");
+  addItem("report-docx", "report", "Отчёт Word (.docx)", RELEASE_ARCHIVE_PATHS.reportDocx, "ready", "Полный отчёт по разделам с графическими материалами и сводной ведомостью материалов.");
+  addItem("report-xlsx", "report", "Книга Excel (.xlsx)", RELEASE_ARCHIVE_PATHS.reportXlsx, "ready", "Листы по разделам проекта, спецификация, ВОР и сводная ведомость материалов.");
+  addItem("spec-xlsx", "specification", "Спецификация и ВОР (.xlsx)", RELEASE_ARCHIVE_PATHS.specXlsx, "ready", "Спецификация, ВОР и сводная ведомость материалов.");
 
   const vorStatus: ReleaseArchivePlanStatus =
     uniqueVorBlockers.length > 0 ? "blocked" : formErrors.length > 0 ? "warning" : "ready";
@@ -472,7 +473,8 @@ export async function buildReleaseArchive(
   add(RELEASE_ARCHIVE_PATHS.reportXlsx, "Отчёт", "Книга Excel (.xlsx)", reportXlsx);
 
   const spec = buildSpecification(data);
-  const specXlsx = writeXlsx(buildSpecSheets(spec));
+  const materials = buildMaterialStatement(data, spec);
+  const specXlsx = writeXlsx(buildSpecSheets(spec, materials));
   add(RELEASE_ARCHIVE_PATHS.specXlsx, "Спецификация и ВОР", "Спецификация и ВОР (.xlsx)", specXlsx);
 
   const vorInput = defaultVorXmlInput(data);

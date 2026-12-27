@@ -29,6 +29,12 @@ export interface SpecItem {
   /** Суммарная масса позиции, кг (если известна). */
   massKg?: number;
   note: string;
+  /** Код системы проекта для сводной ведомости материалов (если известен). */
+  system?: string;
+  /** Позиция из демонстрационного каталога. */
+  demo?: boolean;
+  /** Масса оценочная. */
+  massEstimated?: boolean;
 }
 
 export interface VorItem {
@@ -55,7 +61,18 @@ const STEEL_DENSITY_KG_M3 = 7850;
 
 export function buildSpecification(data: SpecSource): ProjectSpecification {
   const items: SpecItem[] = [];
-  type Agg = { category: string; name: string; model: string; unit: string; qty: number; massKg?: number; note: string };
+  type Agg = {
+    category: string;
+    name: string;
+    model: string;
+    unit: string;
+    qty: number;
+    massKg?: number;
+    note: string;
+    system?: string;
+    demo?: boolean;
+    massEstimated?: boolean;
+  };
   const map = new Map<string, Agg>();
 
   const addItem = (
@@ -67,16 +84,33 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     note: string,
     unitMassKg?: number,
     totalMassKg?: number,
+    meta?: { system?: string; demo?: boolean; massEstimated?: boolean },
   ) => {
     if (!(qty > 0)) return;
     const key = `${category}|${name}|${model}|${unit}|${note}`;
     const existing = map.get(key);
     const mass = totalMassKg !== undefined ? totalMassKg : unitMassKg !== undefined ? unitMassKg * qty : undefined;
+    const system = meta?.system?.trim() || undefined;
+    const demo = meta?.demo ?? note.toLowerCase().includes("демо");
     if (existing) {
       existing.qty += qty;
       if (mass !== undefined) existing.massKg = (existing.massKg ?? 0) + mass;
+      if (!existing.system && system) existing.system = system;
+      if (demo) existing.demo = true;
+      if (meta?.massEstimated) existing.massEstimated = true;
     } else {
-      map.set(key, { category, name, model, unit, qty, massKg: mass, note });
+      map.set(key, {
+        category,
+        name,
+        model,
+        unit,
+        qty,
+        massKg: mass,
+        note,
+        system,
+        demo,
+        massEstimated: meta?.massEstimated,
+      });
     }
   };
 
@@ -112,6 +146,8 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
         1,
         `${catalogSourceText(item)} / ${coil.roomLabel}${details.length > 0 ? ` · ${details.join("; ")}` : ""}`,
         item.massKg,
+        undefined,
+        { system: row.systemCode },
       );
       continue;
     }
@@ -120,7 +156,9 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
       if (!parsed) continue;
       if (parsed.kind === "fan") {
         const f = parsed.selected.fan;
-        addItem("Вентиляторы", "Вентилятор", `${f.model} (${catalogManufacturer(f)})`, "шт.", 1, catalogSourceText(f), f.massKg);
+        addItem("Вентиляторы", "Вентилятор", `${f.model} (${catalogManufacturer(f)})`, "шт.", 1, catalogSourceText(f), f.massKg, undefined, {
+          system: parsed.systemCode,
+        });
       } else if (parsed.kind === "ahu") {
         const a = parsed.selected.ahu;
         const noData = [
@@ -137,10 +175,22 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
           1,
           `${catalogSourceText(a)}${noData.length > 0 ? ` · нет данных: ${noData.join(", ")}` : ""}`,
           a.massKg,
+          undefined,
+          { system: parsed.systemCode },
         );
       } else {
         const g = parsed.selected.grille;
-        addItem("Решётки и диффузоры", "Решётка / диффузор", `${g.model} (${catalogManufacturer(g)})`, "шт.", parsed.selected.count, catalogSourceText(g));
+        addItem(
+          "Решётки и диффузоры",
+          "Решётка / диффузор",
+          `${g.model} (${catalogManufacturer(g)})`,
+          "шт.",
+          parsed.selected.count,
+          catalogSourceText(g),
+          undefined,
+          undefined,
+          { system: row.systemCode },
+        );
       }
       continue;
     }
@@ -200,13 +250,33 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
     const parsed = parseSmokeCalc(row);
     if (!parsed?.selectedFan) continue;
     const f = parsed.selectedFan.fan;
-    addItem("Вентиляторы дымоудаления", "Вентилятор дымоудаления", `${f.model} (${catalogManufacturer(f)})`, "шт.", 1, `${catalogSourceText(f)} / система ${parsed.input.systemCode || "ДУ"}`, f.massKg);
+    addItem(
+      "Вентиляторы дымоудаления",
+      "Вентилятор дымоудаления",
+      `${f.model} (${catalogManufacturer(f)})`,
+      "шт.",
+      1,
+      `${catalogSourceText(f)} / система ${parsed.input.systemCode || "ДУ"}`,
+      f.massKg,
+      undefined,
+      { system: parsed.input.systemCode || "ДУ" },
+    );
   }
   for (const row of data.pressCalcs) {
     const parsed = parsePressCalc(row);
     if (!parsed?.selectedFan) continue;
     const f = parsed.selectedFan.fan;
-    addItem("Вентиляторы подпора", "Вентилятор подпора", `${f.model} (${catalogManufacturer(f)})`, "шт.", 1, `${catalogSourceText(f)} / система ${parsed.input.systemCode || "ПД"}`, f.massKg);
+    addItem(
+      "Вентиляторы подпора",
+      "Вентилятор подпора",
+      `${f.model} (${catalogManufacturer(f)})`,
+      "шт.",
+      1,
+      `${catalogSourceText(f)} / система ${parsed.input.systemCode || "ПД"}`,
+      f.massKg,
+      undefined,
+      { system: parsed.input.systemCode || "ПД" },
+    );
   }
 
   // Шумоглушители из акустических расчётов
@@ -224,6 +294,8 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
       count,
       `${catalogSourceText(s)} / система ${parsed.input.systemCode || "СП"} · Δp ${formatRu(sel.pressureDropPa, 0)} Па`,
       undefined,
+      undefined,
+      { system: parsed.input.systemCode || "СП" },
     );
   }
 
@@ -242,6 +314,8 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
         1,
         `${catalogSourceText(p)} / система ${parsed.input.systemCode || "ХС"} · ${formatRu(p.flowM3h, 1)} м³/ч, ${formatRu(p.headM, 1)} м, ${formatRu(p.powerKw, 2)} кВт`,
         p.massKg,
+        undefined,
+        { system: parsed.input.systemCode || "ХС" },
       );
     }
     for (const branch of parsed.result.branches ?? []) {
@@ -259,6 +333,9 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
           "шт.",
           1,
           `${catalogSourceText(valve)} / система ${parsed.input.systemCode || "ХС"} · ${branch.name}${settingText}`,
+          undefined,
+          undefined,
+          { system: parsed.input.systemCode || "ХС" },
         );
       }
     }
@@ -369,6 +446,7 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
       `Σ длина ${formatRu(d.lengthM, 1)} м; масса ≈ ${formatRu(massKg, 1)} кг (сталь ${formatRu(thicknessMm, 1)} мм — справочно)`,
       undefined,
       massKg,
+      { massEstimated: true },
     );
   }
 
@@ -413,6 +491,9 @@ export function buildSpecification(data: SpecSource): ProjectSpecification {
       qty: Math.round(a.qty * 100) / 100,
       massKg: a.massKg !== undefined ? Math.round(a.massKg * 10) / 10 : undefined,
       note: a.note,
+      system: a.system,
+      demo: a.demo,
+      massEstimated: a.massEstimated,
     });
   });
 

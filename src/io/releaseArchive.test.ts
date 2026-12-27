@@ -260,14 +260,19 @@ describe("единый архив выпуска проекта", () => {
     expect(docxBytes[1]).toBe(0x4b);
     const docxEntries = await readZipFiles(makeArrayBuffer(docxBytes));
     expect(docxEntries.has("word/document.xml")).toBe(true);
+    expect(decoder.decode(docxEntries.get("word/document.xml"))).toContain("Сводная ведомость материалов");
     expect([...docxEntries.keys()].some((name) => name.startsWith("word/media/"))).toBe(true);
 
     const xlsxBytes = entries.get(RELEASE_ARCHIVE_PATHS.reportXlsx)!;
     expect(xlsxBytes[0]).toBe(0x50);
     expect(xlsxBytes[1]).toBe(0x4b);
+    const reportXlsxEntries = await readZipFiles(makeArrayBuffer(xlsxBytes));
+    expect(decoder.decode(reportXlsxEntries.get("xl/workbook.xml"))).toContain("Ведомость материалов");
     const specXlsx = entries.get(RELEASE_ARCHIVE_PATHS.specXlsx)!;
     expect(specXlsx[0]).toBe(0x50);
     expect(specXlsx[1]).toBe(0x4b);
+    const specXlsxEntries = await readZipFiles(makeArrayBuffer(specXlsx));
+    expect(decoder.decode(specXlsxEntries.get("xl/workbook.xml"))).toContain("Ведомость материалов");
 
     const vorXml = decoder.decode(entries.get(RELEASE_ARCHIVE_PATHS.vorXml));
     expect(vorXml).toContain('<?xml version="1.0" encoding="UTF-8"?>');

@@ -28,14 +28,14 @@ import type { ProjectData } from "./projectService";
 import { roomVolumeM3 } from "./roomCalc";
 import { buildAirExchangeReport } from "./report";
 import { parseSmokeCalc } from "./smokeData";
+import { buildSpecification, specToSheetRows, specToTable, vorToSheetRows, vorToTable, type ProjectSpecification } from "./specification";
 import {
-  buildSpecification,
-  specToSheetRows,
-  specToTable,
-  vorToSheetRows,
-  vorToTable,
-  type ProjectSpecification,
-} from "./specification";
+  buildMaterialStatement,
+  hasMaterialStatementData,
+  materialStatementDocTables,
+  materialStatementSheetRows,
+  type MaterialStatement,
+} from "./materials";
 
 type Cell = string | number | null | undefined;
 
@@ -47,8 +47,8 @@ function reportRowsToSheet(rows: { cells: string[] }[]): Cell[][] {
   return rows.map((r) => [...r.cells]);
 }
 
-/** Листы книги Excel со спецификацией и ВОР (используются также кнопкой экспорта спецификации). */
-export function buildSpecSheets(spec: ProjectSpecification): XlsxSheet[] {
+/** Листы книги Excel со спецификацией, ВОР и (при наличии данных) сводной ведомостью материалов. */
+export function buildSpecSheets(spec: ProjectSpecification, materials?: MaterialStatement): XlsxSheet[] {
   const specRows = specToSheetRows(spec.items);
   if (spec.items.length === 0) {
     specRows.push(["", "Позиции не сформированы — выполните подборы оборудования и создайте сети воздуховодов.", "", "", "", "", ""]);
@@ -57,10 +57,14 @@ export function buildSpecSheets(spec: ProjectSpecification): XlsxSheet[] {
   if (spec.vor.length === 0) {
     vorRows.push(["Работы не определены — нет позиций спецификации.", "", "", ""]);
   }
-  return [
+  const sheets: XlsxSheet[] = [
     { name: "Спецификация", rows: specRows },
     { name: "ВОР", rows: vorRows },
   ];
+  if (materials && hasMaterialStatementData(materials)) {
+    sheets.push({ name: "Ведомость материалов", rows: materialStatementSheetRows(materials) });
+  }
+  return sheets;
 }
 
 /** Лист Excel «Энергоэффективность»: сводка, системы, помесячное потребление и проверки. */
@@ -796,16 +800,18 @@ export function buildWorkbookSheets(data: ProjectData): XlsxSheet[] {
     if (coilCount > 0) sheets.push({ name: "Калориферы и охладители", rows: coilRows });
   }
 
-  // 9. Спецификация и ВОР
+  // 9. Спецификация и ВОР, сводная ведомость материалов
   const spec = buildSpecification(data);
-  sheets.push(...buildSpecSheets(spec));
+  const materials = buildMaterialStatement(data, spec);
+  sheets.push(...buildSpecSheets(spec, materials));
 
   return sheets;
 }
 
-/** Документ Word: спецификация оборудования и ведомость объёмов работ. */
+/** Документ Word: спецификация оборудования, ведомость объёмов работ и сводная ведомость материалов. */
 export function buildSpecDocBlocks(data: ProjectData): DocBlock[] {
   const spec = buildSpecification(data);
+  const materials = buildMaterialStatement(data, spec);
   const form = resolveDocForm(data.project);
   const blocks: DocBlock[] = [];
   blocks.push({
@@ -841,7 +847,23 @@ export function buildSpecDocBlocks(data: ProjectData): DocBlock[] {
     blocks.push({ type: "table", rows: vorToTable(spec.vor, form.vorHeaders), header: true });
   }
 
-  blocks.push({ type: "heading", text: "3. Примечания" });
+  blocks.push({ type: "heading", text: "3. Сводная ведомость материалов" });
+  if (!hasMaterialStatementData(materials)) {
+    blocks.push({
+      type: "paragraph",
+      text: "Данные для сводной ведомости материалов отсутствуют: выполните подборы оборудования и создайте сети воздуховодов.",
+    });
+  } else {
+    for (const table of materialStatementDocTables(materials)) {
+      blocks.push({ type: "heading", text: table.title, level: 2 });
+      blocks.push({ type: "table", rows: table.rows, header: true });
+    }
+    for (const note of materials.notes) {
+      blocks.push({ type: "paragraph", text: `— ${note}`, small: true });
+    }
+  }
+
+  blocks.push({ type: "heading", text: "4. Примечания" });
   for (const note of spec.notes) {
     blocks.push({ type: "paragraph", text: `— ${note}`, small: true });
   }
